@@ -1,7 +1,7 @@
 //! Microphone audio preparation for Recorder capture.
 //!
 //! Native input callbacks are downmixed to mono without changing the hardware
-//! sample rate. Provider-specific consumers can then derive a band-limited
+//! sample rate. Engine-specific consumers can then derive a band-limited
 //! stream at the exact rate their ASR contract requires.
 
 mod normalizer;

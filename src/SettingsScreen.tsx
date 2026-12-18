@@ -2,18 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AiModelsSection } from "./AiModelsSection";
 import { AppearanceSection } from "./AppearanceSection";
 import { AppLanguageSection } from "./AppLanguageSection";
-import { CloudProviderSection } from "./CloudProviderSection";
 import { ExportSection } from "./ExportSection";
 import { AppLogo, Icon, type IconName } from "./Icon";
 import { RecorderSettingsSection } from "./RecorderSettingsSection";
 
 type SectionId =
-  | "ai-models"
-  | "appearance"
-  | "app-language"
-  | "export"
-  | "cloud-provider"
-  | "recorder";
+  "ai-models" | "appearance" | "app-language" | "export" | "recorder";
 
 const SECTIONS: {
   id: SectionId;
@@ -41,12 +35,6 @@ const SECTIONS: {
     icon: "download",
   },
   {
-    id: "cloud-provider",
-    label: "Cloud provider",
-    title: "Cloud Provider",
-    icon: "cloud",
-  },
-  {
     id: "recorder",
     label: "Recorder",
     title: "Recorder",
@@ -54,13 +42,7 @@ const SECTIONS: {
   },
 ];
 
-function SectionContent({
-  id,
-  cloudProviderLocked,
-}: {
-  id: SectionId;
-  cloudProviderLocked: boolean;
-}) {
+function SectionContent({ id }: { id: SectionId }) {
   switch (id) {
     case "ai-models":
       return <AiModelsSection />;
@@ -70,20 +52,12 @@ function SectionContent({
       return <AppLanguageSection />;
     case "export":
       return <ExportSection />;
-    case "cloud-provider":
-      return <CloudProviderSection locked={cloudProviderLocked} />;
     case "recorder":
       return <RecorderSettingsSection />;
   }
 }
 
-export function SettingsScreen({
-  onClose,
-  cloudProviderLocked = false,
-}: {
-  onClose: () => void;
-  cloudProviderLocked?: boolean;
-}) {
+export function SettingsScreen({ onClose }: { onClose: () => void }) {
   const [section, setSection] = useState<SectionId>("ai-models");
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -220,10 +194,7 @@ export function SettingsScreen({
           aria-labelledby={`settings-tab-${section}`}
         >
           <h3 className="settings-tab-title">{active.title}</h3>
-          <SectionContent
-            id={section}
-            cloudProviderLocked={cloudProviderLocked}
-          />
+          <SectionContent id={section} />
         </div>
       </div>
     </div>

@@ -4,21 +4,14 @@ import { SettingsScreen } from "./SettingsScreen";
 export function SettingsLayer({
   open,
   overlay = false,
-  cloudProviderLocked,
   onClose,
 }: {
   open: boolean;
   overlay?: boolean;
-  cloudProviderLocked: boolean;
   onClose: () => void;
 }) {
   if (!open) return null;
-  const settings = (
-    <SettingsScreen
-      cloudProviderLocked={cloudProviderLocked}
-      onClose={onClose}
-    />
-  );
+  const settings = <SettingsScreen onClose={onClose} />;
   return overlay ? (
     <div className="settings-overlay">{settings}</div>
   ) : (

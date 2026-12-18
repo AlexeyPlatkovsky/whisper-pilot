@@ -276,25 +276,6 @@ pub fn translate_paragraph_with_model_resolver(
     })
 }
 
-/// Lower-priority, non-persisted translation of an unstable Streaming
-/// hypothesis. A committed translation can enter the scheduler ahead of a
-/// queued preview, while the shared model weights remain cached.
-pub fn preview_translation_with_model_resolver(
-    runtime: &LlmRuntime,
-    source_text: &str,
-    target_language: &str,
-    prior_context: Option<&str>,
-    mut resolve_model: impl FnMut() -> Result<std::path::PathBuf>,
-) -> Result<String> {
-    translate_paragraph_with_inference(source_text, target_language, prior_context, |prompt| {
-        runtime.infer_with_model_resolver(
-            LlmJobKind::TranslationPreview,
-            prompt,
-            &mut resolve_model,
-        )
-    })
-}
-
 pub(crate) fn translate_paragraph_with_inference(
     source_text: &str,
     target_language: &str,

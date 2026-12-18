@@ -37,13 +37,11 @@ export function StreamingView({
   onClose,
   onOpenSettings,
   onSelectRecorder,
-  settingsOpen = false,
   meetingTranscriptionActive = false,
 }: {
   onClose: () => void;
   onOpenSettings: () => void;
   onSelectRecorder?: () => void;
-  settingsOpen?: boolean;
   meetingTranscriptionActive?: boolean;
 }) {
   const { sessions, sessionsHydrated, refreshSessions } =
@@ -69,25 +67,12 @@ export function StreamingView({
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [partialTranscript, setPartialTranscript] = useState<{
-    itemId: string | null;
     text: string;
   } | null>(null);
-  const partialTranscriptRef = useRef<typeof partialTranscript>(null);
-  const [transcriptionEngine, setTranscriptionEngine] = useState<
-    "local" | "cloud"
-  >("local");
-  const [activeSessionEngine, setActiveSessionEngine] = useState<
-    "local" | "cloud" | null
-  >(null);
   const [isStartPending, setIsStartPending] = useState(false);
   const [isStopPending, setIsStopPending] = useState(false);
   const [busy, setBusy] = useState(false);
-  const {
-    mfuPanelVisible,
-    cloudConfiguration,
-    refreshCloudConfiguration,
-    handleToggleMfuPanel,
-  } = useStreamingPreferences(settingsOpen);
+  const { mfuPanelVisible, handleToggleMfuPanel } = useStreamingPreferences();
   const [elapsed, setElapsed] = useState(0);
   const startTimeRef = useRef<number | null>(null);
   const captureElapsedBaselineRef = useRef(0);
@@ -133,14 +118,10 @@ export function StreamingView({
     commitTranslations,
     windowsRef,
     llmModelReady,
-    partialTranslation,
-    setPartialTranslation,
     translationQueueRef,
     translationTokenRef,
     persistedTranslationsRef,
     setPersistedReady,
-    previewGenerationRef,
-    previewWorkRef,
     handleToggleTranslation,
     handleTargetLanguageChange,
     handleRetryTranslation,
@@ -148,11 +129,6 @@ export function StreamingView({
     activeId,
     activeIdRef,
     windows,
-    partialTranscript,
-    partialTranscriptRef,
-    selectedOwnsLiveCapture:
-      isRunning && activeId !== null && activeId === liveCaptureSessionId,
-    transcriptionEngine,
     paragraphs,
   });
   const {
@@ -203,8 +179,6 @@ export function StreamingView({
     setLiveCaptureSessionId,
     setActiveId,
     setActiveTitle,
-    setActiveSessionEngine,
-    setTranscriptionEngine,
     setWindows,
     setTranslationEnabled,
     commitTargetLanguage,
@@ -213,8 +187,6 @@ export function StreamingView({
   });
   useStreamingEventListeners({
     activeIdRef,
-    partialTranscriptRef,
-    previewGenerationRef,
     setActiveId,
     setWindows,
     setPartialTranscript,
@@ -224,7 +196,7 @@ export function StreamingView({
   });
 
   const startSession = useCallback(
-    async (resumeId: number | null, engine: "local" | "cloud") => {
+    async (resumeId: number | null) => {
       setError(null);
       if (resumeId === null) autoScrollEnabledRef.current = true;
       captureElapsedBaselineRef.current =
@@ -234,13 +206,9 @@ export function StreamingView({
       try {
         const isSameSessionResume =
           resumeId !== null && resumeId === activeIdRef.current;
-        const summary =
-          engine === "cloud"
-            ? await startStreamingSession(resumeId ?? undefined, engine)
-            : await startStreamingSession(resumeId ?? undefined);
+        const summary = await startStreamingSession(resumeId ?? undefined);
         setActiveId(summary.id);
         setActiveTitle(summary.title);
-        setActiveSessionEngine(engine);
         if (resumeId === null) {
           setWindows([]);
           try {
@@ -280,9 +248,6 @@ export function StreamingView({
 
   const { handleStart, handleStop } = useStreamingCaptureActions({
     meetingTranscriptionActive,
-    transcriptionEngine,
-    refreshCloudConfiguration,
-    activeSessionEngine,
     activeId,
     isRunning,
     startSession,
@@ -299,7 +264,6 @@ export function StreamingView({
       const summary = await createStreamingSession();
       setActiveId(summary.id);
       setActiveTitle(summary.title);
-      setActiveSessionEngine(null);
       setWindows([]);
       setSources(null);
       setMfu(null);
@@ -331,10 +295,6 @@ export function StreamingView({
       if (request !== openRequestRef.current) return;
       setActiveId(id);
       setActiveTitle(session.title);
-      setActiveSessionEngine(session.transcription_engine ?? null);
-      if (session.transcription_engine) {
-        setTranscriptionEngine(session.transcription_engine);
-      }
       setWindows(session.windows);
       setSources(null);
       setMfu(session.mfu ?? null);
@@ -414,7 +374,6 @@ export function StreamingView({
     deleteTarget,
     refreshSessions,
     setError,
-    setActiveSessionEngine,
     setActiveId,
     setWindows,
     setMfu,
@@ -429,11 +388,7 @@ export function StreamingView({
     persistedTranslationsRef,
     setPersistedReady,
     setDeleteTarget,
-    partialTranscriptRef,
-    previewGenerationRef,
     setPartialTranscript,
-    previewWorkRef,
-    setPartialTranslation,
     setClearPending,
   });
 
@@ -580,9 +535,6 @@ export function StreamingView({
   const durationLabel = streamingDurationLabel(windows);
 
   const activeBusy = isRunning || hasLlmWork;
-  const selectedCloudProvider = cloudConfiguration?.providers.find(
-    (provider) => provider.id === cloudConfiguration.selected_provider,
-  );
 
   return (
     <StreamingViewBody
@@ -644,9 +596,6 @@ export function StreamingView({
         transcript: {
           view: {
             headerLocked,
-            transcriptionEngine,
-            setError,
-            setTranscriptionEngine,
             translationEnabled,
             handleToggleTranslation,
             translationDisabledReason,
@@ -662,7 +611,6 @@ export function StreamingView({
             canPrettify,
             mfuPanelVisible,
             handleToggleMfuPanel,
-            selectedCloudProvider,
             transcriptScrollRef,
             translationSelectionColumn,
             setTranslationSelectionColumn,
@@ -675,7 +623,6 @@ export function StreamingView({
             translations,
             handleRetryTranslation,
             partialTranscript,
-            partialTranslation,
             TARGET_LANGUAGE_NAMES: STREAMING_TARGET_LANGUAGE_NAMES,
           },
         },

@@ -9,7 +9,6 @@ import {
   getSettings,
   listStreamingTranslations,
   listTaskModels,
-  previewStreamingTranslation,
   setStreamingTranslationEnabled,
   setStreamingTranslationTargetLanguage,
   translateStreamingWindow,
@@ -17,8 +16,6 @@ import {
   type StreamingWindow,
 } from "./ipc";
 import { windowText, type TranslationEntry } from "./streamingText";
-
-type PartialTranscript = { itemId: string | null; text: string } | null;
 
 function precedingWindowsContext(
   windows: StreamingWindow[],
@@ -43,19 +40,11 @@ export function useStreamingTranslationController({
   activeId,
   activeIdRef,
   windows,
-  partialTranscript,
-  partialTranscriptRef,
-  selectedOwnsLiveCapture,
-  transcriptionEngine,
   paragraphs,
 }: {
   activeId: number | null;
   activeIdRef: MutableRefObject<number | null>;
   windows: StreamingWindow[];
-  partialTranscript: PartialTranscript;
-  partialTranscriptRef: MutableRefObject<PartialTranscript>;
-  selectedOwnsLiveCapture: boolean;
-  transcriptionEngine: "local" | "cloud";
   paragraphs: StreamingWindow[][];
 }) {
   // WP-93/WP-103: Live Translation — switch state, session-owned target
@@ -106,15 +95,6 @@ export function useStreamingTranslationController({
     }[]
   >([]);
   const translationBusyRef = useRef(false);
-  const [partialTranslation, setPartialTranslation] = useState<{
-    sourceText: string;
-    translatedText?: string;
-  } | null>(null);
-  const previewWorkRef = useRef<{
-    inFlight: boolean;
-    latestText: string | null;
-  }>({ inFlight: false, latestText: null });
-  const previewGenerationRef = useRef(0);
   // Bumped whenever translation is toggled (either direction) so an
   // in-flight promise from a superseded run discards its result instead of
   // writing into a queue/map that's since been cleared.
@@ -127,83 +107,6 @@ export function useStreamingTranslationController({
   // enqueues a live model call before finding out whether a persisted
   // result already covers a window.
   const [persistedReady, setPersistedReady] = useState(false);
-  function runLatestPreviewTranslation() {
-    const work = previewWorkRef.current;
-    if (work.inFlight) return;
-    const sourceText = work.latestText;
-    work.latestText = null;
-    if (!sourceText || partialTranscriptRef.current?.text.trim() !== sourceText)
-      return;
-    const token = translationTokenRef.current;
-    const previewGeneration = previewGenerationRef.current;
-    work.inFlight = true;
-    setPartialTranslation((current) => ({
-      sourceText,
-      translatedText: current?.translatedText,
-    }));
-    const context = precedingWindowsContext(
-      windowsRef.current,
-      windowsRef.current.length,
-      translationsRef.current,
-    );
-    void previewStreamingTranslation(
-      targetLanguageRef.current,
-      sourceText,
-      context,
-    )
-      .then((translatedText) => {
-        if (
-          translationTokenRef.current === token &&
-          previewGenerationRef.current === previewGeneration &&
-          partialTranscriptRef.current
-        ) {
-          setPartialTranslation((current) =>
-            current === null ? null : { ...current, translatedText },
-          );
-        }
-      })
-      .catch(() => {
-        // A provisional failure is intentionally silent. The committed
-        // window still enters the durable translation queue and owns errors.
-      })
-      .finally(() => {
-        work.inFlight = false;
-        if (
-          work.latestText &&
-          partialTranscriptRef.current?.text.trim() === work.latestText
-        ) {
-          runLatestPreviewTranslation();
-        }
-      });
-  }
-
-  useEffect(() => {
-    partialTranscriptRef.current = partialTranscript;
-    const sourceText = partialTranscript?.text.trim() ?? "";
-    if (
-      !translationEnabled ||
-      !selectedOwnsLiveCapture ||
-      transcriptionEngine !== "cloud" ||
-      !llmModelReady ||
-      sourceText.length === 0
-    ) {
-      previewWorkRef.current.latestText = null;
-      setPartialTranslation(null);
-      return;
-    }
-    if (partialTranslation?.sourceText === sourceText) return;
-    previewWorkRef.current.latestText = sourceText;
-    runLatestPreviewTranslation();
-  }, [
-    llmModelReady,
-    partialTranscript,
-    partialTranslation?.sourceText,
-    selectedOwnsLiveCapture,
-    targetLanguage,
-    transcriptionEngine,
-    translationEnabled,
-  ]);
-
   // WP-93: Live Translation's model-readiness gate, mirroring how App.tsx's
   // Meeting screen resolves `llmModelReady` for Craft MFU (listTaskModels +
   // getSettings().active_model_llm) — a failure of either call leaves the
@@ -352,8 +255,6 @@ export function useStreamingTranslationController({
     commitTranslations(new Map());
     translationQueueRef.current = [];
     translationTokenRef.current += 1;
-    previewWorkRef.current.latestText = null;
-    setPartialTranslation(null);
     persistedTranslationsRef.current = new Map();
     if (next) setPersistedReady(false);
     // WP-101: best-effort persistence, mirroring handleToggleMfuPanel — the
@@ -538,14 +439,10 @@ export function useStreamingTranslationController({
     commitTranslations,
     windowsRef,
     llmModelReady,
-    partialTranslation,
-    setPartialTranslation,
     translationQueueRef,
     translationTokenRef,
     persistedTranslationsRef,
     setPersistedReady,
-    previewGenerationRef,
-    previewWorkRef,
     handleToggleTranslation,
     handleTargetLanguageChange,
     handleRetryTranslation,

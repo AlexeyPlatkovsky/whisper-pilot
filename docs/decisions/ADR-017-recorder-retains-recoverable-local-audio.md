@@ -1,6 +1,7 @@
 # ADR-017: Recorder retains recoverable local audio
 
-- **Status:** accepted
+- **Status:** accepted; [ADR-021](ADR-021-local-only-runtime.md) removed the
+  OpenAI and other provider audio feeds described below
 - **Date:** 2026-09-12
 - **Deciders:** Alexey Platkovsky
 - **Relates to:** [ADR-008](ADR-008-persisted-library.md) for Transcription's

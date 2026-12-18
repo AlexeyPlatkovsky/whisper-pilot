@@ -12,7 +12,6 @@ import { StreamingView } from "./StreamingView";
 import * as ipc from "./ipc";
 import { readCssBundle } from "./test/readCssBundle";
 import type {
-  CloudProviderConfiguration,
   StreamingMfu,
   StreamingSession,
   StreamingSessionSummary,
@@ -39,34 +38,6 @@ function deferred<T>() {
     reject = rejectPromise;
   });
   return { promise, resolve, reject };
-}
-
-function cloudProviderConfiguration(
-  selectedProvider: CloudProviderConfiguration["selected_provider"],
-): CloudProviderConfiguration {
-  return {
-    selected_provider: selectedProvider,
-    providers: [
-      {
-        id: "deepgram",
-        name: "Deepgram",
-        model: "Nova-3",
-        configured: true,
-      },
-      {
-        id: "assemblyai",
-        name: "AssemblyAI",
-        model: "Universal-3.5 Pro",
-        configured: false,
-      },
-      {
-        id: "openai",
-        name: "OpenAI",
-        model: "GPT Transcribe",
-        configured: true,
-      },
-    ],
-  };
 }
 
 vi.mock("./ipc", () => ({
@@ -152,24 +123,6 @@ vi.mock("./ipc", () => ({
   // default so most existing tests exercise the switch's disabled state
   // unless a test explicitly opts in.
   listTaskModels: vi.fn(async () => []),
-  getCloudProviderConfig: vi.fn(async () => ({
-    selected_provider: "deepgram",
-    providers: [
-      { id: "deepgram", name: "Deepgram", model: "Nova-3", configured: true },
-      {
-        id: "assemblyai",
-        name: "AssemblyAI",
-        model: "Universal-3.5 Pro",
-        configured: false,
-      },
-      {
-        id: "openai",
-        name: "OpenAI",
-        model: "GPT Transcribe",
-        configured: false,
-      },
-    ],
-  })),
 }));
 
 const SESSION_A: StreamingSessionSummary = {
@@ -235,9 +188,6 @@ beforeEach(() => {
     revision: 0,
     error: null,
   });
-  vi.mocked(ipc.getCloudProviderConfig)
-    .mockReset()
-    .mockResolvedValue(cloudProviderConfiguration("deepgram"));
   const startMock = vi.mocked(ipc.startStreamingSession);
   startMock.mockResolvedValue = ((summary: StreamingSessionSummary) =>
     startMock.mockImplementation(async () => {
@@ -289,9 +239,6 @@ describe("StreamingView", () => {
       .soft(screen.getByRole("button", { name: "New meeting" }))
       .toBeDisabled();
     expect
-      .soft(screen.getByRole("button", { name: "Use cloud transcription" }))
-      .toBeDisabled();
-    expect
       .soft(screen.getByRole("button", { name: "Settings" }))
       .toBeDisabled();
 
@@ -307,9 +254,6 @@ describe("StreamingView", () => {
       expect(screen.getByRole("button", { name: "Start" })).toBeEnabled(),
     );
     expect(screen.getByRole("button", { name: "New meeting" })).toBeEnabled();
-    expect(
-      screen.getByRole("button", { name: "Use cloud transcription" }),
-    ).toBeEnabled();
     expect(screen.getByRole("button", { name: "Settings" })).toBeEnabled();
   });
 
@@ -699,7 +643,6 @@ describe("StreamingView", () => {
     act(() => {
       partialHandler!({
         session_id: 2,
-        item_id: null,
         text: "The first provisional phrase",
       });
     });
@@ -725,68 +668,10 @@ describe("StreamingView", () => {
     await user.click(await screen.findByRole("button", { name: "Start" }));
     await waitFor(() => expect(partialHandler).not.toBeNull());
     act(() => {
-      partialHandler!({ session_id: 2, item_id: null, text: "   " });
+      partialHandler!({ session_id: 2, text: "   " });
     });
 
     expect(screen.getByText("Listening…")).toBeInTheDocument();
-    expect(document.querySelector(".wp-streaming-partial")).toBeNull();
-  });
-
-  it("keeps a newer Cloud partial visible and clears it only when its own final turn arrives", async () => {
-    const user = userEvent.setup();
-    vi.mocked(ipc.startStreamingSession).mockResolvedValue({
-      id: 2,
-      title: "Cloud session",
-      created_at_ms: 200,
-      updated_at_ms: 200,
-      status: "active",
-      translation_enabled: false,
-    });
-    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
-    await user.click(await screen.findByRole("button", { name: "Start" }));
-    await waitFor(() => expect(partialHandler).not.toBeNull());
-
-    act(() => {
-      partialHandler!({
-        session_id: 2,
-        item_id: "turn-2",
-        text: "newer words",
-      });
-      windowHandler!({
-        session_id: 2,
-        item_id: "turn-1",
-        window_index: 0,
-        start_ms: 0,
-        end_ms: 7_000,
-        text: "older final",
-        language: "en",
-        outcome_ok: true,
-      });
-    });
-    expect(document.querySelector(".wp-streaming-partial")).toHaveTextContent(
-      "newer words",
-    );
-    const committed = document.querySelector(".streaming-window");
-    const partial = document.querySelector(".wp-streaming-partial");
-    expect(committed).not.toBeNull();
-    expect(partial).not.toBeNull();
-    expect(
-      committed!.compareDocumentPosition(partial!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
-
-    act(() => {
-      windowHandler!({
-        session_id: 2,
-        item_id: "turn-2",
-        window_index: 1,
-        start_ms: 7_000,
-        end_ms: 14_000,
-        text: "newer words",
-        language: "en",
-        outcome_ok: true,
-      });
-    });
     expect(document.querySelector(".wp-streaming-partial")).toBeNull();
   });
 
@@ -807,12 +692,10 @@ describe("StreamingView", () => {
     act(() => {
       partialHandler!({
         session_id: 2,
-        item_id: null,
         text: "Так давай попробуем снова",
       });
       partialHandler!({
         session_id: 2,
-        item_id: null,
         text: "Так давай попробуем ещё раз",
       });
     });
@@ -875,7 +758,6 @@ describe("StreamingView", () => {
     act(() => {
       partialHandler!({
         session_id: 2,
-        item_id: "turn-2",
         text: "do not follow me yet",
       });
     });
@@ -887,7 +769,6 @@ describe("StreamingView", () => {
     act(() => {
       partialHandler!({
         session_id: 2,
-        item_id: "turn-2",
         text: "following again",
       });
     });

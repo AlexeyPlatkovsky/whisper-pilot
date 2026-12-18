@@ -87,7 +87,7 @@ controls (close / minimize / zoom):
 - **App logo** — directly after the toggle (VoicePilot logo for now). Fixed
   position; purely decorative.
 - **Settings gear** — a fixed control at the **far right** of row 1; opens the
-  **Settings** screen (models, appearance, app language; app update at release).
+  **Settings** screen (models, appearance, app language).
 
 Row 2 — the active transcription's header:
 
@@ -139,14 +139,8 @@ Single line reflecting the transcription item's current state:
   other run-blocking control while Transcribe, Craft MFU, or Diarize itself
   is in flight. Mirrors Meeting's Prettify button position in its own
   transcript header.
-- **Meeting only:** the one-row transcript header has the title followed by
-  `AI` and icon-only **Local / Cloud** controls (Local is the default). Choosing
-  Cloud before capture immediately shows the status-row disclosure “Cloud
-  transcription sends live audio to <provider>. Usage is billed to your
-  account.” on every Cloud selection. A Cloud start connects the selected
-  provider before capture; connection failure is shown as a retryable error and
-  never starts Local capture as a fallback. The
-  middle slot uses a **languages icon**, a switch (`role="switch"`, WP-93),
+- **Meeting only:** the one-row transcript header has the title; transcription
+  always runs on the active local ASR model. The middle slot uses a **languages icon**, a switch (`role="switch"`, WP-93),
   and a target-language dropdown (English / Русский, Russian for a new
   session); the choice is stored per session and restored on reopen; the words
   “Live Translation” are not rendered. The dropdown locks while the switch is on; to change the
@@ -181,17 +175,11 @@ Single line reflecting the transcription item's current state:
   one per row (paragraph), re-running every failed window within it rather
   than one control per window. A provisional trailing phrase renders inside
   the left Original column; it never spans or centers beneath both columns.
-  During Cloud capture the matching target cell shows an italic provisional
-  translation. Partial revisions replace that draft, while the next
-  committed-window translation replaces it with durable normal text; preview
-  failures stay silent because the committed row owns retry/error UI. Local
-  Whisper capture instead shows a stable finalization wait until the window is
+  The matching target cell shows a stable finalization wait until the window is
   committed, avoiding local LLM contention with live ASR on Metal.
   Before the first committed window, that partial replaces the centered
   Listening placeholder immediately, so the live text starts at the top and
   never jumps there after the first commit.
-  A newer Cloud partial keeps the last usable italic target preview visible while its
-  replacement is inferred; the UI does not alternate back to placeholder copy.
   Switching the toggle off restores the single-column view unchanged. Below
   the app's minimum supported window
   width, the compact icon controls and one-row header stay available without a
@@ -355,21 +343,6 @@ Opened from the header **gear**; a screen with these sections:
 - **App language** — the **UI** language; **English** by default (only option in
   beta). At release: Russian, Turkish, Spanish, German, French. Independent of the
   transcription language.
-- **Cloud provider** — select one hardcoded provider/model row, styled like
-  the local-AI model rows: **Deepgram — Nova-3**, **AssemblyAI — Universal-3.5
-  Pro**, or **OpenAI — GPT Transcribe**. Each row exposes only whether a
-  key is configured — a green check with **API Key** — and an icon-only
-  **Manage API key** action. The compact in-app sheet uses icon-only
-  remove/verify/save actions (with accessible labels and visible semantic colors
-  in both themes), a masked field, and a
-  required **Verify API key** action before Save
-  becomes available; verification contacts the selected provider without
-  saving the key or sending captured audio. The backend verifies again before
-  it writes to macOS Keychain. Replace and Remove remain available for an
-  existing key; values are never displayed. The selected provider is used for
-  the next new Cloud Meeting. Provider selection and key management
-  are disabled while Meeting capture is live.
-- **Update app** — _release only_: check for and apply application updates.
 
 Escape closes only the topmost Settings child dialog or sheet; it must not also
 close the Settings screen. Changes apply immediately and persist. A model that is not downloaded is flagged
@@ -385,10 +358,8 @@ Whisper model; diarization degrades without its models).
    (confirm first) each task's model.
 3. **Appearance:** pick Light / Dark / System — applies at once.
 4. **App language:** English (beta).
-5. **Cloud provider:** select a provider and use **Manage API key** to add or
-   replace a masked Keychain credential. Verify it successfully before Save
-   is enabled; remove an existing credential if needed. All non-secret choices
-   persist across restarts.
+
+All choices persist across restarts.
 
 ### Create a Transcription (M2)
 

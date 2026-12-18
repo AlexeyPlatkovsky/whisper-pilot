@@ -14,12 +14,10 @@ import {
 } from "./ipc";
 import { upsertWindow } from "./streamingText";
 
-type PartialTranscript = { itemId: string | null; text: string } | null;
+type PartialTranscript = { text: string } | null;
 
 export function useStreamingEventListeners({
   activeIdRef,
-  partialTranscriptRef,
-  previewGenerationRef,
   setActiveId,
   setWindows,
   setPartialTranscript,
@@ -28,8 +26,6 @@ export function useStreamingEventListeners({
   refreshSessions,
 }: {
   activeIdRef: MutableRefObject<number | null>;
-  partialTranscriptRef: MutableRefObject<PartialTranscript>;
-  previewGenerationRef: MutableRefObject<number>;
   setActiveId: Dispatch<SetStateAction<number | null>>;
   setWindows: Dispatch<SetStateAction<StreamingWindow[]>>;
   setPartialTranscript: Dispatch<SetStateAction<PartialTranscript>>;
@@ -60,29 +56,10 @@ export function useStreamingEventListeners({
           !(await subscribe(
             onStreamingWindow((incoming) => {
               if (cancelled) return;
-              const partial = partialTranscriptRef.current;
-              if (
-                activeIdRef.current === incoming.session_id &&
-                partial !== null &&
-                (incoming.item_id == null ||
-                  incoming.item_id === partial.itemId)
-              ) {
-                previewGenerationRef.current += 1;
-                partialTranscriptRef.current = null;
-              }
               setActiveId((current) => {
                 if (current === incoming.session_id) {
                   setWindows((windows) => upsertWindow(windows, incoming));
-                  setPartialTranscript((currentPartial) => {
-                    if (
-                      currentPartial === null ||
-                      (incoming.item_id != null &&
-                        incoming.item_id !== currentPartial.itemId)
-                    )
-                      return currentPartial;
-                    partialTranscriptRef.current = null;
-                    return null;
-                  });
+                  setPartialTranscript(null);
                 }
                 return current;
               });
@@ -109,8 +86,6 @@ export function useStreamingEventListeners({
             onStreamingSessionEnded((incoming) => {
               if (cancelled) return;
               if (activeIdRef.current === incoming.session_id) {
-                previewGenerationRef.current += 1;
-                partialTranscriptRef.current = null;
                 setPartialTranscript(null);
               }
               // Session-ended can arrive while the store is briefly busy. Keep
@@ -126,9 +101,7 @@ export function useStreamingEventListeners({
             onStreamingPartial((incoming) => {
               if (cancelled) return;
               if (activeIdRef.current !== incoming.session_id) return;
-              const partial = { itemId: incoming.item_id, text: incoming.text };
-              partialTranscriptRef.current = partial;
-              setPartialTranscript(partial);
+              setPartialTranscript({ text: incoming.text });
             }),
           ))
         ) {
@@ -155,8 +128,6 @@ export function useStreamingEventListeners({
     };
   }, [
     activeIdRef,
-    partialTranscriptRef,
-    previewGenerationRef,
     refreshSessions,
     setActiveId,
     setError,

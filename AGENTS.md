@@ -2,7 +2,7 @@
 
 ## Project
 
-WhisperPilot is a macOS app for local and optional BYOK transcription workflows. Use [docs/idea.md](docs/idea.md) for
+WhisperPilot is a local-only macOS transcription app. Use [docs/idea.md](docs/idea.md) for
 product scope and [docs/architecture.md](docs/architecture.md) for technical boundaries.
 
 ## Authority

@@ -10,7 +10,6 @@ export function AppModeView({
   meetingTranscriptionActive,
   recorderStartPending,
   onRecorderStartPendingChange,
-  isStreamingActive,
   onSelectMeeting,
   onCloseStreaming,
   onSelectStreaming,
@@ -23,7 +22,6 @@ export function AppModeView({
   meetingTranscriptionActive: boolean;
   recorderStartPending: boolean;
   onRecorderStartPendingChange: Dispatch<SetStateAction<boolean>>;
-  isStreamingActive: boolean;
   onSelectMeeting: () => void;
   onCloseStreaming: () => void;
   onSelectStreaming: () => void;
@@ -42,12 +40,7 @@ export function AppModeView({
           recorderStartPending={recorderStartPending}
           onRecorderStartPendingChange={onRecorderStartPendingChange}
         />
-        <SettingsLayer
-          open={settingsOpen}
-          overlay
-          cloudProviderLocked={isStreamingActive}
-          onClose={onCloseSettings}
-        />
+        <SettingsLayer open={settingsOpen} overlay onClose={onCloseSettings} />
       </>
     );
   }
@@ -57,26 +50,16 @@ export function AppModeView({
         <StreamingView
           onClose={onCloseStreaming}
           onOpenSettings={onOpenSettings}
-          settingsOpen={settingsOpen}
           meetingTranscriptionActive={meetingTranscriptionActive}
           onSelectRecorder={onSelectRecorder}
         />
-        <SettingsLayer
-          open={settingsOpen}
-          overlay
-          cloudProviderLocked={isStreamingActive}
-          onClose={onCloseSettings}
-        />
+        <SettingsLayer open={settingsOpen} overlay onClose={onCloseSettings} />
       </>
     );
   }
   return (
     <div className="app">
-      <SettingsLayer
-        open={settingsOpen}
-        cloudProviderLocked={isStreamingActive}
-        onClose={onCloseSettings}
-      />
+      <SettingsLayer open={settingsOpen} onClose={onCloseSettings} />
     </div>
   );
 }

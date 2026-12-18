@@ -31,8 +31,8 @@ pub use runtime::{
     ModelFingerprint, ScheduledLlmJob, SelectedModelCache,
 };
 pub use translation::{
-    is_supported_target_language, preview_translation_with_model_resolver, translate_paragraph,
-    translate_paragraph_with_model_resolver, SUPPORTED_TRANSLATION_TARGETS,
+    is_supported_target_language, translate_paragraph, translate_paragraph_with_model_resolver,
+    SUPPORTED_TRANSLATION_TARGETS,
 };
 
 // Runtime-private re-exports keep the module boundaries explicit without

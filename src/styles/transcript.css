@@ -47,44 +47,6 @@
   min-width: 0;
 }
 
-.wp-ai-engine-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: max-content;
-}
-
-.wp-ai-engine-label {
-  margin-right: 2px;
-  color: var(--muted);
-  font-size: var(--wp-font-size-sm);
-  font-weight: 600;
-}
-
-.wp-engine-icon-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--wp-radius-sm);
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.wp-engine-icon-button--active {
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
-  color: var(--accent);
-}
-
-.wp-engine-icon-button:disabled {
-  cursor: default;
-}
-
 .wp-transcript-title {
   margin: 0;
   font-size: var(--wp-font-size-md);
@@ -143,23 +105,6 @@
   align-items: center;
   gap: var(--wp-space-xs);
   flex: 0 0 auto;
-}
-
-.wp-cloud-notice {
-  display: flex;
-  align-items: center;
-  gap: var(--wp-space-xs);
-  min-height: 32px;
-  padding: 6px var(--wp-space-md);
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
-  color: var(--text);
-  font-size: var(--wp-font-size-sm);
-}
-
-.wp-cloud-notice svg {
-  flex: 0 0 auto;
-  color: var(--accent);
 }
 
 .wp-translation-label {

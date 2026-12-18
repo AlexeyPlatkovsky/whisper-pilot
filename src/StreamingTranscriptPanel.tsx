@@ -15,7 +15,6 @@ import {
   windowTranslationDisplay,
 } from "./streamingText";
 import type {
-  CloudProviderConfiguration,
   StreamingTranslationTargetLanguage,
   StreamingWindow,
 } from "./ipc";
@@ -23,9 +22,6 @@ import type { TranslationEntry } from "./streamingText";
 
 export interface StreamingTranscriptModel {
   headerLocked: boolean;
-  transcriptionEngine: "local" | "cloud";
-  setError: Dispatch<SetStateAction<string | null>>;
-  setTranscriptionEngine: Dispatch<SetStateAction<"local" | "cloud">>;
   translationEnabled: boolean;
   handleToggleTranslation: (next: boolean) => void;
   translationDisabledReason: string | null;
@@ -43,8 +39,6 @@ export interface StreamingTranscriptModel {
   canPrettify: boolean;
   mfuPanelVisible: boolean;
   handleToggleMfuPanel: (next: boolean) => void;
-  selectedCloudProvider:
-    CloudProviderConfiguration["providers"][number] | undefined;
   transcriptScrollRef: MutableRefObject<HTMLDivElement | null>;
   translationSelectionColumn: "source" | "target" | null;
   setTranslationSelectionColumn: Dispatch<
@@ -58,8 +52,7 @@ export interface StreamingTranscriptModel {
   paragraphs: StreamingWindow[][];
   translations: Map<number, TranslationEntry>;
   handleRetryTranslation: (paragraphKey: number) => void;
-  partialTranscript: { itemId: string | null; text: string } | null;
-  partialTranslation: { sourceText: string; translatedText?: string } | null;
+  partialTranscript: { text: string } | null;
   TARGET_LANGUAGE_NAMES: Record<StreamingTranslationTargetLanguage, string>;
 }
 
@@ -70,9 +63,6 @@ export function StreamingTranscriptPanel({
 }) {
   const {
     headerLocked,
-    transcriptionEngine,
-    setError,
-    setTranscriptionEngine,
     translationEnabled,
     handleToggleTranslation,
     translationDisabledReason,
@@ -88,7 +78,6 @@ export function StreamingTranscriptPanel({
     canPrettify,
     mfuPanelVisible,
     handleToggleMfuPanel,
-    selectedCloudProvider,
     transcriptScrollRef,
     translationSelectionColumn,
     setTranslationSelectionColumn,
@@ -101,7 +90,6 @@ export function StreamingTranscriptPanel({
     translations,
     handleRetryTranslation,
     partialTranscript,
-    partialTranslation,
     TARGET_LANGUAGE_NAMES,
   } = view;
   return (
@@ -115,48 +103,6 @@ export function StreamingTranscriptPanel({
       >
         <div className="wp-transcript-title-group">
           <h2 className="wp-transcript-title">Live Transcript</h2>
-          <div
-            className="wp-ai-engine-toggle"
-            aria-label="Transcription engine"
-          >
-            <span className="wp-ai-engine-label">AI</span>
-            <button
-              type="button"
-              className={
-                transcriptionEngine === "local"
-                  ? "wp-engine-icon-button wp-engine-icon-button--active"
-                  : "wp-engine-icon-button"
-              }
-              aria-label="Use local transcription"
-              aria-pressed={transcriptionEngine === "local"}
-              title="Local transcription"
-              onClick={() => {
-                setError(null);
-                setTranscriptionEngine("local");
-              }}
-              disabled={headerLocked}
-            >
-              <Icon name="cpu" size={15} />
-            </button>
-            <button
-              type="button"
-              className={
-                transcriptionEngine === "cloud"
-                  ? "wp-engine-icon-button wp-engine-icon-button--active"
-                  : "wp-engine-icon-button"
-              }
-              aria-label="Use cloud transcription"
-              aria-pressed={transcriptionEngine === "cloud"}
-              title="Cloud transcription"
-              onClick={() => {
-                setError(null);
-                setTranscriptionEngine("cloud");
-              }}
-              disabled={headerLocked}
-            >
-              <Icon name="cloud" size={15} />
-            </button>
-          </div>
         </div>
         <div className="wp-translation-control">
           <Icon name="languages" size={15} />
@@ -257,17 +203,6 @@ export function StreamingTranscriptPanel({
         </div>
       </div>
       <div className="wp-separator" />
-
-      {transcriptionEngine === "cloud" && (
-        <div className="wp-cloud-notice" role="status">
-          <Icon name="cloud-alert" size={15} />
-          <span>
-            Cloud transcription sends live audio to{" "}
-            {selectedCloudProvider?.name ?? "your selected provider"}. Usage is
-            billed to your account.
-          </span>
-        </div>
-      )}
 
       <div
         ref={transcriptScrollRef}
@@ -493,15 +428,9 @@ export function StreamingTranscriptPanel({
               <div className="wp-translation-col-divider" />
               <div className="wp-translation-col wp-translation-col--target">
                 <p className="wp-streaming-partial wp-streaming-partial--translation">
-                  {transcriptionEngine === "local" ? (
-                    <em className="wp-translation-pending">
-                      Waiting for final transcript…
-                    </em>
-                  ) : partialTranslation?.translatedText ? (
-                    <em>{partialTranslation.translatedText}</em>
-                  ) : (
-                    <em className="wp-translation-pending">Translating…</em>
-                  )}
+                  <em className="wp-translation-pending">
+                    Waiting for final transcript…
+                  </em>
                 </p>
               </div>
             </div>

@@ -36,10 +36,6 @@ let partialHandler: Handler<ipc.StreamingPartial> | null = null;
 let liveCaptureHandler: Handler<ipc.LiveCaptureSnapshot> | null = null;
 let liveCaptureRevision = 0;
 
-const { previewStreamingTranslationMock } = vi.hoisted(() => ({
-  previewStreamingTranslationMock: vi.fn(),
-}));
-
 vi.mock("./ipc", () => ({
   listStreamingSessions: vi.fn(async () => []),
   openStreamingSession: vi.fn(),
@@ -54,7 +50,6 @@ vi.mock("./ipc", () => ({
   acceptStreamingPrettify: vi.fn(),
   revertStreamingPrettify: vi.fn(),
   translateStreamingWindow: vi.fn(async () => "Translated."),
-  previewStreamingTranslation: previewStreamingTranslationMock,
   listStreamingTranslations: vi.fn(async () => []),
   setStreamingTranslationEnabled: vi.fn(),
   setStreamingTranslationTargetLanguage: vi.fn(),
@@ -99,24 +94,6 @@ vi.mock("./ipc", () => ({
   })),
   setSetting: vi.fn(),
   listTaskModels: vi.fn(async () => [LLM_MODEL_READY]),
-  getCloudProviderConfig: vi.fn(async () => ({
-    selected_provider: "deepgram",
-    providers: [
-      { id: "deepgram", name: "Deepgram", model: "Nova-3", configured: false },
-      {
-        id: "assemblyai",
-        name: "AssemblyAI",
-        model: "Universal-3.5 Pro",
-        configured: false,
-      },
-      {
-        id: "openai",
-        name: "OpenAI",
-        model: "GPT Transcribe",
-        configured: false,
-      },
-    ],
-  })),
 }));
 
 const LLM_MODEL_READY: TaskModel = {
@@ -283,25 +260,11 @@ function findTargetLanguageSelect() {
 async function startRunningSessionWithWindows(
   user: ReturnType<typeof userEvent.setup>,
   windows: StreamingWindow[],
-  engine: "local" | "cloud" = "local",
 ) {
-  if (engine === "cloud") {
-    vi.mocked(ipc.getCloudProviderConfig).mockResolvedValue({
-      selected_provider: "deepgram",
-      providers: [
-        { id: "deepgram", name: "Deepgram", model: "Nova-3", configured: true },
-      ],
-    });
-  }
   vi.mocked(ipc.startStreamingSession).mockResolvedValue(ACTIVE_SESSION_A);
   render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
   const toggle = await findTranslationSwitch();
   await user.click(toggle);
-  if (engine === "cloud") {
-    await user.click(
-      screen.getByRole("button", { name: "Use cloud transcription" }),
-    );
-  }
   await user.click(await screen.findByRole("button", { name: "Start" }));
   liveCaptureRevision += 1;
   act(() => {
@@ -324,13 +287,6 @@ async function startRunningSessionWithWindows(
   });
 }
 
-function startCloudStreamingSessionWithWindows(
-  user: ReturnType<typeof userEvent.setup>,
-  windows: StreamingWindow[],
-) {
-  return startRunningSessionWithWindows(user, windows, "cloud");
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   windowHandler = null;
@@ -348,7 +304,6 @@ beforeEach(() => {
   });
   vi.mocked(ipc.listStreamingTranslations).mockResolvedValue([]);
   vi.mocked(ipc.setStreamingTranslationEnabled).mockResolvedValue(undefined);
-  previewStreamingTranslationMock.mockResolvedValue("Draft preview.");
 });
 
 describe("StreamingView — Live Translation header control", () => {
@@ -486,7 +441,6 @@ describe("StreamingView — Live Translation split grid", () => {
     act(() => {
       partialHandler!({
         session_id: 1,
-        item_id: null,
         text: "Ещё не законченная фраза",
       });
     });
@@ -526,19 +480,17 @@ describe("StreamingView — Live Translation split grid", () => {
 describe("StreamingView — provisional Live Translation", () => {
   it("does not send a local Whisper/Qwen partial to the LLM and keeps the finalization wait stable", async () => {
     const user = userEvent.setup();
-    previewStreamingTranslationMock.mockReturnValue(new Promise(() => {}));
     await startRunningSessionWithWindows(user, []);
     await waitFor(() => expect(partialHandler).not.toBeNull());
 
     act(() => {
       partialHandler!({
         session_id: 1,
-        item_id: null,
         text: "Local decoder hypothesis",
       });
     });
 
-    expect(previewStreamingTranslationMock).not.toHaveBeenCalled();
+    expect(ipc.translateStreamingWindow).not.toHaveBeenCalled();
     const row = document.querySelector(".wp-translation-row--partial");
     expect(row?.textContent).toContain("Waiting for final transcript…");
     expect(row?.textContent).not.toContain("Translating…");
@@ -546,13 +498,12 @@ describe("StreamingView — provisional Live Translation", () => {
 
   it("keeps the whole source hypothesis italic until a committed window replaces it", async () => {
     const user = userEvent.setup();
-    await startCloudStreamingSessionWithWindows(user, []);
+    await startRunningSessionWithWindows(user, []);
     await waitFor(() => expect(partialHandler).not.toBeNull());
 
     act(() => {
       partialHandler!({
         session_id: 1,
-        item_id: null,
         text: "Still provisional",
       });
     });
@@ -562,7 +513,6 @@ describe("StreamingView — provisional Live Translation", () => {
     act(() => {
       partialHandler!({
         session_id: 1,
-        item_id: null,
         text: "Still provisional",
       });
     });
@@ -572,182 +522,6 @@ describe("StreamingView — provisional Live Translation", () => {
     );
     expect(source?.querySelector("em")).toHaveTextContent("Still provisional");
     expect(source?.querySelector(".wp-streaming-partial-stable")).toBeNull();
-  });
-
-  it("renders a translated partial as italic preview in the right column", async () => {
-    const user = userEvent.setup();
-    previewStreamingTranslationMock.mockResolvedValue("Черновой перевод.");
-    await startCloudStreamingSessionWithWindows(user, []);
-    await waitFor(() => expect(partialHandler).not.toBeNull());
-
-    act(() => {
-      partialHandler!({
-        session_id: 1,
-        item_id: null,
-        text: "An unfinished live sentence",
-      });
-    });
-
-    await waitFor(() =>
-      expect(previewStreamingTranslationMock).toHaveBeenCalledWith(
-        "ru",
-        "An unfinished live sentence",
-        undefined,
-      ),
-    );
-    const row = document.querySelector(".wp-translation-row--partial");
-    expect(row).not.toBeNull();
-    const columns = row!.querySelectorAll(":scope > .wp-translation-col");
-    const preview = await waitFor(() => {
-      const value = Array.from(columns[1].querySelectorAll("em")).find(
-        (element) => element.textContent === "Черновой перевод.",
-      );
-      expect(value).toBeDefined();
-      return value!;
-    });
-    expect(preview.tagName).toBe("EM");
-    expect(columns[1]).not.toHaveAttribute("aria-hidden");
-  });
-
-  it("coalesces partial updates while one preview is in flight and translates only the latest pending text next", async () => {
-    const first = deferred<string>();
-    previewStreamingTranslationMock
-      .mockReturnValueOnce(first.promise)
-      .mockResolvedValueOnce("Latest draft.");
-    const user = userEvent.setup();
-    await startCloudStreamingSessionWithWindows(user, []);
-    await waitFor(() => expect(partialHandler).not.toBeNull());
-
-    act(() => {
-      partialHandler!({ session_id: 1, item_id: null, text: "First partial" });
-    });
-    await waitFor(() =>
-      expect(previewStreamingTranslationMock).toHaveBeenCalledWith(
-        "ru",
-        "First partial",
-        undefined,
-      ),
-    );
-
-    act(() => {
-      partialHandler!({ session_id: 1, item_id: null, text: "Skipped middle" });
-      partialHandler!({ session_id: 1, item_id: null, text: "Latest partial" });
-    });
-    expect(previewStreamingTranslationMock).toHaveBeenCalledTimes(1);
-
-    await act(async () => first.resolve("Stale draft."));
-    await waitFor(() =>
-      expect(previewStreamingTranslationMock).toHaveBeenNthCalledWith(
-        2,
-        "ru",
-        "Latest partial",
-        undefined,
-      ),
-    );
-    expect(previewStreamingTranslationMock).toHaveBeenCalledTimes(2);
-  });
-
-  it("keeps the last usable translated draft visible while a newer draft is translating", async () => {
-    const first = deferred<string>();
-    const second = deferred<string>();
-    previewStreamingTranslationMock
-      .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(second.promise);
-    const user = userEvent.setup();
-    await startCloudStreamingSessionWithWindows(user, []);
-    await waitFor(() => expect(partialHandler).not.toBeNull());
-
-    act(() => {
-      partialHandler!({ session_id: 1, item_id: null, text: "First partial" });
-    });
-    await waitFor(() =>
-      expect(previewStreamingTranslationMock).toHaveBeenCalledTimes(1),
-    );
-    act(() => {
-      partialHandler!({
-        session_id: 1,
-        item_id: null,
-        text: "First partial extended",
-      });
-    });
-
-    await act(async () => first.resolve("Первый черновик."));
-    await waitFor(() =>
-      expect(previewStreamingTranslationMock).toHaveBeenCalledTimes(2),
-    );
-
-    expect(screen.getByText("Первый черновик.")).toBeInTheDocument();
-    expect(screen.queryByText("Draft translation…")).not.toBeInTheDocument();
-  });
-
-  it("lets a committed translation replace a preview and ignores a late preview result", async () => {
-    const preview = deferred<string>();
-    previewStreamingTranslationMock.mockReturnValue(preview.promise);
-    vi.mocked(ipc.translateStreamingWindow).mockResolvedValue(
-      "Final committed translation.",
-    );
-    const user = userEvent.setup();
-    await startCloudStreamingSessionWithWindows(user, []);
-    await waitFor(() => expect(partialHandler).not.toBeNull());
-
-    act(() => {
-      partialHandler!({
-        session_id: 1,
-        item_id: null,
-        text: "Sentence being recognized",
-      });
-    });
-    await waitFor(() =>
-      expect(previewStreamingTranslationMock).toHaveBeenCalledOnce(),
-    );
-
-    act(() => {
-      windowHandler!({
-        ...makeWindows(1, { prefix: "Sentence committed" })[0],
-        session_id: 1,
-      });
-    });
-    expect(
-      await screen.findByText("Final committed translation."),
-    ).toBeInTheDocument();
-
-    await act(async () => preview.resolve("Late stale preview."));
-    await act(async () => flush());
-
-    expect(screen.queryByText("Late stale preview.")).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Final committed translation."),
-    ).toBeInTheDocument();
-  });
-
-  it("does not attach preview A to partial B after A was committed", async () => {
-    const previewA = deferred<string>();
-    previewStreamingTranslationMock.mockReturnValue(previewA.promise);
-    vi.mocked(ipc.translateStreamingWindow).mockResolvedValue(
-      "Committed translation A.",
-    );
-    const user = userEvent.setup();
-    await startCloudStreamingSessionWithWindows(user, []);
-    await waitFor(() => expect(partialHandler).not.toBeNull());
-
-    act(() => {
-      partialHandler!({ session_id: 1, item_id: null, text: "Partial A" });
-    });
-    await waitFor(() =>
-      expect(previewStreamingTranslationMock).toHaveBeenCalledOnce(),
-    );
-    act(() => {
-      windowHandler!({
-        ...makeWindows(1, { prefix: "Committed A" })[0],
-        session_id: 1,
-      });
-      partialHandler!({ session_id: 1, item_id: null, text: "Partial B" });
-    });
-
-    await act(async () => previewA.resolve("Stale preview A."));
-    await act(async () => flush());
-
-    expect(screen.queryByText("Stale preview A.")).not.toBeInTheDocument();
   });
 });
 

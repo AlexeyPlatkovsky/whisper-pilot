@@ -12,8 +12,7 @@ import {
 } from "./ipc";
 import { type TranslationEntry } from "./streamingText";
 
-type PartialTranscript = { itemId: string | null; text: string } | null;
-type PreviewWork = { inFlight: boolean; latestText: string | null };
+type PartialTranscript = { text: string } | null;
 type TranslationQueueItem = {
   sessionId: number;
   targetLanguage: "ru" | "en";
@@ -30,7 +29,6 @@ export function useStreamingDestructiveActions({
   deleteTarget,
   refreshSessions,
   setError,
-  setActiveSessionEngine,
   setActiveId,
   setWindows,
   setMfu,
@@ -45,11 +43,7 @@ export function useStreamingDestructiveActions({
   persistedTranslationsRef,
   setPersistedReady,
   setDeleteTarget,
-  partialTranscriptRef,
-  previewGenerationRef,
   setPartialTranscript,
-  previewWorkRef,
-  setPartialTranslation,
   setClearPending,
 }: {
   activeId: number | null;
@@ -57,7 +51,6 @@ export function useStreamingDestructiveActions({
   deleteTarget: { id: number; title: string } | null;
   refreshSessions: () => Promise<void>;
   setError: Dispatch<SetStateAction<string | null>>;
-  setActiveSessionEngine: Dispatch<SetStateAction<"local" | "cloud" | null>>;
   setActiveId: Dispatch<SetStateAction<number | null>>;
   setWindows: Dispatch<SetStateAction<StreamingWindow[]>>;
   setMfu: Dispatch<SetStateAction<StreamingMfu | null>>;
@@ -78,13 +71,7 @@ export function useStreamingDestructiveActions({
   setDeleteTarget: Dispatch<
     SetStateAction<{ id: number; title: string } | null>
   >;
-  partialTranscriptRef: MutableRefObject<PartialTranscript>;
-  previewGenerationRef: MutableRefObject<number>;
   setPartialTranscript: Dispatch<SetStateAction<PartialTranscript>>;
-  previewWorkRef: MutableRefObject<PreviewWork>;
-  setPartialTranslation: Dispatch<
-    SetStateAction<{ sourceText: string; translatedText?: string } | null>
-  >;
   setClearPending: Dispatch<SetStateAction<boolean>>;
 }) {
   const confirmDelete = useCallback(async () => {
@@ -93,7 +80,6 @@ export function useStreamingDestructiveActions({
     setError(null);
     try {
       await deleteStreamingSession(target.id);
-      if (activeId === target.id) setActiveSessionEngine(null);
       setActiveId((current) => {
         if (current !== target.id) return current;
         setWindows([]);
@@ -127,7 +113,6 @@ export function useStreamingDestructiveActions({
     persistedTranslationsRef,
     refreshSessions,
     setActiveId,
-    setActiveSessionEngine,
     setCraftFailedId,
     setDeleteTarget,
     setError,
@@ -155,14 +140,10 @@ export function useStreamingDestructiveActions({
       setPendingPrettify(null);
       setCraftFailedId((failedId) => (failedId === id ? null : failedId));
       setPrettifyFailedId((failedId) => (failedId === id ? null : failedId));
-      partialTranscriptRef.current = null;
-      previewGenerationRef.current += 1;
       setPartialTranscript(null);
       commitTranslations(new Map());
       translationQueueRef.current = [];
       translationTokenRef.current += 1;
-      previewWorkRef.current.latestText = null;
-      setPartialTranslation(null);
       persistedTranslationsRef.current = new Map();
       setPersistedReady(true);
       setClearPending(false);
@@ -174,17 +155,13 @@ export function useStreamingDestructiveActions({
   }, [
     activeIdRef,
     commitTranslations,
-    partialTranscriptRef,
     persistedTranslationsRef,
-    previewGenerationRef,
-    previewWorkRef,
     refreshSessions,
     setClearPending,
     setCraftFailedId,
     setError,
     setMfu,
     setPartialTranscript,
-    setPartialTranslation,
     setPendingPrettify,
     setPersistedReady,
     setPrettifiedText,

@@ -1,5 +1,4 @@
 use super::*;
-use crate::cloud_provider::CloudProvider;
 use crate::streaming_store::NewStreamingWindow;
 
 #[test]
@@ -116,24 +115,6 @@ fn resuming_a_stopped_session_with_no_windows_starts_at_index_zero() {
     assert_eq!(resume.last_persisted_end_ms, 0);
 }
 
-#[test]
-fn resumed_cloud_timestamps_advance_after_the_persisted_timeline() {
-    assert_eq!(
-        resumed_cloud_window_bounds(42_000, 42_000, 3_000),
-        (42_000, 45_000)
-    );
-    assert_eq!(
-        resumed_cloud_window_bounds(42_000, 45_000, 3_000),
-        (45_000, 45_001),
-        "a repeated provider timestamp still creates a strictly positive window"
-    );
-    assert_eq!(
-        resumed_cloud_window_bounds(0, 0, -10),
-        (0, 1),
-        "negative provider timestamps cannot move the session backwards"
-    );
-}
-
 // S-2, decision-table: status=active is the one rejected cell — resuming
 // an already-running session would double-capture into it.
 #[test]
@@ -155,74 +136,43 @@ fn resuming_a_nonexistent_session_is_a_store_error() {
     assert!(resume_streaming_session(temp.path(), 999_999, 100).is_err());
 }
 
+// Databases written before ADR-021 carry a `cloud` engine row. Those meetings
+// must stay readable and continue with the local engine.
 #[test]
-fn prepare_start_persists_cloud_provider_once_and_reuses_it_on_resume() {
+fn a_meeting_recorded_with_the_removed_cloud_engine_opens_and_resumes_locally() {
     let temp = tempfile::tempdir().expect("temporary app support");
     let id = create_streaming_session(temp.path(), 100).expect("create");
-    let cloud = StreamingStartConfiguration::Cloud(CloudProvider::OpenAi);
+    let store = StreamingStore::open(temp.path()).expect("open store");
+    store
+        .append_window(
+            id,
+            &NewStreamingWindow {
+                window_index: 0,
+                start_ms: 0,
+                end_ms: 7_000,
+                text: "Recorded earlier".to_string(),
+                language: "en".to_string(),
+                outcome_ok: true,
+            },
+            200,
+        )
+        .expect("append window");
+    store.mark_stopped(id, 300).expect("stop");
+    rusqlite::Connection::open(crate::store::shared_database_path(temp.path()))
+        .expect("open legacy database")
+        .execute_batch(&format!(
+            "CREATE TABLE streaming_session_configuration (
+                 session_id INTEGER PRIMARY KEY REFERENCES streaming_sessions(id) ON DELETE CASCADE,
+                 engine TEXT NOT NULL, cloud_provider TEXT, cloud_model TEXT);
+             INSERT INTO streaming_session_configuration VALUES ({id}, 'cloud', 'openai', 'gpt-transcribe');"
+        ))
+        .expect("seed legacy engine row");
 
-    let (first, _, stored) =
-        prepare_streaming_session_start(temp.path(), id, Some(cloud), 200).expect("prepare cloud");
-    assert_eq!(first.status, streaming_store::status::ACTIVE);
-    assert_eq!(stored, cloud);
-
-    StreamingStore::open(temp.path())
-        .expect("open store")
-        .mark_stopped(id, 300)
-        .expect("stop");
-    let (_, _, resumed) =
-        prepare_streaming_session_start(temp.path(), id, None, 400).expect("resume cloud");
-    assert_eq!(resumed, cloud);
-}
-
-#[test]
-fn prepare_start_reuses_the_persisted_configuration_when_a_resume_request_changes() {
-    let temp = tempfile::tempdir().expect("temporary app support");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
-    prepare_streaming_session_start(
-        temp.path(),
-        id,
-        Some(StreamingStartConfiguration::Cloud(CloudProvider::Deepgram)),
-        200,
-    )
-    .expect("prepare cloud");
-    StreamingStore::open(temp.path())
-        .expect("open store")
-        .mark_stopped(id, 300)
-        .expect("stop");
-
-    let (_, _, stored) = prepare_streaming_session_start(
-        temp.path(),
-        id,
-        Some(StreamingStartConfiguration::Local),
-        400,
-    )
-    .expect("resume must retain immutable configuration");
-    assert_eq!(
-        stored,
-        StreamingStartConfiguration::Cloud(CloudProvider::Deepgram)
-    );
-}
-
-#[test]
-fn open_session_exposes_its_non_secret_engine_for_resume_selection() {
-    let temp = tempfile::tempdir().expect("temporary app support");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
-    prepare_streaming_session_start(
-        temp.path(),
-        id,
-        Some(StreamingStartConfiguration::Cloud(CloudProvider::OpenAi)),
-        200,
-    )
-    .expect("prepare cloud");
-    StreamingStore::open(temp.path())
-        .expect("open store")
-        .mark_stopped(id, 300)
-        .expect("stop");
-
-    let dto = open_streaming_session(temp.path(), id).expect("open");
-
-    assert_eq!(dto.transcription_engine.as_deref(), Some("cloud"));
+    let opened = open_streaming_session(temp.path(), id).expect("open");
+    assert_eq!(opened.windows[0].text, "Recorded earlier");
+    let (_, resume) = resume_streaming_session(temp.path(), id, 400).expect("resume");
+    assert_eq!(resume.next_window_index, 1);
+    assert_eq!(resume.last_persisted_end_ms, 7_000);
 }
 
 #[test]
@@ -426,7 +376,7 @@ fn open_streaming_session_includes_prettified_text_when_present() {
 }
 
 #[test]
-fn clearing_a_stopped_session_removes_all_derived_content_but_keeps_configuration() {
+fn clearing_a_stopped_session_removes_all_derived_content_but_keeps_preferences() {
     let temp = tempfile::tempdir().expect("temp dir");
     let store = StreamingStore::open(temp.path()).expect("open store");
     let id = create_streaming_session(temp.path(), 100).expect("create");
@@ -459,24 +409,12 @@ fn clearing_a_stopped_session_removes_all_derived_content_but_keeps_configuratio
             updated_at_ms: 200,
         })
         .expect("save translation");
-    store
-        .set_session_configuration(
-            id,
-            &crate::streaming_store::StreamingSessionConfiguration {
-                engine: "local".to_string(),
-                cloud_provider: None,
-                cloud_model: None,
-            },
-        )
-        .expect("save configuration");
-
     let cleared = clear_streaming_session(temp.path(), id).expect("clear session");
 
     assert!(cleared.windows.is_empty());
     assert_eq!(cleared.mfu, None);
     assert_eq!(cleared.prettified_text, None);
     assert!(cleared.translation_enabled);
-    assert_eq!(cleared.transcription_engine.as_deref(), Some("local"));
     assert_eq!(
         store
             .list_sessions()
@@ -563,11 +501,9 @@ fn streaming_session_dto_round_trips_through_the_ipc_json_contract() {
         prettified_text: Some("Cleaned transcript.".to_string()),
         translation_enabled: false,
         translation_target_language: "ru".to_string(),
-        transcription_engine: Some("cloud".to_string()),
     };
 
     let json = serde_json::to_value(&original).expect("serialize streaming session DTO");
-    assert_eq!(json["transcription_engine"], "cloud");
     let round_tripped: StreamingSessionDto =
         serde_json::from_value(json).expect("deserialize streaming session DTO");
 
@@ -1184,7 +1120,6 @@ fn streaming_session_dto_round_trips_with_translation_enabled() {
         prettified_text: None,
         translation_enabled: true,
         translation_target_language: "en".to_string(),
-        transcription_engine: Some("local".to_string()),
     };
 
     let json = serde_json::to_value(&original).expect("serialize streaming session DTO");

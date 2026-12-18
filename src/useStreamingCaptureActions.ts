@@ -1,17 +1,11 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react";
-import { stopStreamingSession, type CloudProviderConfiguration } from "./ipc";
+import { stopStreamingSession } from "./ipc";
 
 interface StreamingCaptureActionsProps {
   meetingTranscriptionActive: boolean;
-  transcriptionEngine: "local" | "cloud";
-  refreshCloudConfiguration: () => Promise<CloudProviderConfiguration | null>;
-  activeSessionEngine: "local" | "cloud" | null;
   activeId: number | null;
   isRunning: boolean;
-  startSession: (
-    resumeId: number | null,
-    engine: "local" | "cloud",
-  ) => Promise<void>;
+  startSession: (resumeId: number | null) => Promise<void>;
   setIsStartPending: Dispatch<SetStateAction<boolean>>;
   setIsStopPending: Dispatch<SetStateAction<boolean>>;
   setError: Dispatch<SetStateAction<string | null>>;
@@ -19,9 +13,6 @@ interface StreamingCaptureActionsProps {
 
 export function useStreamingCaptureActions({
   meetingTranscriptionActive,
-  transcriptionEngine,
-  refreshCloudConfiguration,
-  activeSessionEngine,
   activeId,
   isRunning,
   startSession,
@@ -31,39 +22,19 @@ export function useStreamingCaptureActions({
 }: StreamingCaptureActionsProps) {
   const handleStart = useCallback(async () => {
     if (meetingTranscriptionActive) return;
-    if (transcriptionEngine === "cloud") {
-      const configuration = await refreshCloudConfiguration();
-      const selected = configuration?.providers.find(
-        (provider) => provider.id === configuration.selected_provider,
-      );
-      if (!selected?.configured) {
-        setError(
-          `Configure a ${selected?.name ?? "Cloud provider"} API key in Settings before starting Cloud transcription.`,
-        );
-        return;
-      }
-    }
-    const engineChanged =
-      activeSessionEngine !== null &&
-      activeSessionEngine !== transcriptionEngine;
-    const resumeId =
-      activeId !== null && !isRunning && !engineChanged ? activeId : null;
+    const resumeId = activeId !== null && !isRunning ? activeId : null;
     setIsStartPending(true);
     try {
-      await startSession(resumeId, transcriptionEngine);
+      await startSession(resumeId);
     } finally {
       setIsStartPending(false);
     }
   }, [
     activeId,
-    activeSessionEngine,
     isRunning,
     meetingTranscriptionActive,
-    refreshCloudConfiguration,
-    setError,
     setIsStartPending,
     startSession,
-    transcriptionEngine,
   ]);
 
   const handleStop = useCallback(async () => {

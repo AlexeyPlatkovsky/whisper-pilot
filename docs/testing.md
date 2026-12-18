@@ -83,7 +83,7 @@ timestamp-proven Whisper reconciliation (including intentional repeated
 phrases and Qwen's conservative no-deduplication path), fast
 partial versus quality commit profiles, 20-second steady-noise suppression,
 short meaningful prefixes before
-capture gaps, terminal cloud-gap ordering, model-mutation/path-resolution
+capture gaps, model-mutation/path-resolution
 ordering, first-window Live Translation during active capture, and atomic
 cancellation of stale translations after either a toggle-off or source revision.
 The local durable-result queue is additionally filled to its fixed 32-window
@@ -108,9 +108,8 @@ prove that the first saved item opens only after lifecycle hydration. Meeting
 UI regressions cover
 session-owned On Air state, per-session translation targets, an active MFU
 visibility toggle, Original-column partials, and shared MFU overflow scrolling.
-They also cover an all-italic provisional source hypothesis, retention of the
-last usable italic Cloud translation while a newer preview is pending, local
-Whisper partials that do not invoke the text LLM, failed ASR windows that render
+They also cover an all-italic provisional source hypothesis, live
+partials that do not invoke the text LLM, failed ASR windows that render
 unavailable in both columns without entering translation, and confirmed Clear
 of transcript, translation, MFU, and Prettify state. Transcription Clear has a
 matching derived-content-only persistence contract. `npm run lint:ui` enforces
@@ -177,10 +176,8 @@ Listening placeholder while an empty partial leaves it visible.
 Paragraph grouping coverage prefers the next terminal punctuation, keeps a
 normal seven-window unfinished sentence together, and bounds a punctuation-free
 run at the twelve-window safety ceiling.
-Live Translation coverage verifies italic Cloud provisional output,
-partial-update coalescing, committed-result replacement, context-free
-validation fallback, committed-job priority over queued previews, and
-old-completion isolation when the next session uses a different target
+Live Translation coverage verifies context-free validation fallback,
+committed-job priority over queued long-form work, and old-completion isolation when the next session uses a different target
 language. Backend regressions reject failed or source-revised windows before
 inference, cap translation output separately from long-form work, and prove the
 local capture queue accepts 600 nominal 100 ms chunks before dropping the
@@ -221,8 +218,8 @@ module as soon as it reaches 750 lines, documentation over 600 lines, and
 front-end or Rust test modules as soon as they reach 1,750 lines. It also covers repository
 scripts, workflows, root documentation, and the Rust build script. The staged
 form runs in pre-commit; the full gate and its tests run again in CI together
-with AI-instruction validation. The only temporary exception is
-`cloud_streaming.rs`, fixed at its 935-line WP-130 baseline and rejected if it
-grows. Code review must require a coherent ownership boundary, not a mechanical
+with AI-instruction validation. `src-tauri/tests/local_only_contract.rs` fails if
+a module other than the model downloader gains a network client or the webview
+CSP is loosened (ADR-021). Code review must require a coherent ownership boundary, not a mechanical
 line move, when a module approaches the limit. The authoritative command list
 is in `docs/development.md`.

@@ -177,17 +177,6 @@ CREATE TABLE IF NOT EXISTS streaming_segments (
     PRIMARY KEY (session_id, window_index)
 );
 
-CREATE TABLE IF NOT EXISTS streaming_session_configuration (
-    session_id INTEGER PRIMARY KEY REFERENCES streaming_sessions(id) ON DELETE CASCADE,
-    engine TEXT NOT NULL CHECK(engine IN ('local', 'cloud')),
-    cloud_provider TEXT,
-    cloud_model TEXT,
-    CHECK(
-        (engine = 'local' AND cloud_provider IS NULL AND cloud_model IS NULL)
-        OR (engine = 'cloud' AND cloud_provider IS NOT NULL AND cloud_model IS NOT NULL)
-    )
-);
-
 CREATE TABLE IF NOT EXISTS streaming_mfu (
     session_id INTEGER PRIMARY KEY REFERENCES streaming_sessions(id) ON DELETE CASCADE,
     summary TEXT NOT NULL,

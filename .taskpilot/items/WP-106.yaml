@@ -3,9 +3,9 @@ id: WP-106
 title: Cloud provider configuration and UI
 priority: normal
 type: task
-status: in_progress
+status: cancelled
 created_at: '2026-08-31T17:57:49Z'
-updated_at: '2026-08-31T18:01:46Z'
+updated_at: '2026-12-18T19:37:58Z'
 parent_id: WP-104
 description: 'Implement the Cloud Streaming configuration/UI foundation only. It defines a provider-neutral, non-secret selection for Deepgram (Nova-3), AssemblyAI (Universal-3.5 Pro), and OpenAI (GPT Live Transcribe); macOS Keychain API-key save, replace, remove, and configured-status operations; and typed IPC that never returns a secret. Build the approved Settings Cloud Provider section with a masked in-app sheet, plus the approved Streaming Local/Cloud engine selector, Cloud audio/billing notice, and active-session UI lock. Local remains the default.
 

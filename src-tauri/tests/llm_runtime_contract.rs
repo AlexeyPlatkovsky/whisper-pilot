@@ -100,7 +100,7 @@ fn selected_model_mutation_is_the_next_job_after_active_inference() {
 }
 
 #[test]
-fn committed_translation_overtakes_a_queued_preview() {
+fn committed_translation_overtakes_queued_long_form_work() {
     let mut scheduler = BoundedLlmScheduler::new(4);
     scheduler
         .try_enqueue(ScheduledLlmJob::new(1, LlmJobKind::Mfu))
@@ -108,8 +108,8 @@ fn committed_translation_overtakes_a_queued_preview() {
     let active = scheduler.start_next().expect("start MFU");
 
     scheduler
-        .try_enqueue(ScheduledLlmJob::new(2, LlmJobKind::TranslationPreview))
-        .expect("queue provisional translation");
+        .try_enqueue(ScheduledLlmJob::new(2, LlmJobKind::Prettify))
+        .expect("queue Prettify");
     scheduler
         .try_enqueue(ScheduledLlmJob::new(3, LlmJobKind::Translation))
         .expect("queue committed translation");
@@ -122,9 +122,9 @@ fn committed_translation_overtakes_a_queued_preview() {
         .finish(committed.id())
         .expect("finish committed translation");
 
-    let preview = scheduler.start_next().expect("start preview");
-    assert_eq!(preview.id(), 2);
-    assert_eq!(preview.kind(), LlmJobKind::TranslationPreview);
+    let long_form = scheduler.start_next().expect("start Prettify");
+    assert_eq!(long_form.id(), 2);
+    assert_eq!(long_form.kind(), LlmJobKind::Prettify);
 }
 
 // Token counting is injected so this proves the ordering contract without a

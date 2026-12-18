@@ -1,7 +1,7 @@
 # Local AI architecture
 
 Part of the [architecture map](../architecture.md). Covers local MFU,
-Prettify, Live Translation, and the optional Cloud Meeting adapter.
+Prettify, and Live Translation.
 
 ## Structured MFU (M3, `llm.rs`)
 
@@ -99,13 +99,11 @@ using a script-aware chars-per-token estimate — Cyrillic tokenizes denser
 than Latin under Qwen/ChatML-style tokenizers, so the same character count
 budgets fewer tokens for Cyrillic text.
 
-Committed translations and Cloud provisional previews enter the shared bounded
-LLM scheduler instead of racing through a separate busy flag. Committed
-translation has priority over queued preview, MFU, and Prettify work. One active
-llama.cpp context remains non-preemptive, but queued committed work overtakes
-stale provisional work; capacity overload stays explicit and retryable.
-Committed translation is capped at 256 generated tokens and a Cloud preview at
-128, while MFU and Prettify retain the 1,024-token long-form budget.
+Committed translations enter the shared bounded LLM scheduler instead of racing
+through a separate busy flag. They have priority over queued MFU and Prettify
+work. One active llama.cpp context remains non-preemptive; capacity overload
+stays explicit and retryable. Committed translation is capped at 256 generated
+tokens, while MFU and Prettify retain the 1,024-token long-form budget.
 
 The `translate_streaming_window(session_id, window_index, target_language,
 text, context)` command (`commands/mfu.rs`, renamed from
@@ -191,11 +189,7 @@ switching or deleting the session, cancels pending work and discards any
 in-flight result a subsequent change has superseded, exactly as before
 WP-103.
 
-During Cloud capture the latest unstable ASR phrase is also translated as an
-italic, non-persisted preview in the target column. Partial revisions are
-coalesced to one active request plus the newest pending text; an arriving
-committed window replaces the preview, and a late preview result is ignored.
-Local Whisper capture deliberately waits for a committed window before using
+Live capture deliberately waits for a committed window before using
 the local text LLM: running Qwen for every unstable Whisper hypothesis contends
 for Metal and can make audio ingestion fall behind. Its provisional target cell
 therefore shows a stable finalization wait instead of starting inference. Every
@@ -220,47 +214,3 @@ genuinely different session (a brand-new one, or resuming a different past
 session) resets their result data. A language choice made before a new capture
 starts is preserved, because the active header cannot be changed once capture
 has started.
-
-### Cloud Meeting BYOK (`cloud_provider.rs`, `cloud_streaming.rs`) — WP-106
-
-`cloud_provider.rs` defines the closed `CloudProvider` catalog and models:
-Deepgram/Nova-3, AssemblyAI/Universal-3.5 Pro, and OpenAI/GPT Transcribe.
-The selected identifier is the only Cloud field written to `settings.json`
-(`cloud_provider`, default `deepgram`). `KeychainCredentialStore` uses the
-macOS Keychain service `com.whisperpilot.cloud-api-keys`, with the provider id
-as account. It reports only whether a key exists; keys never appear in DTOs,
-settings, errors, logs, or frontend state after submission. The UI requires a
-successful no-audio provider verification before enabling Save, and the save
-command independently repeats that verification before writing Keychain. For
-OpenAI, verification is an authenticated lookup of the selected
-`gpt-transcribe` model only: it verifies model access without creating a
-Realtime session or sending audio. The Realtime session configuration is
-validated separately, immediately before capture begins.
-
-The command facade returns a `CloudProviderConfiguration` with provider metadata
-and configured booleans for get/select/save/remove, plus a `verify` command
-which returns no credential material. `cloud_streaming.rs` owns provider-
-neutral PCM conversion, documented WebSocket setup, transient partial events,
-and final-turn parsing. OpenAI opens the dedicated Realtime transcription socket with
-`intent=transcription`, then selects `gpt-transcribe` only inside the
-transcription configuration in `session.update`; no voice/reasoning Realtime
-model is inserted into this path. The configuration explicitly disables turn
-detection so the app owns seven-second accuracy-oriented turn boundaries. The
-connection is established before capture starts; OpenAI additionally waits for
-the asynchronous
-`session.updated` confirmation after its `session.update`. Capture samples are
-then sent only to the selected provider. ScreenCaptureKit supplies OpenAI's
-24 kHz mono samples natively, so the upload path performs no second resample.
-OpenAI audio is committed in explicit seven-second turns, with remaining
-non-empty audio committed and its completion
-drained before shutdown, so each turn has more context before decoding and
-final turns are persisted locally. OpenAI's incremental delta fragments are
-accumulated per provider `item_id`; the IPC event keeps that id so an out-of-
-order final clears only its matching transient partial rather than flashing
-individual words or removing a newer turn. Failure emits a safe, stage-specific
-retryable error, stops capture, and never falls back to Local.
-If bounded capture or relay pressure creates the first capture-clock gap, the
-transport drains already-enqueued provider results in FIFO order, emits one
-failed span ending at the original capture position, closes the connection,
-and moves live capture to the red error state. It does not continue a shifted
-cloud timeline after lost audio.

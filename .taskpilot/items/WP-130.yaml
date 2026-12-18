@@ -3,9 +3,9 @@ id: WP-130
 title: Stabilize Cloud Meeting timestamps and shutdown
 priority: high
 type: bug
-status: backlog
+status: cancelled
 created_at: '2026-09-15T07:30:20Z'
-updated_at: '2026-09-15T10:09:57Z'
+updated_at: '2026-12-18T19:38:00Z'
 tags:
 - cloud
 - streaming

@@ -1,0 +1,29 @@
+schema_version: 1
+id: WP-133
+title: Make WhisperPilot local-only
+priority: high
+type: feature
+status: in_progress
+created_at: '2026-12-18T19:37:53Z'
+updated_at: '2026-12-18T19:37:59Z'
+tags:
+- privacy
+- security
+description: 'Goal: make WhisperPilot local-only. The only permitted network operation is the user-initiated download of a model from the fixed catalog.
+
+
+  Scope: remove Cloud Meeting (Deepgram, AssemblyAI, OpenAI), its settings, Keychain access and the provisional translation preview that only Cloud partials used; restrict the packaged webview CSP to local sources and Tauri IPC; restrict ffmpeg to the file and pipe protocols; bind the Vite dev server to localhost and upgrade Vite to 8.1.7 (CVE-2026-140097).
+
+
+  Out of scope: pencil/main_view.pen still shows the Cloud screens; build-time downloads are unchanged.
+
+
+  Compatibility: meetings recorded with a Cloud engine open normally and resume locally. Decision: ADR-021. Supersedes WP-104, WP-106 and WP-130.
+
+
+  DoD: automated checks and independent review pass; documentation is aligned; Meeting capture and Recorder playback are confirmed in a packaged build.'
+links:
+  relates_to:
+  - WP-104
+  - WP-106
+  - WP-130

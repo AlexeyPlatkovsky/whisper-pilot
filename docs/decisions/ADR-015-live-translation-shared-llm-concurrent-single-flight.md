@@ -2,7 +2,8 @@
 
 - **Status:** partially superseded by [ADR-016](ADR-016-rolling-per-window-live-translation.md)
   for translation-unit granularity and by the WP-115 bounded shared scheduler
-  for concurrency. Engine reuse, target languages, and persistence reuse stand.
+  for concurrency. [ADR-021](ADR-021-local-only-runtime.md) removed provisional
+  previews. Engine reuse, target languages, and persistence reuse stand.
 - **Date:** 2026-08-27
 - **Deciders:** Alexey Platkovsky
 - **Relates to:** [ADR-014](ADR-014-streaming-mode-coexists-with-batch-meeting.md)

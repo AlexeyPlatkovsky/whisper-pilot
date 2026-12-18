@@ -1,17 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  getCloudProviderConfig,
-  getSettings,
-  setSetting,
-  type CloudProviderConfiguration,
-} from "./ipc";
+import { useCallback, useEffect, useState } from "react";
+import { getSettings, setSetting } from "./ipc";
 
 /** View preferences are best-effort and never block capture. */
-export function useStreamingPreferences(settingsOpen: boolean) {
+export function useStreamingPreferences() {
   const [mfuPanelVisible, setMfuPanelVisible] = useState(true);
-  const [cloudConfiguration, setCloudConfiguration] =
-    useState<CloudProviderConfiguration | null>(null);
-  const cloudRequestRef = useRef(0);
 
   useEffect(() => {
     getSettings()
@@ -20,23 +12,6 @@ export function useStreamingPreferences(settingsOpen: boolean) {
       )
       .catch(() => setMfuPanelVisible(true));
   }, []);
-
-  const refreshCloudConfiguration = useCallback(async () => {
-    const request = ++cloudRequestRef.current;
-    try {
-      const configuration = await getCloudProviderConfig();
-      if (request === cloudRequestRef.current)
-        setCloudConfiguration(configuration);
-      return configuration;
-    } catch {
-      if (request === cloudRequestRef.current) setCloudConfiguration(null);
-      return null;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!settingsOpen) void refreshCloudConfiguration();
-  }, [refreshCloudConfiguration, settingsOpen]);
 
   const handleToggleMfuPanel = useCallback((next: boolean) => {
     setMfuPanelVisible(next);
@@ -51,8 +26,6 @@ export function useStreamingPreferences(settingsOpen: boolean) {
 
   return {
     mfuPanelVisible,
-    cloudConfiguration,
-    refreshCloudConfiguration,
     handleToggleMfuPanel,
   };
 }

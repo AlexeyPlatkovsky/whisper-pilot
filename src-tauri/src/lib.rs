@@ -4,8 +4,6 @@
 pub mod asr;
 pub mod audio;
 pub mod bubble_window;
-pub mod cloud_provider;
-pub mod cloud_streaming;
 mod commands;
 pub mod diarize;
 pub mod diarize_process;
@@ -116,11 +114,6 @@ pub fn run() {
             commands::settings::set_setting,
             commands::settings::set_recorder_shortcut,
             commands::settings::get_recorder_shortcut_status,
-            commands::settings::get_cloud_provider_config,
-            commands::settings::select_cloud_provider,
-            commands::settings::verify_cloud_provider_api_key,
-            commands::settings::save_cloud_provider_api_key,
-            commands::settings::remove_cloud_provider_api_key,
             commands::models::list_task_models,
             commands::models::download_model,
             commands::models::delete_model,
@@ -132,8 +125,7 @@ pub fn run() {
             commands::mfu::generate_recorder_polish,
             commands::mfu::accept_recorder_polish,
             commands::mfu::revert_recorder_polish,
-            commands::mfu::translate_streaming_window,
-            commands::mfu::preview_streaming_translation
+            commands::mfu::translate_streaming_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running WhisperPilot");

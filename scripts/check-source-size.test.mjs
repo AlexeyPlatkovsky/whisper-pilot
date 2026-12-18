@@ -140,34 +140,6 @@ test("rejects a production split candidate instead of warning", () => {
   }
 });
 
-test("allows Cloud transport only at its fixed deferred baseline", () => {
-  const root = createRepository();
-  try {
-    stage(root, "src-tauri/src/cloud_streaming.rs", lines(935));
-    const result = run(root);
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stderr, /Deferred size debt: src-tauri\/src\/cloud_streaming\.rs \(935\/935 lines\)/);
-    assert.match(result.stderr, /WP-130/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("rejects Cloud transport growth beyond its deferred baseline", () => {
-  const root = createRepository();
-  try {
-    stage(root, "src-tauri/src/cloud_streaming.rs", lines(936));
-    const result = run(root);
-    assert.notEqual(result.status, 0);
-    assert.match(
-      result.stderr,
-      /src-tauri\/src\/cloud_streaming\.rs: 936 lines exceeds its WP-130 deferred 935-line baseline/,
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test("reads the staged snapshot rather than a later working-tree edit", () => {
   const root = createRepository();
   try {

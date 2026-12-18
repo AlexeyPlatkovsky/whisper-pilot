@@ -18,25 +18,15 @@ use crate::streaming_session;
 use crate::streaming_store;
 #[cfg(target_os = "macos")]
 use crate::transcribe;
-#[cfg(target_os = "macos")]
-use crate::{
-    cloud_provider::{CloudProvider, KeychainCredentialStore},
-    cloud_streaming::{CloudStreamingResult, CloudTransport},
-};
 use tauri::State;
 #[cfg(target_os = "macos")]
 use tauri::{Emitter, Manager};
 
-#[cfg(target_os = "macos")]
-#[path = "streaming_cloud_results.rs"]
-mod streaming_cloud_results;
 #[path = "streaming_library.rs"]
 pub(crate) mod streaming_library;
 #[path = "streaming_lifecycle.rs"]
 pub(crate) mod streaming_lifecycle;
 
-#[cfg(target_os = "macos")]
-use streaming_cloud_results::drive_cloud_results;
 #[cfg(target_os = "macos")]
 use streaming_lifecycle::{
     begin_live_capture, emit_live_capture_state, fail_running_capture,
@@ -46,7 +36,7 @@ use streaming_lifecycle::{
 
 #[cfg(target_os = "macos")]
 // At the nominal 100 ms cadence, a full minute of bounded backlog uses about
-// 3.84 MB at 16 kHz mono f32 (5.76 MB at 24 kHz) while absorbing first-load
+// 3.84 MB at 16 kHz mono f32 while absorbing first-load
 // and committed-translation Metal stalls. The old 3.2-second queue
 // irreversibly dropped audio whenever Whisper shared the GPU with a quality LLM.
 const AUDIO_CHUNK_QUEUE_CAPACITY: usize = 600;
@@ -131,11 +121,7 @@ fn drive_streaming_results(
         if result.kind == streaming_session::WindowResultKind::Partial {
             let _ = app.emit(
                 "streaming_partial",
-                StreamingPartialEvent {
-                    session_id,
-                    item_id: None,
-                    text,
-                },
+                StreamingPartialEvent { session_id, text },
             );
             continue;
         }
@@ -176,7 +162,6 @@ fn drive_streaming_results(
             "streaming_window",
             StreamingWindowEvent {
                 session_id,
-                item_id: None,
                 window_index: result.window_index as i64,
                 start_ms: result.start_ms as i64,
                 end_ms: result.end_ms as i64,
@@ -233,49 +218,23 @@ pub(crate) async fn start_streaming_session(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     session_id: Option<streaming_store::StreamingSessionId>,
-    engine: Option<String>,
 ) -> Result<streaming::StreamingSessionSummaryDto> {
     let app_support_dir = app_data_dir(&app)?;
-    let requested = match engine.as_deref().unwrap_or("local") {
-        "local" => streaming::StreamingStartConfiguration::Local,
-        "cloud" => {
-            let provider = CloudProvider::try_from(
-                crate::settings::get_settings(&app_support_dir)
-                    .cloud_provider
-                    .as_str(),
-            )?;
-            streaming::StreamingStartConfiguration::Cloud(provider)
-        }
-        _ => {
-            return Err(AppError::InvalidSetting(
-                "unknown Meeting engine".to_string(),
-            ))
-        }
-    };
     // Hold the same mutation barrier as Recorder while resolving the local
     // selection and claiming the shared ASR runtime. Without this span a
     // model-delete/settings mutation could observe an idle decoder between
     // selection and the busy claim, then remove the bundle being started.
-    let local_asr_mutation = matches!(requested, streaming::StreamingStartConfiguration::Local)
-        .then(|| state.recorder_asr_mutation.lock());
-    let local_asr_mutation = match local_asr_mutation {
-        Some(lock) => Some(lock.await),
-        None => None,
-    };
-    let local_asr_spec = if local_asr_mutation.is_some() {
-        let app_settings = crate::settings::get_settings(&app_support_dir);
-        let model_id = app_settings
-            .active_model_transcription
-            .as_deref()
-            .unwrap_or(crate::asr::DEFAULT_ASR_MODEL_ID);
-        Some(crate::asr::resolve_selection(
-            model_id,
-            crate::asr::AsrMode::Streaming,
-            crate::asr::AsrLanguage::Auto,
-        )?)
-    } else {
-        None
-    };
+    let local_asr_mutation = state.recorder_asr_mutation.lock().await;
+    let app_settings = crate::settings::get_settings(&app_support_dir);
+    let model_id = app_settings
+        .active_model_transcription
+        .as_deref()
+        .unwrap_or(crate::asr::DEFAULT_ASR_MODEL_ID);
+    let asr_spec = crate::asr::resolve_selection(
+        model_id,
+        crate::asr::AsrMode::Streaming,
+        crate::asr::AsrLanguage::Auto,
+    )?;
     let now = now_ms()?;
     let (id, created_for_start) = match session_id {
         Some(id) => (id, false),
@@ -293,12 +252,7 @@ pub(crate) async fn start_streaming_session(
             return Err(error);
         }
     };
-    let (summary, resume, configuration) = match streaming::prepare_streaming_session_start(
-        &app_support_dir,
-        id,
-        Some(requested),
-        now,
-    ) {
+    let (summary, resume) = match streaming::resume_streaming_session(&app_support_dir, id, now) {
         Ok(prepared) => prepared,
         Err(error) => {
             return fail_start_after_status_cleanup(
@@ -313,136 +267,6 @@ pub(crate) async fn start_streaming_session(
         }
     };
     let session_id = summary.id;
-
-    if let streaming::StreamingStartConfiguration::Cloud(provider) = configuration {
-        let api_key = match KeychainCredentialStore::load_for_transport(provider) {
-            Ok(api_key) => api_key,
-            Err(error) => {
-                return fail_start_after_status_cleanup(
-                    &app,
-                    &state,
-                    &app_support_dir,
-                    session_id,
-                    generation,
-                    now,
-                    error,
-                );
-            }
-        };
-        let mut transport = match CloudTransport::connect(provider, &api_key).await {
-            Ok(transport) => transport,
-            Err(error) => {
-                return fail_start_after_status_cleanup(
-                    &app,
-                    &state,
-                    &app_support_dir,
-                    session_id,
-                    generation,
-                    now,
-                    error,
-                );
-            }
-        };
-        drop(api_key);
-        if let Err(error) = require_current_start(&state, generation) {
-            transport.finish().await;
-            return finish_cancelled_start(
-                &app,
-                &state,
-                &app_support_dir,
-                session_id,
-                generation,
-                error,
-            );
-        }
-        let capture_spec =
-            match streaming_audio::system_audio_capture_spec(transport.input_sample_rate()) {
-                Ok(spec) => spec,
-                Err(error) => {
-                    return fail_start_after_status_cleanup(
-                        &app,
-                        &state,
-                        &app_support_dir,
-                        session_id,
-                        generation,
-                        now,
-                        error,
-                    );
-                }
-            };
-        let (samples_tx, samples_rx) = std::sync::mpsc::sync_channel(AUDIO_CHUNK_QUEUE_CAPACITY);
-        let capture = match streaming_audio::StreamingSession::start(samples_tx, capture_spec) {
-            Ok(capture) => capture,
-            Err(error) => {
-                return fail_start_after_status_cleanup(
-                    &app,
-                    &state,
-                    &app_support_dir,
-                    session_id,
-                    generation,
-                    now,
-                    error,
-                );
-            }
-        };
-        let runtime = LiveCaptureRuntime::Streaming(StreamingRuntime {
-            session_id,
-            capture,
-        });
-        let snapshot = match state
-            .live_capture
-            .lock()
-            .map_err(|_| AppError::Capture("live capture coordinator lock is poisoned".into()))?
-            .install_runtime(generation, runtime)
-        {
-            Ok(snapshot) => snapshot,
-            Err(runtime) => {
-                drop(runtime);
-                return finish_cancelled_start(
-                    &app,
-                    &state,
-                    &app_support_dir,
-                    session_id,
-                    generation,
-                    AppError::Capture("live capture start was cancelled".into()),
-                );
-            }
-        };
-        emit_live_capture_state(&app, snapshot);
-        let (cloud_samples_tx, cloud_samples_rx) = tokio::sync::mpsc::channel(128);
-        std::thread::spawn(move || {
-            for samples in samples_rx {
-                if cloud_samples_tx.blocking_send(samples).is_err() {
-                    break;
-                }
-            }
-        });
-        let (results_tx, results_rx) = tokio::sync::mpsc::channel(64);
-        tauri::async_runtime::spawn(async move {
-            if let Err(error) = transport.run(cloud_samples_rx, results_tx.clone()).await {
-                let _ = results_tx
-                    .send(CloudStreamingResult::Failed {
-                        message: error.to_string(),
-                    })
-                    .await;
-            }
-        });
-        let results_app = app.clone();
-        let results_dir = app_support_dir.clone();
-        tokio::task::spawn_blocking(move || {
-            drive_cloud_results(
-                results_app,
-                results_dir,
-                session_id,
-                generation,
-                resume.next_window_index,
-                resume.last_persisted_end_ms,
-                results_rx,
-            )
-        });
-        emit_streaming_sources(&app, session_id, capture_spec);
-        return Ok(summary);
-    }
 
     let capture_spec = match streaming_audio::system_audio_capture_spec(crate::audio::SAMPLE_RATE) {
         Ok(spec) => spec,
@@ -484,7 +308,6 @@ pub(crate) async fn start_streaming_session(
     // reject safely; do not serialize model load/capture startup behind it.
     drop(local_asr_mutation);
 
-    let asr_spec = local_asr_spec.expect("local Streaming has a resolved ASR model");
     let decoder_model = match asr_spec.runtime {
         crate::asr::AsrRuntime::WhisperCpp => state
             .model(app_support_dir.clone())
@@ -676,7 +499,6 @@ mod tests {
 pub(crate) async fn start_streaming_session(
     _state: State<'_, AppState>,
     _session_id: Option<streaming_store::StreamingSessionId>,
-    _engine: Option<String>,
 ) -> Result<streaming::StreamingSessionSummaryDto> {
     Err(AppError::Capture(
         "Meeting audio capture is only available on macOS".into(),

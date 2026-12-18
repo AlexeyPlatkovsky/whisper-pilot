@@ -1,9 +1,5 @@
 //! Settings IPC commands: read all settings and update a single known key.
 
-use crate::cloud_provider::{
-    CloudProvider, CloudProviderConfiguration, CloudProviderService, KeychainCredentialStore,
-};
-use crate::cloud_streaming::CloudTransport;
 use crate::error::{AppError, Result};
 use crate::models;
 use crate::settings;
@@ -257,60 +253,6 @@ fn ensure_llm_selection_is_downloaded(dir: &std::path::Path, value: &str) -> Res
     Err(AppError::InvalidSetting(format!(
         "local LLM model is not downloaded: {value}"
     )))
-}
-
-fn cloud_provider_service(
-    app: &tauri::AppHandle,
-) -> Result<CloudProviderService<KeychainCredentialStore>> {
-    Ok(CloudProviderService::new(
-        &app_data_dir(app)?,
-        KeychainCredentialStore,
-    ))
-}
-
-/// Returns provider/model identifiers and configured status only — never API
-/// key material.
-#[tauri::command]
-pub(crate) fn get_cloud_provider_config(
-    app: tauri::AppHandle,
-) -> Result<CloudProviderConfiguration> {
-    cloud_provider_service(&app)?.configuration()
-}
-
-#[tauri::command]
-pub(crate) fn select_cloud_provider(
-    app: tauri::AppHandle,
-    provider: CloudProvider,
-) -> Result<CloudProviderConfiguration> {
-    cloud_provider_service(&app)?.select(provider)
-}
-
-#[tauri::command]
-pub(crate) async fn verify_cloud_provider_api_key(
-    provider: CloudProvider,
-    api_key: String,
-) -> Result<()> {
-    CloudTransport::verify(provider, &api_key).await
-}
-
-#[tauri::command]
-pub(crate) async fn save_cloud_provider_api_key(
-    app: tauri::AppHandle,
-    provider: CloudProvider,
-    api_key: String,
-) -> Result<CloudProviderConfiguration> {
-    // Enforce verification at the command boundary as well as in the form:
-    // callers cannot persist a key merely by bypassing the UI's disabled Save.
-    CloudTransport::verify(provider, &api_key).await?;
-    cloud_provider_service(&app)?.save_api_key(provider, &api_key)
-}
-
-#[tauri::command]
-pub(crate) fn remove_cloud_provider_api_key(
-    app: tauri::AppHandle,
-    provider: CloudProvider,
-) -> Result<CloudProviderConfiguration> {
-    cloud_provider_service(&app)?.remove_api_key(provider)
 }
 
 #[cfg(test)]

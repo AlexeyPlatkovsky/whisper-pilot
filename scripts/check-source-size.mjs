@@ -14,8 +14,6 @@ const sourceLimit = 749;
 const documentLimit = 600;
 const entrypointLimit = 120;
 const testLimit = 1_749;
-const deferredCloudBaseline = 935;
-const deferredCloudFile = "src-tauri/src/cloud_streaming.rs";
 
 function gitLines(args) {
   return execFileSync("git", args, { cwd: root, encoding: "utf8" })
@@ -78,31 +76,15 @@ function countLines(source) {
 }
 
 const failures = [];
-const warnings = [];
 for (const file of candidates()) {
   const limit = limitFor(file);
   if (!limit) continue;
   const lines = countLines(read(file));
-  if (file === deferredCloudFile && lines > deferredCloudBaseline) {
-    failures.push(
-      `${file}: ${lines} lines exceeds its WP-130 deferred ${deferredCloudBaseline}-line baseline`,
-    );
-    continue;
-  }
-  if (file === deferredCloudFile && lines > limit) {
-    warnings.push(
-      `Deferred size debt: ${file} (${lines}/${deferredCloudBaseline} lines). ` +
-        "Cloud transport size debt is tracked in WP-130 and must not grow.",
-    );
-    continue;
-  }
   if (lines > limit) {
     failures.push(`${file}: ${lines} lines exceeds the ${limit}-line limit`);
     continue;
   }
 }
-
-for (const warning of warnings) console.warn(warning);
 
 if (failures.length > 0) {
   console.error(["Source-size validation failed:", ...failures.map((item) => `- ${item}`)].join("\n"));

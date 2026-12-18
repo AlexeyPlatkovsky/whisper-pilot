@@ -24,12 +24,12 @@ must use the opaque fallback or a separately reviewed native panel.
 ## Security And Privacy
 
 **Local transcription and MFU detail generation make no network calls** and
-there is **no telemetry**. The only networked operations are user-initiated
-model downloads, optional app update, and explicitly selected Cloud Meeting.
-Cloud Meeting sends live capture audio only to the selected authenticated
-provider over TLS; transcripts remain local. Provider keys are stored only in
-macOS Keychain, not `.env`, settings, logs, or returned IPC values. Cloud
-connection or protocol failures stop capture and cannot silently use Local.
+there is **no telemetry**. The only networked operation is a user-initiated
+model download ([ADR-021](../decisions/ADR-021-local-only-runtime.md)):
+`models/download.rs` is the sole module allowed to use a network client. The
+webview CSP permits only Tauri IPC connections, ffmpeg may open only local
+files and pipes, and the Vite dev server binds to `localhost`.
+`src-tauri/tests/local_only_contract.rs` guards the Rust and CSP boundaries.
 File writes: the temporary ffmpeg WAV (deleted after use), the SQLite library and
 non-secret settings store under the app support directory, downloaded model
 files, app-owned Recorder CAF artifacts (ADR-017), and user-chosen export
@@ -47,8 +47,6 @@ application logs.
   ScreenCaptureKit is Apple-only. Building `screencapturekit` needs the full
   Xcode.app installed (not just Command Line Tools) — see Meeting Audio
   Capture above.
-- WP-106 adds macOS Keychain credentials plus `tokio-tungstenite` with Rustls
-  roots for Cloud BYOK Meeting WebSocket transports.
 - M2 adds an HTTP client for SHA-verified model downloads and a settings store;
   front-end gains theming (light/dark/system) and i18n (English default).
 - Native dylib packaging (WP-60/WP-86): sherpa-rs-sys and dynamically linked
@@ -87,6 +85,5 @@ application logs.
 | Two-pane shell: Transcription library and editors                | `src/`                                                                                                   |
 | Meeting capture / decode / persistence / IPC facade              | `src-tauri/src/streaming_audio.rs` / `streaming_session.rs` / `streaming_store.rs` / `streaming.rs`      |
 | Recorder capture / audio / persistence / IPC facade              | `src-tauri/src/microphone_audio.rs` / `recorder_audio.rs` / `recorder_store.rs` / `commands/recorder.rs` |
-| Cloud provider catalog, Keychain credentials, and command facade | `src-tauri/src/cloud_provider.rs` / `src-tauri/src/commands/settings.rs`                                 |
 | Meeting tab                                                      | `src/StreamingView.tsx`                                                                                  |
 | Recorder tab and settings                                        | `src/RecorderView.tsx` / `src/RecorderSettingsSection.tsx` / `src/AiModelsSection.tsx`                   |

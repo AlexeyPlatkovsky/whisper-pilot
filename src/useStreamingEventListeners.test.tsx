@@ -21,7 +21,6 @@ let sourcesHandler: Handler<{ mic: boolean; system_audio: boolean }> | null =
 let endedHandler: Handler<{ session_id: number }> | null = null;
 let partialHandler: Handler<{
   session_id: number;
-  item_id: string | null;
   text: string;
 }> | null = null;
 let errorHandler: Handler<{ session_id: number; message: string }> | null =
@@ -41,18 +40,9 @@ function Harness({
   refreshSessions: () => Promise<void>;
 }) {
   const activeIdRef = useRef<number | null>(1);
-  const partialTranscriptRef = useRef<{
-    itemId: string | null;
-    text: string;
-  } | null>({
-    itemId: "draft",
-    text: "old draft",
-  });
-  const previewGenerationRef = useRef(0);
   const [, setActiveId] = useState<number | null>(1);
   const [, setWindows] = useState<StreamingWindow[]>([]);
   const [, setPartialTranscript] = useState<{
-    itemId: string | null;
     text: string;
   } | null>(null);
   const [, setSources] = useState<{
@@ -63,8 +53,6 @@ function Harness({
 
   useStreamingEventListeners({
     activeIdRef,
-    partialTranscriptRef,
-    previewGenerationRef,
     setActiveId,
     setWindows,
     setPartialTranscript,
@@ -137,10 +125,9 @@ describe("useStreamingEventListeners", () => {
         language: "en",
         text: "committed",
         outcome_ok: true,
-        item_id: "draft",
       });
       sourcesHandler?.({ mic: true, system_audio: false });
-      partialHandler?.({ session_id: 1, item_id: "next", text: "partial" });
+      partialHandler?.({ session_id: 1, text: "partial" });
       errorHandler?.({ session_id: 1, message: "recoverable" });
       endedHandler?.({ session_id: 1 });
     });

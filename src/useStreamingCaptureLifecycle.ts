@@ -30,8 +30,6 @@ interface StreamingCaptureLifecycleProps {
   setLiveCaptureSessionId: Dispatch<SetStateAction<number | null>>;
   setActiveId: Dispatch<SetStateAction<number | null>>;
   setActiveTitle: Dispatch<SetStateAction<string>>;
-  setActiveSessionEngine: Dispatch<SetStateAction<"local" | "cloud" | null>>;
-  setTranscriptionEngine: Dispatch<SetStateAction<"local" | "cloud">>;
   setWindows: Dispatch<SetStateAction<StreamingWindow[]>>;
   setTranslationEnabled: Dispatch<SetStateAction<boolean>>;
   commitTargetLanguage: (language: StreamingTranslationTargetLanguage) => void;
@@ -52,8 +50,6 @@ export function useStreamingCaptureLifecycle({
   setLiveCaptureSessionId,
   setActiveId,
   setActiveTitle,
-  setActiveSessionEngine,
-  setTranscriptionEngine,
   setWindows,
   setTranslationEnabled,
   commitTargetLanguage,
@@ -109,9 +105,6 @@ export function useStreamingCaptureLifecycle({
         if (cancelled || request !== openRequestRef.current || !stillActive)
           return;
         setActiveTitle(session.title);
-        setActiveSessionEngine(session.transcription_engine ?? null);
-        if (session.transcription_engine)
-          setTranscriptionEngine(session.transcription_engine);
         setWindows((currentWindows) =>
           currentWindows.reduce(
             (merged, window) => upsertWindow(merged, window),

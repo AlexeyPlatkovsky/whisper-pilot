@@ -34,12 +34,10 @@ const KEY_STATUS_COLORS: &str = "status_colors";
 // disturbs the other.
 const KEY_MFU_PANEL_MEETING: &str = "mfu_panel_meeting";
 const KEY_MFU_PANEL_STREAMING: &str = "mfu_panel_streaming";
-const KEY_CLOUD_PROVIDER: &str = "cloud_provider";
 const KEY_RECORDER_SHORTCUT: &str = "recorder_shortcut";
 const KEY_BUBBLE_ALWAYS_ON_TOP: &str = "bubble_always_on_top";
 const NONE_DIARIZATION_MODEL: &str = "none";
 const DEFAULT_EXPORT_FILE_TYPE: &str = "plain_text";
-const DEFAULT_CLOUD_PROVIDER: &str = "deepgram";
 
 // Settings updates are read-modify-write operations. A process-wide gate
 // makes independently initiated UI updates linearizable, even when they
@@ -61,10 +59,6 @@ fn default_export_file_type() -> String {
 
 fn default_true() -> bool {
     true
-}
-
-fn default_cloud_provider() -> String {
-    DEFAULT_CLOUD_PROVIDER.to_string()
 }
 
 fn default_recorder_shortcut() -> String {
@@ -111,10 +105,6 @@ pub struct Settings {
     /// independent so restoring one on launch never disturbs the other.
     #[serde(default = "default_true")]
     pub mfu_panel_streaming: bool,
-    /// The selected provider identifier only. API-key material is held in
-    /// macOS Keychain and never belongs in this JSON settings file.
-    #[serde(default = "default_cloud_provider")]
-    pub cloud_provider: String,
     /// Canonical user-facing accelerator. Platform registration is owned by
     /// Rust and retains the previous value if a replacement conflicts.
     #[serde(default = "default_recorder_shortcut")]
@@ -143,7 +133,6 @@ impl Default for Settings {
             status_colors: None,
             mfu_panel_meeting: default_true(),
             mfu_panel_streaming: default_true(),
-            cloud_provider: default_cloud_provider(),
             recorder_shortcut: default_recorder_shortcut(),
             bubble_always_on_top: false,
             bubble_x: None,
@@ -293,14 +282,6 @@ pub fn set_setting(app_support_dir: &Path, key: &str, value: &str) -> Result<Set
         }
         KEY_MFU_PANEL_STREAMING => {
             settings.mfu_panel_streaming = parse_bool_setting(KEY_MFU_PANEL_STREAMING, value)?;
-        }
-        KEY_CLOUD_PROVIDER => {
-            if !matches!(value, "deepgram" | "assemblyai" | "openai") {
-                return Err(AppError::InvalidSetting(format!(
-                    "unknown cloud provider id: {value}"
-                )));
-            }
-            settings.cloud_provider = value.to_string();
         }
         KEY_RECORDER_SHORTCUT => {
             settings.recorder_shortcut = crate::recorder_shortcut::RecorderShortcut::parse(value)

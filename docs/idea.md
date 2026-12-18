@@ -73,17 +73,6 @@ defined in ADR-017.
   can be translated into English or Russian as it is captured, shown beside
   the original, using the same local summarization model — no new model and
   no cloud service. Meeting only; Transcription transcripts are not translated.
-- **Cloud Meeting BYOK:** before starting a
-  Meeting, users can select Local or Cloud transcription. Cloud
-  exposes a fixed catalog — Deepgram Nova-3, AssemblyAI Universal-3.5 Pro, and
-  OpenAI GPT Transcribe — and stores user-provided API keys only in macOS
-  Keychain, after the provider verifies the key and model access without
-  sending captured audio. Selecting Cloud always states that live audio would
-  leave the device and be billed by the selected provider. Audio begins only
-  after a TLS provider connection and OpenAI session setup succeed; finalized
-  turns are retained locally. A
-  provider/network failure stops capture with a retryable message and never
-  falls back to Local.
 - **Recorder:** microphone-only live capture as a third workspace,
   with Russian, English, and mixed-language transcription, retained app-owned
   audio, editable persisted text, playback, WAV export, interrupted-session
@@ -93,9 +82,8 @@ defined in ADR-017.
 
 ### Out of scope
 
-- Cloud summarization and cloud storage. Cloud Meeting transcribes the live
-  audio stream only; API keys never leave macOS Keychain except in the
-  authenticated provider connection.
+- Any cloud service: transcription, summarization, translation, storage, or app
+  updates (ADR-021).
 - Translation between languages, other than Meeting live translation
   into English or Russian (ADR-015). Transcription transcripts are not
   translated, and no other language pair is offered.
@@ -116,8 +104,7 @@ defined in ADR-017.
   batch-accuracy approach.
 - It will not depend on any network service for its **core processing**:
   transcription (Transcription or Meeting) and MFU detail generation make no network
-  calls. The only network use is downloading models (and, at release, app
-  updates).
+  calls. The only network use is downloading models.
 
 ## Principles
 
@@ -125,7 +112,7 @@ defined in ADR-017.
   context are affordable; use them.
 - **Local-first.** No audio, transcript, or summary leaves the device;
   transcription and MFU generation run with no network access. Model downloads
-  (and release updates) are the only networked step.
+  are the only networked step.
 - **Editable truth.** Machine output is a starting point; every surface
   (transcript, labels, summary) is user-editable before it is trusted.
 - **One pipeline, many inputs.** Normalize audio and video through a single

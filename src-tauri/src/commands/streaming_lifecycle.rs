@@ -1,8 +1,8 @@
 //! Shared live-capture lifecycle transitions for Meeting IPC commands.
 //!
 //! Keeping these transitions outside the command registration module makes
-//! the long-running local and Cloud result drivers easier to audit without
-//! changing their public IPC surface.
+//! the long-running result driver easier to audit without changing its
+//! public IPC surface.
 
 use crate::error::{AppError, Result};
 use crate::events::LiveCaptureStateEvent;

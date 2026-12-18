@@ -2,7 +2,6 @@
 //! parallel to `meetings.rs`, matching its "open the store fresh per call"
 //! convention rather than caching a connection in `AppState`.
 
-use crate::cloud_provider::CloudProvider;
 use crate::error::{AppError, Result};
 use crate::streaming_store::{self, NewStreamingSession, StreamingSessionId, StreamingStore};
 use serde::{Deserialize, Serialize};
@@ -20,75 +19,12 @@ pub struct StreamingSessionSummaryDto {
     pub translation_target_language: String,
 }
 
-/// Immutable engine provenance for one Streaming session. The UI supplies a
-/// choice only before the first start; subsequent resumes must use this
-/// stored configuration, never a newly selected provider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StreamingStartConfiguration {
-    Local,
-    Cloud(CloudProvider),
-}
-
 /// Durable cursor required to resume both persistence indexes and the audio
 /// timeline without resetting timestamps to zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamingResumeMetadata {
     pub next_window_index: u64,
     pub last_persisted_end_ms: u64,
-}
-
-/// Maps a provider connection's relative final timestamp onto the persisted
-/// session timeline. Every non-saturated final advances at least one
-/// millisecond so repeated or zero provider timestamps cannot overlap the
-/// prior committed window.
-pub fn resumed_cloud_window_bounds(
-    timeline_offset_ms: i64,
-    previous_end_ms: i64,
-    connection_end_ms: i64,
-) -> (i64, i64) {
-    let end_ms = timeline_offset_ms
-        .saturating_add(connection_end_ms.max(0))
-        .max(previous_end_ms.saturating_add(1));
-    (previous_end_ms, end_ms)
-}
-
-impl StreamingStartConfiguration {
-    fn into_store(self) -> streaming_store::StreamingSessionConfiguration {
-        match self {
-            Self::Local => streaming_store::StreamingSessionConfiguration {
-                engine: "local".to_string(),
-                cloud_provider: None,
-                cloud_model: None,
-            },
-            Self::Cloud(provider) => streaming_store::StreamingSessionConfiguration {
-                engine: "cloud".to_string(),
-                cloud_provider: Some(provider.id().to_string()),
-                cloud_model: Some(provider.transport_model().to_string()),
-            },
-        }
-    }
-
-    fn from_store(configuration: streaming_store::StreamingSessionConfiguration) -> Result<Self> {
-        match (
-            configuration.engine.as_str(),
-            configuration.cloud_provider.as_deref(),
-            configuration.cloud_model.as_deref(),
-        ) {
-            ("local", None, None) => Ok(Self::Local),
-            ("cloud", Some(provider), Some(model)) => {
-                let provider = CloudProvider::try_from(provider)?;
-                if model != provider.transport_model() {
-                    return Err(AppError::Store(
-                        "Meeting has an unknown Cloud model configuration".to_string(),
-                    ));
-                }
-                Ok(Self::Cloud(provider))
-            }
-            _ => Err(AppError::Store(
-                "Meeting has an invalid engine configuration".to_string(),
-            )),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,9 +73,6 @@ pub struct StreamingSessionDto {
     pub prettified_text: Option<String>,
     pub translation_enabled: bool,
     pub translation_target_language: String,
-    /// The persisted, non-secret transcription engine. This lets the UI avoid
-    /// presenting a stopped Cloud session as a Local resume target.
-    pub transcription_engine: Option<String>,
 }
 
 pub fn list_streaming_sessions(app_support_dir: &Path) -> Result<Vec<StreamingSessionSummaryDto>> {
@@ -188,14 +121,6 @@ pub fn open_streaming_session(
         participants: n.participants,
     });
     let prettified_text = store.get_prettified(id)?;
-    let transcription_engine = store
-        .get_session_configuration(id)?
-        .map(StreamingStartConfiguration::from_store)
-        .transpose()?
-        .map(|configuration| match configuration {
-            StreamingStartConfiguration::Local => "local".to_string(),
-            StreamingStartConfiguration::Cloud(_) => "cloud".to_string(),
-        });
     Ok(StreamingSessionDto {
         id: session.id,
         title: session.title,
@@ -207,7 +132,6 @@ pub fn open_streaming_session(
         prettified_text,
         translation_enabled: session.translation_enabled,
         translation_target_language: session.translation_target_language,
-        transcription_engine,
     })
 }
 
@@ -324,33 +248,6 @@ pub fn resume_streaming_session(
         },
         resume,
     ))
-}
-
-/// Persists a session's engine choice before the first capture and returns
-/// the durable configuration used by the caller to construct Local or Cloud
-/// runtime work. Resuming always reuses that stored configuration, regardless
-/// of the current settings choice.
-pub fn prepare_streaming_session_start(
-    app_support_dir: &Path,
-    id: StreamingSessionId,
-    requested: Option<StreamingStartConfiguration>,
-    now_ms: i64,
-) -> Result<(
-    StreamingSessionSummaryDto,
-    StreamingResumeMetadata,
-    StreamingStartConfiguration,
-)> {
-    let store = StreamingStore::open(app_support_dir)?;
-    let configured = match store.get_session_configuration(id)? {
-        Some(configuration) => StreamingStartConfiguration::from_store(configuration)?,
-        None => {
-            let requested = requested.unwrap_or(StreamingStartConfiguration::Local);
-            store.set_session_configuration(id, &requested.into_store())?;
-            requested
-        }
-    };
-    let (summary, resume) = resume_streaming_session(app_support_dir, id, now_ms)?;
-    Ok((summary, resume, configured))
 }
 
 /// Persists the Live Translation on/off choice for one session (WP-101) —

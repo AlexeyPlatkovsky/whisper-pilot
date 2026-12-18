@@ -18,14 +18,13 @@ still opens only from its corresponding explicit user action.
 
 `streaming_audio.rs` receives an immutable capture specification before the
 session starts and hands its consumer a continuous mono f32 stream through a
-bounded `std::sync::mpsc::SyncSender`/`Receiver` pair. Local transcription,
-Deepgram, and AssemblyAI request ScreenCaptureKit's native 16 kHz rate; OpenAI
-requests its native 24 kHz rate. A background capture pump drains the single
+bounded `std::sync::mpsc::SyncSender`/`Receiver` pair. Transcription
+requests ScreenCaptureKit's native 16 kHz rate. A background capture pump drains the single
 system-audio buffer every 100 ms, independent of WP-71's 5–10s decode window.
-The callback staging buffer is capped at four seconds at the highest supported
-native rate; the downstream queue holds 600 chunks, nominally 60 seconds at
+The callback staging buffer is capped at four seconds at that
+rate; the downstream queue holds 600 chunks, nominally 60 seconds at
 the 100 ms pump cadence. Its nominal sample payload is 3.84 MB at 16 kHz mono
-f32 or 5.76 MB at 24 kHz; the channel is bounded by chunk count, so unusually
+f32; the channel is bounded by chunk count, so unusually
 delayed pump ticks can make individual chunks larger. The backlog absorbs
 first-load or committed-translation Metal stalls without losing the live
 source. Both boundaries use an explicit drop-newest policy without blocking
@@ -47,8 +46,6 @@ unbounded transcript memory. If Stop finds the bounded audio queue full, the
 capture pump returns immediately and a detached sender delivers an explicit
 zero-sample terminal-gap marker once queue space opens; the original capture
 timeline is therefore never silently truncated.
-The cloud relay (128 audio chunks) and provider-result queue (64 events) are
-also bounded and propagate backpressure toward that first producer boundary.
 
 The macOS-only **system-audio loopback** uses the `screencapturekit` crate.
 Its `SCStreamOutputTrait::did_output_sample_buffer` callback reinterprets the
@@ -66,7 +63,7 @@ compatibility libraries `apple-metal` needs at link time.
 
 Because system audio is the sole source, inability to start ScreenCaptureKit
 is a hard capture error rather than a microphone fallback. The pure capture
-specification is tested at 16 and 24 kHz; granting real screen-recording
+specification accepts only 16 kHz; granting real screen-recording
 permission and exercising OS-level audio callbacks still requires manual
 verification in the packaged app.
 
@@ -230,7 +227,7 @@ that populate this table.
 
 `StreamingStore::clear_session_content` rejects an active session and deletes
 segments, translations, MFU, and accepted Prettify output in one transaction.
-The session row, title, engine provenance, and translation preferences remain,
+The session row, title, and translation preferences remain,
 so the cleared history item can be resumed without stale derived content.
 
 ## Meeting Runtime & UI (WP-68/WP-73, `start_streaming_session` /
@@ -267,10 +264,10 @@ results`) consumes its `WindowResult`s — persisting each via `append_window`
 and emitting `streaming_window` — until the results channel disconnects, at
 which point it marks the session stopped and releases `whisper_busy`.
 `src/StreamingView.tsx`'s Start action resumes the currently-open session
-when it's a past, stopped one (and relabels itself "Resume" accordingly),
-unless the user selects a different transcription engine. Session engine
-configuration is immutable for transcript provenance, so that switch starts a
-new session instead of resuming a Cloud session as Local (or vice versa). The
+when it's a past, stopped one (and relabels itself "Resume" accordingly).
+Databases from before ADR-021 may keep an unused
+`streaming_session_configuration` table; those meetings open normally and
+resume with the local engine. The
 header's "+"/New icon always starts fresh regardless of what's open, via a
 separate `handleStartNew` that never passes a `session_id`.
 `stop_streaming_session` atomically moves the coordinator to `stopping`, takes

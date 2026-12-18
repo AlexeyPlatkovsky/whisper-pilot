@@ -42,11 +42,16 @@ fn resolve_ffmpeg() -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Every protocol ffmpeg may open: local input plus the stdout pipe.
+const LOCAL_FFMPEG_PROTOCOLS: &str = "file,pipe";
+
 /// Run ffmpeg to produce 16 kHz mono raw PCM in memory from `input`.
 /// Returns raw s16le bytes for direct sample conversion.
 pub fn normalize_to_memory(input: &Path) -> Result<Vec<u8>> {
     let output = Command::new(resolve_ffmpeg())
-        .args(["-i"])
+        // A crafted playlist or container may reference remote URLs; only
+        // local files may ever be opened on behalf of a user-selected source.
+        .args(["-protocol_whitelist", LOCAL_FFMPEG_PROTOCOLS, "-i"])
         .arg(input)
         .args([
             "-vn", // drop any video stream
@@ -141,6 +146,11 @@ mod tests {
             .map(|sample| *sample as f32 / i16::MAX as f32)
             .collect();
         assert_eq!(decoded, expected);
+    }
+
+    #[test]
+    fn ffmpeg_protocols_exclude_every_network_transport() {
+        assert_eq!(LOCAL_FFMPEG_PROTOCOLS, "file,pipe");
     }
 
     #[test]

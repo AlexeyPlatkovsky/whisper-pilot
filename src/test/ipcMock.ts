@@ -35,25 +35,6 @@ export const mockCreateIpc = () => ({
     active: true,
   })),
   setRecorderShortcut: vi.fn(),
-  getCloudProviderConfig: vi.fn(async () => ({
-    selected_provider: "deepgram",
-    providers: [
-      { id: "deepgram", name: "Deepgram", model: "Nova-3", configured: false },
-      {
-        id: "assemblyai",
-        name: "AssemblyAI",
-        model: "Universal-3.5 Pro",
-        configured: false,
-      },
-      {
-        id: "openai",
-        name: "OpenAI",
-        model: "GPT Transcribe",
-        configured: false,
-      },
-    ],
-  })),
-  verifyCloudProviderApiKey: vi.fn(),
   listStreamingSessions: vi.fn(async () => []),
   openStreamingSession: vi.fn(),
   renameStreamingSession: vi.fn(),
@@ -101,7 +82,6 @@ export const mockCreateIpc = () => ({
   acceptRecorderPolish: vi.fn(),
   revertRecorderPolish: vi.fn(),
   translateStreamingWindow: vi.fn(),
-  previewStreamingTranslation: vi.fn(),
   listStreamingTranslations: vi.fn(async () => []),
   setStreamingTranslationEnabled: vi.fn(),
   setStreamingTranslationTargetLanguage: vi.fn(),

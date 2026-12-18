@@ -6,26 +6,16 @@ reliable, and ready for everyday use.
 
 ```mermaid
 flowchart LR
-    V130["<b>v1.30</b><br/>Cloud Providers<br/><small>Production-ready cloud transcription</small>"]
     V140["<b>v1.40</b><br/>Multi-file Transcription<br/><small>Several sources, one continuous transcript</small>"]
     V150["<b>v1.50</b><br/>Meeting Audio & Microphone<br/><small>Retained audio, optional mic, and retranscription</small>"]
 
-    V130 --> V140 --> V150
+    V140 --> V150
 
-    classDef cloud fill:#6f55ff,color:#ffffff,stroke:#4f3dcc,stroke-width:2px;
     classDef files fill:#0f9f8f,color:#ffffff,stroke:#08776b,stroke-width:2px;
     classDef meeting fill:#e59b2f,color:#17212b,stroke:#b97218,stroke-width:2px;
-    class V130 cloud;
     class V140 files;
     class V150 meeting;
 ```
-
-## v1.30 — Cloud Providers
-
-Turn the existing cloud groundwork into a complete, production-ready workflow:
-polished provider setup, secure credential handling, predictable lifecycle and
-error recovery, and a consistent Meeting experience across local and cloud
-transcription.
 
 ## v1.40 — Multi-file Transcription
 

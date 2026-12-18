@@ -3,9 +3,9 @@ id: WP-104
 title: Cloud Streaming BYOK providers
 priority: normal
 type: feature
-status: in_progress
+status: cancelled
 created_at: '2026-08-31T14:03:49Z'
-updated_at: '2026-08-31T14:04:30Z'
+updated_at: '2026-12-18T19:37:56Z'
 description: 'Add an optional cloud engine to Streaming, using user-supplied API keys for Deepgram, AssemblyAI, and OpenAI. Local Whisper remains available and remains the default engine. The Streaming workspace lets the user choose Local or Cloud before a session starts; the engine choice is locked for an active session. Selecting Cloud shows an inline status-row notice that live audio leaves the device and provider usage is billed to the user''s account.
 
 

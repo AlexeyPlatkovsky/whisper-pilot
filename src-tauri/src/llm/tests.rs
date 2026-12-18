@@ -912,16 +912,15 @@ fn ensure_translation_fits_context_budget_rejects_a_combination_that_only_overfl
 #[test]
 fn translation_jobs_reserve_a_small_output_budget_while_mfu_and_prettify_keep_long_form_budget() {
     let translation_budget = LlmJobKind::Translation.max_new_tokens();
-    let preview_budget = LlmJobKind::TranslationPreview.max_new_tokens();
     let long_form_budget = LlmJobKind::Mfu.max_new_tokens();
 
     assert!(
-        translation_budget <= 256 && preview_budget <= 256,
+        translation_budget <= 256,
         "streaming translations must not reserve the 1024-token long-form budget"
     );
     assert!(
-        translation_budget < long_form_budget && preview_budget < long_form_budget,
-        "Translation and TranslationPreview need budgets below MFU/Prettify"
+        translation_budget < long_form_budget,
+        "Translation needs a budget below MFU/Prettify"
     );
     assert_eq!(
         LlmJobKind::Prettify.max_new_tokens(),

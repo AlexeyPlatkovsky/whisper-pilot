@@ -12,7 +12,6 @@ import { StreamingView } from "./StreamingView";
 import * as ipc from "./ipc";
 import { readCssBundle } from "./test/readCssBundle";
 import type {
-  CloudProviderConfiguration,
   StreamingMfu,
   StreamingSession,
   StreamingSessionSummary,
@@ -40,34 +39,6 @@ function deferred<T>() {
     reject = rejectPromise;
   });
   return { promise, resolve, reject };
-}
-
-function cloudProviderConfiguration(
-  selectedProvider: CloudProviderConfiguration["selected_provider"],
-): CloudProviderConfiguration {
-  return {
-    selected_provider: selectedProvider,
-    providers: [
-      {
-        id: "deepgram",
-        name: "Deepgram",
-        model: "Nova-3",
-        configured: true,
-      },
-      {
-        id: "assemblyai",
-        name: "AssemblyAI",
-        model: "Universal-3.5 Pro",
-        configured: false,
-      },
-      {
-        id: "openai",
-        name: "OpenAI",
-        model: "GPT Transcribe",
-        configured: true,
-      },
-    ],
-  };
 }
 
 vi.mock("./ipc", () => ({
@@ -154,24 +125,6 @@ vi.mock("./ipc", () => ({
   // default so most existing tests exercise the switch's disabled state
   // unless a test explicitly opts in.
   listTaskModels: vi.fn(async () => []),
-  getCloudProviderConfig: vi.fn(async () => ({
-    selected_provider: "deepgram",
-    providers: [
-      { id: "deepgram", name: "Deepgram", model: "Nova-3", configured: true },
-      {
-        id: "assemblyai",
-        name: "AssemblyAI",
-        model: "Universal-3.5 Pro",
-        configured: false,
-      },
-      {
-        id: "openai",
-        name: "OpenAI",
-        model: "GPT Transcribe",
-        configured: false,
-      },
-    ],
-  })),
 }));
 
 const SESSION_A: StreamingSessionSummary = {
@@ -237,9 +190,6 @@ beforeEach(() => {
     revision: 0,
     error: null,
   });
-  vi.mocked(ipc.getCloudProviderConfig)
-    .mockReset()
-    .mockResolvedValue(cloudProviderConfiguration("deepgram"));
   const startMock = vi.mocked(ipc.startStreamingSession);
   startMock.mockResolvedValue = ((summary: StreamingSessionSummary) =>
     startMock.mockImplementation(async () => {
@@ -424,7 +374,6 @@ describe("StreamingView — events", () => {
     act(() =>
       partialHandler?.({
         session_id: SESSION_A.id,
-        item_id: "draft",
         text: "draft that must disappear",
       }),
     );

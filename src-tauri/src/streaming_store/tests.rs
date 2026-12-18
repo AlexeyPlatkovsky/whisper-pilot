@@ -75,52 +75,6 @@ fn given_empty_directory_when_creating_session_then_it_persists_and_lists() {
 }
 
 #[test]
-fn persists_a_non_secret_cloud_configuration_once_before_capture() {
-    let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let store = StreamingStore::open(temp.path()).expect("open database");
-    let session = store
-        .create_session(draft("Cloud standup", 100))
-        .expect("create session");
-    let config = StreamingSessionConfiguration {
-        engine: "cloud".to_string(),
-        cloud_provider: Some("openai".to_string()),
-        cloud_model: Some("gpt-transcribe".to_string()),
-    };
-
-    store
-        .set_session_configuration(session.id, &config)
-        .expect("store configuration");
-    assert_eq!(
-        store
-            .get_session_configuration(session.id)
-            .expect("read configuration"),
-        Some(config)
-    );
-}
-
-#[test]
-fn rejects_configuration_changes_after_a_session_becomes_active() {
-    let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let store = StreamingStore::open(temp.path()).expect("open database");
-    let session = store
-        .create_session(draft("Active stream", 100))
-        .expect("create session");
-    store.mark_active(session.id, 200).expect("start session");
-
-    let error = store
-        .set_session_configuration(
-            session.id,
-            &StreamingSessionConfiguration {
-                engine: "local".to_string(),
-                cloud_provider: None,
-                cloud_model: None,
-            },
-        )
-        .expect_err("active session cannot change engine");
-    assert!(error.to_string().contains("cannot change"));
-}
-
-#[test]
 fn given_saved_windows_when_reopened_then_session_and_windows_persist_in_order() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let session_id;

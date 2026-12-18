@@ -18,7 +18,6 @@ use std::time::{Duration, Instant};
 
 pub(crate) const MAX_NEW_TOKENS: i32 = 1024;
 const TRANSLATION_MAX_NEW_TOKENS: i32 = 256;
-const TRANSLATION_PREVIEW_MAX_NEW_TOKENS: i32 = 128;
 pub(crate) const CTX_SIZE: u32 = 16384;
 pub(crate) const N_BATCH: u32 = 2048;
 pub(crate) const LLM_MODEL_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -467,7 +466,6 @@ fn bounded_file_digest(path: &Path, length: u64) -> Result<String> {
 pub enum LlmJobKind {
     ModelMutation,
     Translation,
-    TranslationPreview,
     Mfu,
     Prettify,
 }
@@ -477,16 +475,14 @@ impl LlmJobKind {
         match self {
             Self::ModelMutation => 0,
             Self::Translation => 1,
-            Self::TranslationPreview => 2,
-            Self::Mfu => 3,
-            Self::Prettify => 4,
+            Self::Mfu => 2,
+            Self::Prettify => 3,
         }
     }
 
     pub(crate) fn max_new_tokens(self) -> i32 {
         match self {
             Self::Translation => TRANSLATION_MAX_NEW_TOKENS,
-            Self::TranslationPreview => TRANSLATION_PREVIEW_MAX_NEW_TOKENS,
             Self::ModelMutation | Self::Mfu | Self::Prettify => MAX_NEW_TOKENS,
         }
     }

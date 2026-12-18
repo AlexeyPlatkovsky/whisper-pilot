@@ -53,6 +53,7 @@ contract: `.claude/skills/sdd-index-sync/SKILL.md`.
 | ADR-017 | Recorder retains recoverable local audio | accepted |
 | ADR-018 | Native floating bubble and qualified GGUF profiles | accepted |
 | ADR-019 | Capability-aware ASR with one shared Qwen3-ASR GGUF selection | accepted |
+| ADR-021 | Local-only runtime; model download is the sole network path | accepted |
 <!-- sdd-index-sync:end decisions -->
 
 ## Traceability

@@ -1,7 +1,6 @@
 //! Streaming audio capture: macOS system audio only, via ScreenCaptureKit.
-//! Local transcription receives native 16 kHz mono f32 samples; cloud
-//! providers may request another ScreenCaptureKit-supported rate, currently
-//! 24 kHz for OpenAI. Streaming never opens or mixes the microphone.
+//! Local transcription receives native 16 kHz mono f32 samples. Streaming
+//! never opens or mixes the microphone.
 
 use crate::error::{AppError, Result};
 #[cfg(target_os = "macos")]
@@ -19,11 +18,11 @@ use std::time::Duration;
 #[cfg(target_os = "macos")]
 const CAPTURE_TICK: Duration = Duration::from_millis(100);
 
-/// Four seconds at the highest native rate currently supported by Streaming.
+/// Four seconds at the native rate used by Streaming.
 /// The ScreenCaptureKit callback never grows this staging buffer past the
 /// limit even if the pump is delayed.
 #[cfg(target_os = "macos")]
-pub const NATIVE_SAMPLE_BUFFER_CAPACITY: usize = 24_000 * 4;
+pub const NATIVE_SAMPLE_BUFFER_CAPACITY: usize = 16_000 * 4;
 
 /// One delivered native span plus its position on the original capture
 /// clock. `captured_end_sample` can be greater than `start_sample + len`
@@ -73,10 +72,10 @@ pub struct StreamingCaptureSpec {
 }
 
 /// Builds the only capture shape Streaming supports. Keeping the supported
-/// rates explicit prevents a provider configuration from silently requesting
-/// a rate that ScreenCaptureKit cannot provide natively.
+/// rate explicit prevents a caller from silently requesting audio the local
+/// decoders cannot consume.
 pub fn system_audio_capture_spec(sample_rate: u32) -> Result<StreamingCaptureSpec> {
-    if !matches!(sample_rate, 16_000 | 24_000) {
+    if sample_rate != 16_000 {
         return Err(AppError::Capture(format!(
             "unsupported Streaming system-audio sample rate: {sample_rate} Hz"
         )));
@@ -387,15 +386,12 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
-    fn capture_spec_supports_only_native_product_rates() {
+    fn capture_spec_supports_only_the_local_decoder_rate() {
         assert_eq!(
             system_audio_capture_spec(16_000).unwrap().sample_rate,
             16_000
         );
-        assert_eq!(
-            system_audio_capture_spec(24_000).unwrap().sample_rate,
-            24_000
-        );
+        assert!(system_audio_capture_spec(24_000).is_err());
         assert!(system_audio_capture_spec(44_100).is_err());
     }
 

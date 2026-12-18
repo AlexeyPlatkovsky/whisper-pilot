@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 const RESAMPLER_INPUT_CHUNK_FRAMES: usize = 1_024;
 const RESAMPLER_SINC_LENGTH: usize = 128;
 
-/// Stateful, streaming sinc resampler for provider-specific audio derivatives.
+/// Stateful, streaming sinc resampler for engine-specific audio derivatives.
 ///
 /// Arbitrary callback sizes are buffered into stable processing blocks so the
 /// output is identical whether the source arrived in one slice or many. The

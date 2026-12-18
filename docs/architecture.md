@@ -32,7 +32,7 @@ independent lifecycle while full-file Transcription runs to completion.
 | [Transcription](architecture/transcription.md) | Full-file source lifecycle, persistence, decode, diarization |
 | [Meeting](architecture/meeting.md) | System-audio capture, rolling decode, live persistence and UI |
 | [Recorder](architecture/recorder.md) | Microphone capture, durable audio, continuation and storage |
-| [Local AI](architecture/local-ai.md) | MFU, Prettify, translation and optional Cloud adapter |
+| [Local AI](architecture/local-ai.md) | MFU, Prettify and translation |
 | [Platform](architecture/platform.md) | Settings, model catalog, export and IPC contract |
 | [Desktop, privacy and build](architecture/desktop.md) | Window integration, data boundaries, packaging and ownership |
 

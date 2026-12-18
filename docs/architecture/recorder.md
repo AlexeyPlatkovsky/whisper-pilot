@@ -52,9 +52,8 @@ never waits for realtime ASR: its derived 16 kHz feed uses non-blocking
 drop-newest delivery when the decoder falls behind. Such preview gaps do not
 make the recording recoverable because the post-stop quality pass rebuilds the
 complete transcript from the preserved master. The CAF writer encodes that
-master as signed-16 PCM at the same declared rate. Independent, band-limited adapters derive the 16 kHz
-local-ASR stream, the 24 kHz OpenAI Realtime stream, or a provider-supported
-native-rate stream. Recorder never mixes microphone and system audio. A change
+master as signed-16 PCM at the same declared rate. An independent, band-limited adapter derives the 16 kHz
+local-ASR stream. Recorder never mixes microphone and system audio. A change
 to the system default does not migrate an active stream; CPAL interruptions and
 bounded-queue overload are surfaced once so the coordinator can end capture as
 a recoverable error.

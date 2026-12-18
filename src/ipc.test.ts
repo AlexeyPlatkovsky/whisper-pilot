@@ -19,7 +19,6 @@ import {
   clearRecorderRecording,
   clearStreamingSession,
   createRecorderDraft,
-  previewStreamingTranslation,
   setStreamingTranslationTargetLanguage,
   startRecorderSession,
 } from "./ipc";
@@ -82,19 +81,6 @@ describe("Recorder IPC", () => {
 
 describe("Streaming translation IPC", () => {
   beforeEach(() => invokeMock.mockReset());
-
-  it("requests an ephemeral provisional translation without a persistence key", async () => {
-    invokeMock.mockResolvedValueOnce("Draft translation");
-
-    await expect(
-      previewStreamingTranslation("ru", "Current partial", "Prior context"),
-    ).resolves.toBe("Draft translation");
-    expect(invokeMock).toHaveBeenCalledWith("preview_streaming_translation", {
-      targetLanguage: "ru",
-      text: "Current partial",
-      context: "Prior context",
-    });
-  });
 
   it("persists a target language against the owning Streaming session", async () => {
     invokeMock.mockResolvedValueOnce(undefined);
@@ -242,36 +228,6 @@ describe("IPC command contract", () => {
       undefined,
     ],
     [
-      "getCloudProviderConfig",
-      () => ipcModule.getCloudProviderConfig(),
-      "get_cloud_provider_config",
-      undefined,
-    ],
-    [
-      "selectCloudProvider",
-      () => ipcModule.selectCloudProvider("openai"),
-      "select_cloud_provider",
-      { provider: "openai" },
-    ],
-    [
-      "verifyCloudProviderApiKey",
-      () => ipcModule.verifyCloudProviderApiKey("openai", "secret"),
-      "verify_cloud_provider_api_key",
-      { provider: "openai", apiKey: "secret" },
-    ],
-    [
-      "saveCloudProviderApiKey",
-      () => ipcModule.saveCloudProviderApiKey("deepgram", "secret"),
-      "save_cloud_provider_api_key",
-      { provider: "deepgram", apiKey: "secret" },
-    ],
-    [
-      "removeCloudProviderApiKey",
-      () => ipcModule.removeCloudProviderApiKey("assemblyai"),
-      "remove_cloud_provider_api_key",
-      { provider: "assemblyai" },
-    ],
-    [
       "listTaskModels",
       () => ipcModule.listTaskModels(),
       "list_task_models",
@@ -345,9 +301,9 @@ describe("IPC command contract", () => {
     ],
     [
       "startStreamingSession",
-      () => ipcModule.startStreamingSession(5, "cloud"),
+      () => ipcModule.startStreamingSession(5),
       "start_streaming_session",
-      { sessionId: 5, engine: "cloud" },
+      { sessionId: 5 },
     ],
     [
       "stopStreamingSession",

@@ -69,8 +69,9 @@ jobs:
             itself in this environment — base every finding only on reading the
             diff and the repository files, never on assumed runtime behavior.
 
-            WhisperPilot is a macOS transcription app with file, live system-audio,
-            microphone, local-model, and optional BYOK paths: a Tauri v2 +
+            WhisperPilot is a local-only macOS transcription app with file, live
+            system-audio, and microphone paths. Its only permitted network use is
+            the model download (ADR-021): a Tauri v2 +
             React/TypeScript front-end in src/ and a Rust core in src-tauri/src/.
 
             Review only the files changed in this PR, across these dimensions:

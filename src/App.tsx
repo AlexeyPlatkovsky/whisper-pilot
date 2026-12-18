@@ -603,7 +603,6 @@ export function App() {
     meetingTranscriptionActive: transcribingId !== null,
     recorderStartPending,
     onRecorderStartPendingChange: setRecorderStartPending,
-    isStreamingActive,
     onSelectMeeting: () => setIsRecorderOpen(false),
     onCloseStreaming: () => setIsStreamingOpen(false),
     onSelectStreaming: () => {

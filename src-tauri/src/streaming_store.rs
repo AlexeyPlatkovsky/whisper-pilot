@@ -61,16 +61,6 @@ pub struct StreamingSessionSummary {
     pub translation_target_language: String,
 }
 
-/// The engine selected immediately before a session's first capture. This is
-/// intentionally a separate, non-secret row: keys stay in Keychain, while a
-/// resumed session can still prove which engine/provider/model owns it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StreamingSessionConfiguration {
-    pub engine: String,
-    pub cloud_provider: Option<String>,
-    pub cloud_model: Option<String>,
-}
-
 /// One decoded window's text, ready to append. `outcome_ok` distinguishes a
 /// successful window (`text` is real transcript) from a fail-open skip
 /// (`text` is empty, per `streaming_session::WindowResult`'s `Err` case) —
@@ -248,77 +238,6 @@ impl StreamingStore {
         require_changed(changed, "meeting", id)
     }
 
-    /// Stores the engine configuration exactly once, before capture begins.
-    /// A prior row means this session has already been started (or at least
-    /// prepared to start), so changing provider/model would make a resumed
-    /// session's transcript provenance ambiguous.
-    pub fn set_session_configuration(
-        &self,
-        id: StreamingSessionId,
-        configuration: &StreamingSessionConfiguration,
-    ) -> Result<()> {
-        let connection = self.connection()?;
-        let status = connection
-            .query_row(
-                "SELECT status FROM streaming_sessions WHERE id = ?1",
-                params![id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(store_error)?
-            .ok_or_else(|| AppError::Store(format!("meeting {id} was not found")))?;
-        if status != crate::streaming_store::status::STOPPED {
-            return Err(AppError::Capture(
-                "cannot change a Meeting's engine while it is active".to_string(),
-            ));
-        }
-        let changed = connection
-            .execute(
-                "INSERT INTO streaming_session_configuration
-                    (session_id, engine, cloud_provider, cloud_model)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![
-                    id,
-                    configuration.engine,
-                    configuration.cloud_provider,
-                    configuration.cloud_model,
-                ],
-            )
-            .map_err(|error| match error {
-                rusqlite::Error::SqliteFailure(_, Some(message))
-                    if message.contains("UNIQUE constraint failed") =>
-                {
-                    AppError::Capture(
-                        "cannot change a Meeting's engine after it has been set".to_string(),
-                    )
-                }
-                other => store_error(other),
-            })?;
-        debug_assert_eq!(changed, 1);
-        Ok(())
-    }
-
-    pub fn get_session_configuration(
-        &self,
-        id: StreamingSessionId,
-    ) -> Result<Option<StreamingSessionConfiguration>> {
-        self.connection()?
-            .query_row(
-                "SELECT engine, cloud_provider, cloud_model
-                 FROM streaming_session_configuration WHERE session_id = ?1",
-                params![id],
-                |row| {
-                    Ok(StreamingSessionConfiguration {
-                        engine: row.get(0)?,
-                        cloud_provider: row.get(1)?,
-                        cloud_model: row.get(2)?,
-                    })
-                },
-            )
-            .optional()
-            .map_err(store_error)
-    }
-
     pub fn delete_session(&self, id: StreamingSessionId) -> Result<()> {
         let changed = self
             .connection()?
@@ -328,7 +247,7 @@ impl StreamingStore {
     }
 
     /// Atomically clears all content derived from captured audio while keeping
-    /// the stopped session, its engine configuration, and UI preferences.
+    /// the stopped session and its UI preferences.
     pub fn clear_session_content(&self, id: StreamingSessionId) -> Result<()> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction().map_err(store_error)?;
@@ -403,8 +322,7 @@ impl StreamingStore {
 
     /// Like [`Self::append_window`], but retries only SQLite's transient
     /// `BUSY`/`LOCKED` failures. This is reserved for the live local result
-    /// driver: losing a committed window would terminate capture, while all
-    /// other callers should receive their storage error directly.
+    /// driver, where losing a committed window would terminate capture.
     pub fn append_window_with_retry(
         &self,
         session_id: StreamingSessionId,

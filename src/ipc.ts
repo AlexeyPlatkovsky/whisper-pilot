@@ -188,63 +188,6 @@ export function getRecorderShortcutStatus(): Promise<RecorderShortcutStatus> {
   return invoke<RecorderShortcutStatus>("get_recorder_shortcut_status");
 }
 
-export type CloudProviderId = "deepgram" | "assemblyai" | "openai";
-
-/** Provider metadata and configured status only — never an API key. */
-export interface CloudProviderStatus {
-  id: CloudProviderId;
-  name: string;
-  model: string;
-  configured: boolean;
-}
-
-export interface CloudProviderConfiguration {
-  selected_provider: CloudProviderId;
-  providers: CloudProviderStatus[];
-}
-
-export function getCloudProviderConfig(): Promise<CloudProviderConfiguration> {
-  return invoke<CloudProviderConfiguration>("get_cloud_provider_config");
-}
-
-export function selectCloudProvider(
-  provider: CloudProviderId,
-): Promise<CloudProviderConfiguration> {
-  return invoke<CloudProviderConfiguration>("select_cloud_provider", {
-    provider,
-  });
-}
-
-/** Checks provider authentication/model access without storing or returning the key. */
-export function verifyCloudProviderApiKey(
-  provider: CloudProviderId,
-  apiKey: string,
-): Promise<void> {
-  return invoke<void>("verify_cloud_provider_api_key", {
-    provider,
-    apiKey,
-  });
-}
-
-/** Sends a user-entered key directly to the Keychain command; no secret DTO is returned. */
-export function saveCloudProviderApiKey(
-  provider: CloudProviderId,
-  apiKey: string,
-): Promise<CloudProviderConfiguration> {
-  return invoke<CloudProviderConfiguration>("save_cloud_provider_api_key", {
-    provider,
-    apiKey,
-  });
-}
-
-export function removeCloudProviderApiKey(
-  provider: CloudProviderId,
-): Promise<CloudProviderConfiguration> {
-  return invoke<CloudProviderConfiguration>("remove_cloud_provider_api_key", {
-    provider,
-  });
-}
-
 export interface TaskModel {
   id: string;
   task: string;
@@ -338,8 +281,6 @@ export interface StreamingSessionSummary {
 }
 
 export interface StreamingWindow {
-  /** Cloud provider turn id; absent on persisted and Local windows. */
-  item_id?: string | null;
   window_index: number;
   start_ms: number;
   end_ms: number;
@@ -368,8 +309,6 @@ export interface StreamingSession {
   /** See `StreamingSessionSummary.translation_enabled` (WP-101). */
   translation_enabled: boolean;
   translation_target_language?: StreamingTranslationTargetLanguage;
-  /** Persisted non-secret engine for a stopped session, when known. */
-  transcription_engine?: "local" | "cloud";
 }
 
 export function generateStreamingMfu(id: number): Promise<StreamingSession> {
@@ -426,11 +365,9 @@ export function createStreamingSession(): Promise<StreamingSessionSummary> {
  * continues where it left off) instead of starting a brand-new one. */
 export function startStreamingSession(
   sessionId?: number,
-  engine?: "local" | "cloud",
 ): Promise<StreamingSessionSummary> {
   return invoke<StreamingSessionSummary>("start_streaming_session", {
     sessionId,
-    engine,
   });
 }
 
@@ -487,7 +424,6 @@ export function onStreamingSessionEnded(
 
 export interface StreamingPartial {
   session_id: number;
-  item_id: string | null;
   text: string;
 }
 
@@ -533,20 +469,6 @@ export function translateStreamingWindow(
   return invoke<string>("translate_streaming_window", {
     sessionId,
     windowIndex,
-    targetLanguage,
-    text,
-    context,
-  });
-}
-
-/** Translate the current unstable Streaming hypothesis without persisting it.
- * The caller replaces this provisional result when a committed window lands. */
-export function previewStreamingTranslation(
-  targetLanguage: StreamingTranslationTargetLanguage,
-  text: string,
-  context?: string,
-): Promise<string> {
-  return invoke<string>("preview_streaming_translation", {
     targetLanguage,
     text,
     context,

@@ -7,27 +7,8 @@ status live in TaskPilot (`WP-<n>`).
 ## Release stance
 
 WhisperPilot uses capability-driven versions rather than calendar dates. The
-current `1.20` line remains local-first and fully usable while later milestones
-add optional workflows without replacing the existing local paths.
-
-## v1.30 — Production-ready Cloud Providers
-
-**Goal:** turn the existing Cloud Meeting groundwork into a complete supported
-workflow rather than presenting partial provider integration as finished.
-
-**Scope:**
-
-- polished provider and model selection before Meeting capture;
-- secure credential setup, validation, replacement, and removal;
-- deterministic start, stop, reconnect, timeout, and error behavior;
-- consistent transcript persistence and user-visible recovery across supported
-  providers;
-- clear privacy and billing boundaries while preserving Local as a first-class
-  option.
-
-**Exit criteria:** supported cloud providers can be configured and used through
-the complete Meeting lifecycle without silent fallback, lost final text, leaked
-credentials, or provider-specific UI inconsistencies.
+current `1.21` line is local-only (ADR-021): the sole network operation is the
+user-initiated model download. Later milestones keep that boundary.
 
 ## v1.40 — Multi-file Transcription
 
@@ -80,7 +61,6 @@ device failures produce recoverable, source-specific feedback.
 
 ## Sequence
 
-`v1.30` stabilizes the optional network path before the Transcription data model
-expands in `v1.40`. The `v1.50` durable and mixed-input Meeting work follows so
-its audio, retranscription, and lifecycle changes build on already stable
-local/cloud Meeting behavior.
+The Transcription data model expands in `v1.40`. The `v1.50` durable and
+mixed-input Meeting work follows so its audio, retranscription, and lifecycle
+changes build on already stable local Meeting behavior.
