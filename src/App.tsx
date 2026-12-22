@@ -353,7 +353,8 @@ export function App() {
       setStatus({ kind: "idle" });
       // A debounced edit must not land on top of the new transcript.
       await flushMeetingWrites(id);
-      setSegments([]);
+      // Another item may have been opened while the save was in flight.
+      if (activeMeetingIdRef.current === id) setSegments([]);
       const { meeting, diarization_warning } = await transcribeMeeting(id);
       upsertSummary(meeting);
       // The user may have opened another meeting while this ran; the result

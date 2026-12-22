@@ -1,6 +1,7 @@
 import { mockCreateIpc } from "./test/ipcMock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -692,5 +693,46 @@ describe("App — MFU fields", () => {
     ]) {
       expect(await screen.findByRole("textbox", { name })).toBeInTheDocument();
     }
+  });
+});
+
+describe("App — switching away while edits are being saved", () => {
+  const meeting = (id: number, title: string, text: string) => ({
+    ...transcribedMeeting([{ ...HELLO_SEGMENT, text }]),
+    id,
+    title,
+    created_at_ms: 10 - id,
+  });
+  const library = [
+    meeting(1, "First meeting", "Hello"),
+    meeting(2, "Second meeting", "Other words"),
+  ];
+
+  it("does not blank the transcript of the meeting opened next", async () => {
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    vi.mocked(ipc.listMeetings).mockResolvedValue(library);
+    vi.mocked(ipc.openMeeting).mockImplementation(async (id) => ({
+      ...library[id - 1],
+    }));
+    let finishSave!: () => void;
+    vi.mocked(ipc.updateSegment).mockReturnValue(
+      new Promise((resolve) => {
+        finishSave = () => resolve(library[0]);
+      }),
+    );
+    vi.mocked(ipc.transcribeMeeting).mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    render(<App />);
+    await activateHelloEditor(user);
+    await user.type(screen.getByDisplayValue("Hello"), " there");
+    await user.click(screen.getByRole("button", { name: "Transcribe" }));
+
+    await user.click(
+      screen.getByRole("button", { name: "Open Second meeting" }),
+    );
+    await screen.findByText("Other words");
+    await act(async () => finishSave());
+
+    expect(screen.getByText("Other words")).toBeInTheDocument();
   });
 });
