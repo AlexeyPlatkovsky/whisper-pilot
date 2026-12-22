@@ -308,8 +308,8 @@ The transcript renders segments with real per-speaker coloring (WP-9):
 no label rather than a fabricated one. The user can rename any speaker's
 label (WP-10, `src/SpeakerLabelEditor.tsx`): the rename applies to every
 segment sharing that `speaker_id` and is written into the saved transcript
-text ("Label: text" per line). Renames are session-scoped state — reset
-whenever a new file is loaded or the current one is removed, so a rename
-never leaks into an unrelated transcript — with no persistence across app
+text ("Label: text" per line). Renames are session-scoped state kept per
+Transcription — dropped when its source is loaded or removed, on Clear, and
+when the sequence of speaker turns changes — with no persistence across app
 restarts (that requires persistent speaker labels on the Transcription entity). This
 completes epic WP-1 (M2 speaker-attributed transcription).

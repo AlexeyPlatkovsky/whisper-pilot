@@ -15,7 +15,6 @@ type MeetingSelectionOptions = {
   setFileName: Dispatch<SetStateAction<string | null>>;
   setSegments: Dispatch<SetStateAction<Segment[]>>;
   setEditingSegmentIndex: Dispatch<SetStateAction<number | null>>;
-  setSpeakerLabels: Dispatch<SetStateAction<Record<number, string>>>;
   setStatus: Dispatch<SetStateAction<Status>>;
   setMfu: Dispatch<SetStateAction<MeetingMfu | null>>;
   setMeetingSummaries: Dispatch<SetStateAction<MeetingSummary[]>>;
@@ -27,7 +26,6 @@ export function useMeetingSelection({
   setFileName,
   setSegments,
   setEditingSegmentIndex,
-  setSpeakerLabels,
   setStatus,
   setMfu,
   setMeetingSummaries,
@@ -42,7 +40,6 @@ export function useMeetingSelection({
       setFileName(meeting.source_name ?? null);
       setSegments(meeting.segments);
       setEditingSegmentIndex(null);
-      setSpeakerLabels({});
       setStatus({ kind: "idle" });
       setMfu(meeting.mfu ?? null);
     },
@@ -52,7 +49,6 @@ export function useMeetingSelection({
       setFileName,
       setMfu,
       setSegments,
-      setSpeakerLabels,
       setStatus,
     ],
   );
@@ -94,7 +90,6 @@ export function useMeetingSelection({
     setFileName(null);
     setSegments([]);
     setEditingSegmentIndex(null);
-    setSpeakerLabels({});
     setMfu(null);
   }, [
     setActiveMeeting,
@@ -102,7 +97,6 @@ export function useMeetingSelection({
     setFileName,
     setMfu,
     setSegments,
-    setSpeakerLabels,
   ]);
 
   return {

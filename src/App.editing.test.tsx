@@ -603,3 +603,43 @@ describe("App — speaker rename", () => {
     expect(screen.getByText("Speaker 4")).toBeInTheDocument();
   });
 });
+
+describe("App — speaker names", () => {
+  const meeting = (id: number, title: string) => ({
+    ...transcribedMeeting([{ ...HELLO_SEGMENT, speaker_id: 3 }]),
+    id,
+    title,
+    created_at_ms: 10 - id,
+  });
+  const library = [meeting(1, "First meeting"), meeting(2, "Second meeting")];
+
+  it("survive switching to another meeting and back", async () => {
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    vi.mocked(ipc.listMeetings).mockResolvedValue(library);
+    vi.mocked(ipc.openMeeting).mockImplementation(async (id) => ({
+      ...library[id - 1],
+    }));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: "Rename Speaker 4" }),
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Rename Speaker 4" }),
+      "{Control>}a{/Control}Anna{Enter}",
+    );
+    await screen.findByRole("button", { name: "Rename Anna" });
+
+    await user.click(
+      screen.getByRole("button", { name: "Open Second meeting" }),
+    );
+    await screen.findByRole("button", { name: "Rename Speaker 4" });
+    await user.click(
+      screen.getByRole("button", { name: "Open First meeting" }),
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Rename Anna" }),
+    ).toBeInTheDocument();
+  });
+});

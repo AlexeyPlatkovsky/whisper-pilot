@@ -38,6 +38,7 @@ import { toSummary } from "./meetingUtils";
 import { resolveMeetingStatus, type MeetingStatusView } from "./meetingStatus";
 import { useMeetingAutosave } from "./useMeetingAutosave";
 import { useMeetingSelection } from "./useMeetingSelection";
+import { useSpeakerLabels } from "./useSpeakerLabels";
 import { useTranscriptionEvents } from "./useTranscriptionEvents";
 import {
   renderForExport,
@@ -65,9 +66,6 @@ export function App() {
   >(null);
   const [llmModelReady, setLlmModelReady] = useState<boolean | null>(null);
   const [mfu, setMfu] = useState<MeetingMfu | null>(null);
-  const [speakerLabels, setSpeakerLabels] = useState<Record<number, string>>(
-    {},
-  );
   const [meetingSummaries, setMeetingSummaries] = useState<MeetingSummary[]>(
     [],
   );
@@ -114,6 +112,9 @@ export function App() {
     boolean | null
   >(null);
   const libraryRevisionRef = useRef(0);
+  const { speakerLabels, renameSpeaker, forgetSpeakerLabels } =
+    useSpeakerLabels(activeMeeting);
+
   const {
     activeMeetingIdRef,
     meetingOpenGenerationRef,
@@ -126,7 +127,6 @@ export function App() {
     setFileName,
     setSegments,
     setEditingSegmentIndex,
-    setSpeakerLabels,
     setStatus,
     setMfu,
     setMeetingSummaries,
@@ -139,7 +139,6 @@ export function App() {
     setActiveMeeting,
     setFileName,
     setSegments,
-    setSpeakerLabels,
     setMfu,
     upsertSummary,
   });
@@ -315,10 +314,6 @@ export function App() {
     return speakerLabels[speakerId] ?? speakerLabel(speakerId);
   }
 
-  function renameSpeaker(speakerId: number, newLabel: string) {
-    setSpeakerLabels((prev) => ({ ...prev, [speakerId]: newLabel }));
-  }
-
   // The single rendering both export-to-file and the header copy button use,
   // so the two can never drift apart (WP-15).
   const exportText = useMemo(
@@ -339,6 +334,7 @@ export function App() {
       const path = await openFileDialog();
       if (!path) return;
       const meeting = await setMeetingSource(activeMeeting.id, path);
+      forgetSpeakerLabels(meeting.id);
       applyActiveMeeting(meeting);
       upsertSummary(meeting);
     } catch (e) {
@@ -349,14 +345,13 @@ export function App() {
   async function handleTranscribe() {
     if (isStreamingActive || !activeMeeting?.source_path) return;
     const id = activeMeeting.id;
-    const previous = { segments, speakerLabels };
+    const previous = segments;
     try {
       setTranscribingId(id);
       setTranscribingPhase("transcribing");
       setTranscribingProgress(0);
       setStatus({ kind: "idle" });
       setSegments([]);
-      setSpeakerLabels({});
       const { meeting, diarization_warning } = await transcribeMeeting(id);
       upsertSummary(meeting);
       // The user may have opened another meeting while this ran; the result
@@ -372,8 +367,7 @@ export function App() {
       // since would blame a meeting that never ran.
       if (activeMeetingIdRef.current === id) {
         // Nothing was saved, so the previous transcript is still the stored one.
-        setSegments(previous.segments);
-        setSpeakerLabels(previous.speakerLabels);
+        setSegments(previous);
         setStatus({ kind: "error", message: String(e) });
       }
     } finally {
@@ -431,6 +425,7 @@ export function App() {
     if (!activeMeeting || isDiarizing) return;
     try {
       const meeting = await setMeetingSource(activeMeeting.id, null);
+      forgetSpeakerLabels(meeting.id);
       applyActiveMeeting(meeting);
       upsertSummary(meeting);
     } catch (e) {
@@ -543,6 +538,7 @@ export function App() {
     try {
       await flushMeetingWrites(id);
       const meeting = await clearMeeting(id);
+      forgetSpeakerLabels(id);
       if (activeMeetingIdRef.current === id) applyActiveMeeting(meeting);
       upsertSummary(meeting);
       setClearPending(false);

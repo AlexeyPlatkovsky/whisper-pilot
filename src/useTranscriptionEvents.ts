@@ -22,7 +22,6 @@ type TranscriptionEventsOptions = {
   setActiveMeeting: Dispatch<SetStateAction<Meeting | null>>;
   setFileName: Dispatch<SetStateAction<string | null>>;
   setSegments: Dispatch<SetStateAction<Segment[]>>;
-  setSpeakerLabels: Dispatch<SetStateAction<Record<number, string>>>;
   setMfu: Dispatch<SetStateAction<MeetingMfu | null>>;
   upsertSummary: (meeting: Meeting) => void;
 };
@@ -36,7 +35,6 @@ export function useTranscriptionEvents({
   setActiveMeeting,
   setFileName,
   setSegments,
-  setSpeakerLabels,
   setMfu,
   upsertSummary,
 }: TranscriptionEventsOptions) {
@@ -67,7 +65,6 @@ export function useTranscriptionEvents({
             setActiveMeeting(meeting);
             setFileName(meeting.source_name ?? null);
             setSegments(meeting.segments);
-            setSpeakerLabels({});
             setMfu(meeting.mfu ?? null);
             upsertSummary(meeting);
           })
@@ -83,7 +80,6 @@ export function useTranscriptionEvents({
     setFileName,
     setMfu,
     setSegments,
-    setSpeakerLabels,
     setTranscribingPhase,
     setTranscribingProgress,
     upsertSummary,
