@@ -351,6 +351,8 @@ export function App() {
       setTranscribingPhase("transcribing");
       setTranscribingProgress(0);
       setStatus({ kind: "idle" });
+      // A debounced edit must not land on top of the new transcript.
+      await flushMeetingWrites(id);
       setSegments([]);
       const { meeting, diarization_warning } = await transcribeMeeting(id);
       upsertSummary(meeting);
@@ -385,6 +387,7 @@ export function App() {
     try {
       setGeneratingMfuId(id);
       setStatus({ kind: "idle" });
+      await flushMeetingWrites(id);
       const meeting = await generateMfu(id);
       upsertSummary(meeting);
       if (activeMeetingIdRef.current === meeting.id) {
@@ -407,6 +410,7 @@ export function App() {
     try {
       setDiarizingId(id);
       setStatus({ kind: "idle" });
+      await flushMeetingWrites(id);
       const { meeting, diarization_warning } = await diarizeMeeting(id);
       upsertSummary(meeting);
       if (activeMeetingIdRef.current === meeting.id) {

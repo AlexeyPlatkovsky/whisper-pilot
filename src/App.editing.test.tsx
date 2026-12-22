@@ -244,6 +244,27 @@ describe("App — diarize speakers", () => {
     await screen.findByText("Speaker 2");
   });
 
+  it("saves a just-typed correction before diarizing", async () => {
+    const user = userEvent.setup();
+    const diarizeButton = await transcribeWithDiarizationActive(user);
+    await waitFor(() => expect(diarizeButton).not.toBeDisabled());
+    vi.mocked(ipc.diarizeMeeting).mockResolvedValue({
+      meeting: transcribedMeeting([HELLO_SEGMENT]),
+    });
+    vi.mocked(ipc.updateSegment).mockResolvedValue(
+      transcribedMeeting([HELLO_SEGMENT]),
+    );
+    await user.type(screen.getByDisplayValue("Hello"), " there");
+
+    await user.click(diarizeButton);
+
+    await waitFor(() => expect(ipc.diarizeMeeting).toHaveBeenCalled());
+    expect(ipc.updateSegment).toHaveBeenCalledWith(100, 0, "Hello there");
+    expect(
+      vi.mocked(ipc.updateSegment).mock.invocationCallOrder[0],
+    ).toBeLessThan(vi.mocked(ipc.diarizeMeeting).mock.invocationCallOrder[0]);
+  });
+
   it("shows a warning when standalone diarization completes in degraded mode", async () => {
     const user = userEvent.setup();
     const diarizeButton = await transcribeWithDiarizationActive(user);
