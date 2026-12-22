@@ -928,3 +928,12 @@ fn translation_jobs_reserve_a_small_output_budget_while_mfu_and_prettify_keep_lo
         "Prettify keeps the long-form transcript budget"
     );
 }
+
+#[test]
+fn a_generation_cut_at_the_token_limit_is_an_error_not_a_short_answer() {
+    use super::inference::finished_output;
+
+    assert_eq!(finished_output("Whole.".into(), true).unwrap(), "Whole.");
+    let error = finished_output("Cut off mid-sen".into(), false).unwrap_err();
+    assert!(matches!(error, AppError::Llm(_)));
+}

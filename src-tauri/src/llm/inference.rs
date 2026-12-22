@@ -164,6 +164,7 @@ pub(crate) fn run_inference_with_model(
     let mut decoder = encoding_rs::UTF_8.new_decoder();
     let mut sampler = sampler_for(loaded.spec);
     let mut output = String::new();
+    let mut finished = false;
 
     while n_cur - (total as i32) < max_new_tokens {
         let token = sampler.sample(&ctx, batch.n_tokens() - 1);
@@ -171,6 +172,7 @@ pub(crate) fn run_inference_with_model(
         sampler.accept(token);
 
         if loaded.model.is_eog_token(token) {
+            finished = true;
             break;
         }
 
@@ -180,12 +182,14 @@ pub(crate) fn run_inference_with_model(
         }
 
         if matches!(kind, LlmJobKind::Mfu) && first_complete_json_object(&output).is_some() {
+            finished = true;
             break;
         }
         if ["<|im_end|>", "<end_of_turn>", "<|endoftext|>"]
             .iter()
             .any(|stop| output.contains(stop))
         {
+            finished = true;
             break;
         }
 
@@ -200,5 +204,18 @@ pub(crate) fn run_inference_with_model(
             .map_err(|e| AppError::Llm(format!("decode: {e}")))?;
     }
 
+    finished_output(output, finished)
+}
+
+/// An answer the token limit cut short would pass for complete: a shortened
+/// Prettify suggestion still looks like a transcript.
+pub(super) fn finished_output(output: String, finished: bool) -> Result<String> {
+    if !finished {
+        return Err(AppError::Llm(
+            "the text is too long: the local model hit its output limit, so the partial \
+             result was discarded"
+                .into(),
+        ));
+    }
     Ok(output)
 }
