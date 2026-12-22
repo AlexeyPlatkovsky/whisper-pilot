@@ -151,6 +151,13 @@ jobs:
               ;;
           esac
 
+      - name: Show native library state after a failed Rust build
+        if: failure() && (matrix.check == 'rust-clippy' || matrix.check == 'rust-test')
+        run: |
+          find ~/.cache/sherpa-rs \( -name '*.so*' \) -exec ls -l {} + || true
+          ls -l src-tauri/target/debug/*.so* src-tauri/target/debug/deps/*.so* || true
+          df -h .
+
   report:
     name: Post PR comment
     runs-on: ubuntu-latest
