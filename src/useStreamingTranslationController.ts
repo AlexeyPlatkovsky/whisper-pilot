@@ -136,6 +136,17 @@ export function useStreamingTranslationController({
     };
   }, [settingsOpen]);
 
+  // Queued windows belong to this mounted view. Without this the in-flight
+  // call would keep draining the queue after the view is gone, and collide
+  // with the next view's single-flight calls.
+  useEffect(
+    () => () => {
+      translationTokenRef.current += 1;
+      translationQueueRef.current = [];
+    },
+    [],
+  );
+
   // --- WP-93/WP-103: Live Translation --------------------------------------
 
   // Runs the queue's next item, if any, honoring the single-flight

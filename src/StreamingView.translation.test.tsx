@@ -1426,3 +1426,27 @@ describe("Live Translation — model downloaded from Settings", () => {
     await findTranslationSwitch();
   });
 });
+
+describe("Live Translation — leaving the Meeting view", () => {
+  it("stops the queue instead of translating for a view that is gone", async () => {
+    const pending = deferred<string>();
+    vi.mocked(ipc.translateStreamingWindow).mockReturnValue(pending.promise);
+    vi.mocked(ipc.listStreamingSessions).mockResolvedValue([SESSION_A]);
+    vi.mocked(ipc.openStreamingSession).mockResolvedValue(
+      openedSession({ windows: makeWindows(2, { startIndex: 0 }) }),
+    );
+    const user = userEvent.setup();
+    const view = render(
+      <StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />,
+    );
+    await user.click(await findTranslationSwitch());
+    await waitFor(() =>
+      expect(ipc.translateStreamingWindow).toHaveBeenCalledTimes(1),
+    );
+
+    view.unmount();
+    await act(async () => pending.resolve("Done."));
+
+    expect(ipc.translateStreamingWindow).toHaveBeenCalledTimes(1);
+  });
+});
