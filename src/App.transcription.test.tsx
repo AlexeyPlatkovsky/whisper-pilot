@@ -523,3 +523,26 @@ describe("App — transcript panel while its own meeting is transcribing", () =>
 
 // Every IPC call the workspace makes can fail. None of these failures may lose
 // the workspace: the app reports what went wrong and stays usable.
+
+describe("App — a failed re-run", () => {
+  it("keeps the previous transcript on screen", async () => {
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    vi.mocked(ipc.transcribeMeeting)
+      .mockResolvedValueOnce(
+        transcribeResult(transcribedMeeting([HELLO_SEGMENT])),
+      )
+      .mockRejectedValueOnce(new Error("decode blew up"));
+    const user = userEvent.setup();
+    render(<App />);
+    await waitForAddFileEnabled();
+    await chooseAndTranscribe(user);
+    await screen.findByText("Hello");
+
+    await user.click(screen.getByRole("button", { name: "Transcribe" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "decode blew up",
+    );
+    expect(screen.getByText("Hello")).toBeInTheDocument();
+  });
+});

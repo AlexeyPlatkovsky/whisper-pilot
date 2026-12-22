@@ -349,6 +349,7 @@ export function App() {
   async function handleTranscribe() {
     if (isStreamingActive || !activeMeeting?.source_path) return;
     const id = activeMeeting.id;
+    const previous = { segments, speakerLabels };
     try {
       setTranscribingId(id);
       setTranscribingPhase("transcribing");
@@ -369,8 +370,12 @@ export function App() {
       // The same rule on the way out: a failure belongs to the meeting that
       // was transcribing. Reporting it against whatever the user has opened
       // since would blame a meeting that never ran.
-      if (activeMeetingIdRef.current === id)
+      if (activeMeetingIdRef.current === id) {
+        // Nothing was saved, so the previous transcript is still the stored one.
+        setSegments(previous.segments);
+        setSpeakerLabels(previous.speakerLabels);
         setStatus({ kind: "error", message: String(e) });
+      }
     } finally {
       setTranscribingProgress(null);
       setTranscribingId(null);
