@@ -973,3 +973,58 @@ describe("StreamingView — startup failures", () => {
     );
   });
 });
+
+describe("StreamingView — a slow open", () => {
+  it("does not replace the Meeting created while it was loading", async () => {
+    let resolveOpen!: (session: StreamingSession) => void;
+    vi.mocked(ipc.listStreamingSessions).mockResolvedValue([
+      {
+        id: 1,
+        title: "Slow meeting",
+        created_at_ms: 1,
+        updated_at_ms: 1,
+        duration_ms: 0,
+        status: "stopped",
+        translation_enabled: false,
+        translation_target_language: "ru",
+      },
+    ]);
+    vi.mocked(ipc.openStreamingSession).mockReturnValue(
+      new Promise((resolve) => {
+        resolveOpen = resolve;
+      }),
+    );
+    vi.mocked(ipc.createStreamingSession).mockResolvedValue({
+      id: 2,
+      title: "Brand new",
+      created_at_ms: 2,
+      updated_at_ms: 2,
+      duration_ms: 0,
+      status: "stopped",
+      translation_enabled: false,
+      translation_target_language: "ru",
+    });
+    const user = userEvent.setup();
+    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+    await waitFor(() => expect(ipc.openStreamingSession).toHaveBeenCalled());
+
+    await user.click(screen.getByRole("button", { name: "New meeting" }));
+    await screen.findByRole("heading", { name: "Brand new" });
+    await act(async () =>
+      resolveOpen({
+        id: 1,
+        title: "Slow meeting",
+        created_at_ms: 1,
+        updated_at_ms: 1,
+        status: "stopped",
+        translation_enabled: false,
+        translation_target_language: "ru",
+        windows: [],
+      }),
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Brand new" }),
+    ).toBeInTheDocument();
+  });
+});

@@ -200,6 +200,8 @@ export function StreamingView({
 
   const startSession = useCallback(
     async (resumeId: number | null) => {
+      openRequestRef.current += 1;
+      initialSelectionAttemptedRef.current = true;
       setError(null);
       if (resumeId === null) autoScrollEnabledRef.current = true;
       captureElapsedBaselineRef.current =
@@ -260,6 +262,9 @@ export function StreamingView({
   });
 
   const handleCreateNew = useCallback(async () => {
+    // An open still in flight must not replace the new Meeting.
+    openRequestRef.current += 1;
+    initialSelectionAttemptedRef.current = true;
     setError(null);
     autoScrollEnabledRef.current = true;
     setBusy(true);
