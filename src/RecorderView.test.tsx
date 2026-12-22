@@ -1170,6 +1170,33 @@ describe("Recorder mode", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("does not rewrite the segment being typed in, which would move the caret", async () => {
+    const user = userEvent.setup();
+    renderRecorder();
+    await user.click(
+      await screen.findByRole("button", { name: "Open Voice note" }),
+    );
+    const segment = await screen.findByRole("textbox", {
+      name: "Transcript segment 101",
+    });
+    await user.click(segment);
+    (segment.firstChild as Text).data = "Typed";
+    const writes: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => writes.push(...records));
+    observer.observe(segment, {
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+
+    fireEvent.input(segment);
+    await act(async () => {});
+
+    writes.push(...observer.takeRecords());
+    expect(writes).toHaveLength(0);
+    expect(segment).toHaveTextContent("Typed");
+  });
+
   it("edits, copies and exports the reopened recording", async () => {
     const savedRecording = {
       ...SESSION,

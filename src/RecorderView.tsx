@@ -92,7 +92,11 @@ export function RecorderView({
   const [creatingDraft, setCreatingDraft] = useState(false);
   const [startPending, setStartPending] = useState(false);
   const [segmentEdits, setSegmentEdits] = useState<Record<number, string>>({});
-  const [editingSegmentId, setEditingSegmentId] = useState<number | null>(null);
+  // The text as it was when editing began. React must keep rendering it: any
+  // write into the focused node moves the caret back to the start.
+  const [editing, setEditing] = useState<{ id: number; text: string } | null>(
+    null,
+  );
   const [elapsed, setElapsed] = useState(0);
   const partialCursor = useRef<{ sessionId: number | null; revision: number }>({
     sessionId: null,
@@ -135,7 +139,7 @@ export function RecorderView({
       if (activeId.current !== session.id) {
         autoScrollEnabledRef.current = true;
         setSegmentEdits({});
-        setEditingSegmentId(null);
+        setEditing(null);
       }
       if (activeId.current !== session.id || session.status !== "recording") {
         resetPartial();
@@ -489,24 +493,27 @@ export function RecorderView({
       groupWindowsIntoParagraphs(
         (active?.segments ?? []).map((segment) => ({
           ...segment,
-          text: segmentEdits[segment.id] ?? segment.text,
+          text:
+            editing?.id === segment.id
+              ? editing.text
+              : (segmentEdits[segment.id] ?? segment.text),
           outcome_ok: true,
         })),
       ),
-    [active?.segments, segmentEdits],
+    [active?.segments, editing, segmentEdits],
   );
   const rawTranscript = useMemo(
     () =>
       transcriptParagraphs
         .map((paragraph) =>
           paragraph
-            .map((segment) => segment.text.trim())
+            .map((segment) => (segmentEdits[segment.id] ?? segment.text).trim())
             .filter(Boolean)
             .join(" "),
         )
         .filter(Boolean)
         .join("\n\n"),
-    [transcriptParagraphs],
+    [segmentEdits, transcriptParagraphs],
   );
   const transcript = active?.polished_text ?? rawTranscript;
   const hasPendingSegmentEdits = Object.keys(segmentEdits).length > 0;
@@ -674,11 +681,21 @@ export function RecorderView({
           effectiveError={effectiveError}
           ownsCapture={ownsCapture}
           polishBusy={polishBusy}
-          editingSegmentId={editingSegmentId}
+          editingSegmentId={editing?.id ?? null}
           transcriptScrollRef={transcriptScrollRef}
           onScroll={handleTranscriptScroll}
           onRestoreOriginal={() => void restoreOriginal()}
-          onEditingChange={setEditingSegmentId}
+          onEditingChange={(id) => {
+            const stored = active?.segments.find((item) => item.id === id);
+            setEditing(
+              stored
+                ? {
+                    id: stored.id,
+                    text: segmentEdits[stored.id] ?? stored.text,
+                  }
+                : null,
+            );
+          }}
           onCommitEdit={(segment, text) => void commitEdit(segment, text)}
           onEditChange={(segmentId, text) => {
             segmentEditVersions.current.set(
