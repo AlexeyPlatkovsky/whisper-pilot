@@ -1,13 +1,16 @@
 //! Recorder IPC facade and microphone-capture worker.
 
+#[cfg(target_os = "macos")]
 use super::recorder_dto::open_dto;
 pub(crate) use super::recorder_dto::{RecorderSessionDto, RecorderSessionSummaryDto};
 use crate::error::{AppError, Result};
+#[cfg(target_os = "macos")]
 use crate::recorder_audio::RecorderAudioWriter;
-use crate::recorder_store::{
-    RecorderSession, RecorderSessionId, RecorderStore, RecorderTranscriptUpdate,
-};
+use crate::recorder_store::RecorderSessionId;
+#[cfg(target_os = "macos")]
+use crate::recorder_store::{RecorderSession, RecorderStore, RecorderTranscriptUpdate};
 use crate::state::AppState;
+#[cfg(target_os = "macos")]
 use std::path::{Path, PathBuf};
 use tauri::State;
 
@@ -54,6 +57,9 @@ pub(super) fn ensure_recorder_session_is_not_live(
     app: &tauri::AppHandle,
     id: RecorderSessionId,
 ) -> Result<()> {
+    // Only macOS can capture, so elsewhere no session is ever live.
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, id);
     #[cfg(target_os = "macos")]
     {
         use crate::live_capture::{LiveCapturePhase, LiveCaptureSource};

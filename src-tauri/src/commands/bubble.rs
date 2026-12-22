@@ -1,4 +1,6 @@
-use crate::bubble_window::{clamp_top_left, LogicalPoint, LogicalRect, LogicalSize, BUBBLE_SIZE};
+#[cfg(target_os = "macos")]
+use crate::bubble_window::BUBBLE_SIZE;
+use crate::bubble_window::{clamp_top_left, LogicalPoint, LogicalRect, LogicalSize};
 use crate::error::{AppError, Result};
 use crate::settings;
 use crate::state::app_data_dir;
@@ -10,6 +12,7 @@ fn window_error(context: &str, error: impl std::fmt::Display) -> AppError {
     AppError::Io(format!("{context}: {error}"))
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) fn setup_bubble(app: &mut tauri::App) -> Result<()> {
     let persisted = settings::get_settings(&app_data_dir(app.handle())?);
     let bubble = tauri::WebviewWindowBuilder::new(

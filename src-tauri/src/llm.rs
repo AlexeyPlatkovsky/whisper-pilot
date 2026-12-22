@@ -25,6 +25,7 @@ pub use policy::{
     prettify_transcript, prettify_transcript_with_model_resolver, strip_internal_reasoning,
     GeneratedMfu,
 };
+#[cfg(target_os = "macos")]
 pub(crate) use runtime::SharedLlamaBackend;
 pub use runtime::{
     run_with_token_preflight, BoundedLlmScheduler, LlmJobKind, LlmRuntime, LlmScheduleError,

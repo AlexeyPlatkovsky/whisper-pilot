@@ -5,6 +5,7 @@ use serde::Serialize;
 
 /// Authoritative live-capture lifecycle snapshot. Every renderer reconciles
 /// these by `revision`, so a delayed event cannot overwrite newer state.
+#[cfg(target_os = "macos")]
 pub(crate) type LiveCaptureStateEvent = crate::live_capture::LiveCaptureSnapshot;
 
 #[cfg(target_os = "macos")]

@@ -113,30 +113,6 @@ pub struct ReusableMicrophoneBufferPool {
     emitted_samples: u64,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{MicrophoneBufferPoolError, ReusableMicrophoneBufferPool};
-
-    #[test]
-    fn invalid_storage_is_returned_to_the_callback_pool() {
-        let mut pool =
-            ReusableMicrophoneBufferPool::from_storage(1, 2, vec![Vec::with_capacity(1)])
-                .expect("a deliberately undersized test buffer is accepted at construction");
-
-        let first = pool.prepare_from(&[0.1_f32]);
-        assert!(matches!(
-            first,
-            Err(MicrophoneBufferPoolError::InvalidStorage)
-        ));
-
-        let second = pool.prepare_from(&[0.2_f32]);
-        assert!(
-            matches!(second, Err(MicrophoneBufferPoolError::InvalidStorage)),
-            "a rejected checkout must be returned instead of draining the pool into Exhausted"
-        );
-    }
-}
-
 impl ReusableMicrophoneBufferPool {
     pub fn new(
         channels: usize,
@@ -615,3 +591,27 @@ pub use platform::{
     microphone_delivery_failure, MicrophoneCaptureFailure, MicrophoneCaptureFailureKind,
     MicrophoneCaptureInfo, MicrophoneCaptureSession, MicrophoneCaptureStart,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::{MicrophoneBufferPoolError, ReusableMicrophoneBufferPool};
+
+    #[test]
+    fn invalid_storage_is_returned_to_the_callback_pool() {
+        let mut pool =
+            ReusableMicrophoneBufferPool::from_storage(1, 2, vec![Vec::with_capacity(1)])
+                .expect("a deliberately undersized test buffer is accepted at construction");
+
+        let first = pool.prepare_from(&[0.1_f32]);
+        assert!(matches!(
+            first,
+            Err(MicrophoneBufferPoolError::InvalidStorage)
+        ));
+
+        let second = pool.prepare_from(&[0.2_f32]);
+        assert!(
+            matches!(second, Err(MicrophoneBufferPoolError::InvalidStorage)),
+            "a rejected checkout must be returned instead of draining the pool into Exhausted"
+        );
+    }
+}

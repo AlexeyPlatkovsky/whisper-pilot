@@ -1,6 +1,7 @@
 use super::*;
 use std::sync::Arc;
 
+#[cfg(target_os = "macos")]
 #[test]
 fn qwen_file_windows_overlap_without_moving_the_logical_timeline() {
     let sample_rate = crate::audio::SAMPLE_RATE as usize;
@@ -28,6 +29,7 @@ fn qwen_file_windows_overlap_without_moving_the_logical_timeline() {
     );
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn qwen_window_segments_keep_relative_timestamps_after_decode_start_offset() {
     let sample_rate = crate::audio::SAMPLE_RATE as usize;
@@ -53,6 +55,7 @@ fn qwen_window_segments_keep_relative_timestamps_after_decode_start_offset() {
     );
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn qwen_window_segments_discard_completed_overlap_and_clip_to_logical_end() {
     let sample_rate = crate::audio::SAMPLE_RATE as usize;
@@ -75,6 +78,7 @@ fn qwen_window_segments_discard_completed_overlap_and_clip_to_logical_end() {
     );
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn qwen_window_segments_deduplicate_repeated_overlap_output() {
     let sample_rate = crate::audio::SAMPLE_RATE as usize;

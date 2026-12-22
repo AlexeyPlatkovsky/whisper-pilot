@@ -5,19 +5,24 @@
 //! public IPC surface.
 
 use crate::error::{AppError, Result};
-use crate::events::LiveCaptureStateEvent;
 #[cfg(target_os = "macos")]
-use crate::events::{StreamingErrorEvent, StreamingSessionEndedEvent};
-use crate::live_capture::{LiveCaptureSnapshot, LiveCaptureSource};
-use crate::state::{now_ms, AppState};
+use crate::events::{LiveCaptureStateEvent, StreamingErrorEvent, StreamingSessionEndedEvent};
+use crate::live_capture::LiveCaptureSnapshot;
+#[cfg(target_os = "macos")]
+use crate::live_capture::LiveCaptureSource;
+#[cfg(target_os = "macos")]
+use crate::state::now_ms;
+use crate::state::AppState;
 #[cfg(target_os = "macos")]
 use crate::streaming_store;
 use tauri::State;
 #[cfg(target_os = "macos")]
 use tauri::{Emitter, Manager};
 
+#[cfg(target_os = "macos")]
 const LIVE_CAPTURE_STATE_EVENT: &str = "live_capture_state";
 
+#[cfg(target_os = "macos")]
 pub(super) fn emit_live_capture_state(app: &tauri::AppHandle, snapshot: LiveCaptureStateEvent) {
     let _ = app.emit(LIVE_CAPTURE_STATE_EVENT, snapshot);
 }
@@ -116,17 +121,17 @@ pub(super) fn fail_running_capture(app: &tauri::AppHandle, generation: u64, mess
     drop(runtime);
 }
 
-#[cfg(target_os = "macos")]
 /// A failure here must not keep the app from starting.
 pub(crate) fn reconcile_interrupted_meetings(app: &tauri::AppHandle) {
     let result = crate::state::app_data_dir(app).and_then(|app_support_dir| {
-        streaming_store::StreamingStore::open(&app_support_dir)?.stop_interrupted_sessions()
+        crate::streaming_store::StreamingStore::open(&app_support_dir)?.stop_interrupted_sessions()
     });
     if let Err(error) = result {
         log::error!("Interrupted Meeting reconciliation failed: {error}");
     }
 }
 
+#[cfg(target_os = "macos")]
 fn mark_session_stopped(
     app_support_dir: &std::path::Path,
     session_id: i64,

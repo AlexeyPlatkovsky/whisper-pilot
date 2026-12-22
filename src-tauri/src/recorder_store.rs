@@ -614,6 +614,7 @@ impl RecorderStore {
         Ok(())
     }
 
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn discard_failed_start(&self, id: RecorderSessionId) -> Result<()> {
         let session = self
             .get_session(id)?

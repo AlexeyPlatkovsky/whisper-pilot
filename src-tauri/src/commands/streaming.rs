@@ -6,10 +6,11 @@ use crate::error::{AppError, Result};
 use crate::events::{
     StreamingErrorEvent, StreamingPartialEvent, StreamingSourcesEvent, StreamingWindowEvent,
 };
-use crate::live_capture::LiveCaptureSource;
-use crate::state::{app_data_dir, now_ms, AppState};
 #[cfg(target_os = "macos")]
-use crate::state::{LiveCaptureRuntime, StreamingRuntime};
+use crate::live_capture::LiveCaptureSource;
+use crate::state::AppState;
+#[cfg(target_os = "macos")]
+use crate::state::{app_data_dir, now_ms, LiveCaptureRuntime, StreamingRuntime};
 use crate::streaming;
 #[cfg(target_os = "macos")]
 use crate::streaming_audio;

@@ -11,6 +11,7 @@ use crate::recorder_store::{
     NewRecorderSession, RecorderSegment, RecorderSessionId, RecorderStore,
 };
 use crate::state::{app_data_dir, now_ms};
+#[cfg(target_os = "macos")]
 use tauri::{Emitter, Manager};
 
 #[tauri::command]
