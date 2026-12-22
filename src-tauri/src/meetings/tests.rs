@@ -677,3 +677,38 @@ fn given_empty_turns_when_diarized_then_segments_are_left_speakerless() {
 
     assert_eq!(diarized.segments[0].speaker_id, None);
 }
+
+#[test]
+fn an_mfu_is_dropped_only_when_the_transcript_it_summarised_changes() {
+    let temp = tempfile::tempdir().expect("temporary app-support directory");
+    let id = create_empty_meeting(temp.path(), 1)
+        .expect("create meeting")
+        .id;
+    let save = |text: &str, speaker: Option<i64>| {
+        let segments = vec![dto(0, 2_000, text, speaker)];
+        save_transcript(temp.path(), id, segments, Some(2_000), "en".to_string())
+            .expect("save transcript")
+    };
+    let craft = || {
+        let mfu = MeetingMfu {
+            meeting_id: id,
+            summary: "About the first take".to_string(),
+            decisions: String::new(),
+            action_items: String::new(),
+            open_questions: String::new(),
+            participants: String::new(),
+        };
+        update_mfu(temp.path(), mfu).expect("save mfu");
+    };
+
+    save("First take", None);
+    craft();
+    // The second save of one run only adds speaker ids.
+    assert!(save("First take", Some(1)).mfu.is_some());
+    assert!(save("Second take", None).mfu.is_none());
+
+    craft();
+    let replaced =
+        set_meeting_source(temp.path(), id, Some("/b.m4a".to_string())).expect("replace source");
+    assert!(replaced.mfu.is_none());
+}

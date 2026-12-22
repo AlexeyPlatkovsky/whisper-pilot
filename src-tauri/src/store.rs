@@ -208,6 +208,21 @@ impl Store {
         transaction.commit().map_err(store_error)
     }
 
+    /// Drop the transcript and the MFU that summarised it in one transaction.
+    pub fn discard_transcript(&self, meeting_id: MeetingId) -> Result<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction().map_err(store_error)?;
+        for sql in [
+            "DELETE FROM segments WHERE meeting_id = ?1",
+            "DELETE FROM mfu WHERE meeting_id = ?1",
+        ] {
+            transaction
+                .execute(sql, params![meeting_id])
+                .map_err(store_error)?;
+        }
+        transaction.commit().map_err(store_error)
+    }
+
     /// Replace the transcript and mark its parent transcription complete in
     /// one SQLite transaction. A failed metadata update must never leave a
     /// newly-replaced transcript under stale meeting metadata.
@@ -221,6 +236,23 @@ impl Store {
                 "transcription {} was not found",
                 meeting.id
             )));
+        }
+        // An MFU summarises one transcript. A speaker-id rewrite keeps the text.
+        let previous = transaction
+            .prepare("SELECT text FROM segments WHERE meeting_id = ?1 ORDER BY ordinal")
+            .and_then(|mut statement| {
+                statement
+                    .query_map(params![meeting.id], |row| row.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .map_err(store_error)?;
+        if !previous
+            .iter()
+            .eq(segments.iter().map(|segment| &segment.text))
+        {
+            transaction
+                .execute("DELETE FROM mfu WHERE meeting_id = ?1", params![meeting.id])
+                .map_err(store_error)?;
         }
         replace_segments_in_transaction(&transaction, meeting.id, segments)?;
         update_meeting_in_transaction(&transaction, meeting)?;

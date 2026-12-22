@@ -67,7 +67,7 @@ pub fn set_meeting_source(
         .ok_or_else(|| AppError::Store(format!("transcription {id} was not found")))?;
 
     // Changing the source invalidates the existing transcript and duration.
-    store.replace_segments(id, &[])?;
+    store.discard_transcript(id)?;
     match source_path {
         Some(path) => {
             let name = Path::new(&path)
@@ -90,8 +90,7 @@ pub fn set_meeting_source(
     meeting.language = crate::transcribe::UNDETECTED_LANGUAGE.to_string();
     store.update_meeting(&meeting)?;
 
-    let mfu = store.get_mfu(id)?;
-    to_dto(meeting, Vec::new(), mfu)
+    to_dto(meeting, Vec::new(), None)
 }
 
 /// Persist a freshly produced transcript against a meeting, marking it

@@ -111,7 +111,9 @@ The **Transcribe** run is a two-phase pipeline: transcription, then **diarizatio
   Stop is tracked separately (WP-87). If diarization is unavailable or fails,
   the run still finishes with plain (speaker-less) segments. Re-running
   Transcribe on an item that already has
-  a transcript replaces it (and any MFU) after a confirmation.
+  a transcript replaces it (and any MFU) without a confirmation; a speaker-id
+  rewrite of the same text keeps the MFU. Changing or removing the source drops
+  both.
 
 The decoded `Vec<f32>` is moved into the blocking Whisper task and returned
 from that task for diarization; the whole recording is not cloned merely to
