@@ -152,7 +152,7 @@ fn drive_recorder_results(
             ),
             Err(error) => {
                 if recorder_result_error_is_terminal(result.kind) {
-                    terminal_error = Some(error.to_string());
+                    report_once(&app, session.id, &mut terminal_error, error.to_string());
                 }
                 continue;
             }
@@ -190,7 +190,8 @@ fn drive_recorder_results(
             }
             Ok(None) => {}
             Err(error) => {
-                terminal_error = Some(format!("Recorder transcript could not be saved: {error}"));
+                let message = format!("Recorder transcript could not be saved: {error}");
+                report_once(&app, session.id, &mut terminal_error, message);
                 break;
             }
         }
@@ -260,6 +261,15 @@ fn drive_recorder_results(
     }
     finish_recorder_capture(&app, generation);
     streaming_session::release_whisper_busy(&app.state::<AppState>().whisper_busy);
+}
+
+/// Tell the user while they are still recording, not only after Stop.
+#[cfg(target_os = "macos")]
+fn report_once(app: &tauri::AppHandle, id: i64, slot: &mut Option<String>, message: String) {
+    if slot.is_none() {
+        emit_error(app, Some(id), message.clone());
+    }
+    *slot = Some(message);
 }
 
 #[cfg(target_os = "macos")]

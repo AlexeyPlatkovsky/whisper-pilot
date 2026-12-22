@@ -55,6 +55,7 @@ fn drive_streaming_results(
     session_id: i64,
     generation: u64,
     results_rx: streaming_session::ResultReceiver,
+    decoder: tauri::async_runtime::JoinHandle<()>,
 ) {
     // Keep one configured SQLite connection for this local capture's entire
     // result lifetime. Reopening here used to rerun schema setup for every
@@ -175,6 +176,21 @@ fn drive_streaming_results(
     if let Some(queue_error) = results_rx.terminal_error() {
         let message = queue_error.message().to_string();
         log::error!("streaming session {session_id}: {message}");
+        let _ = app.emit(
+            "streaming_error",
+            StreamingErrorEvent {
+                session_id,
+                message: message.clone(),
+            },
+        );
+        fail_running_capture(&app, generation, message);
+        terminal_error = true;
+    }
+
+    // A panicking decoder also closes the channel; that is not a clean end.
+    if let Err(error) = tauri::async_runtime::block_on(decoder) {
+        log::error!("streaming session {session_id}: decoder stopped: {error}");
+        let message = "Meeting stopped because speech recognition failed.".to_string();
         let _ = app.emit(
             "streaming_error",
             StreamingErrorEvent {
@@ -387,7 +403,7 @@ pub(crate) async fn start_streaming_session(
     };
     emit_live_capture_state(&app, snapshot);
     let (results_tx, results_rx) = streaming_session::result_channel();
-    tokio::task::spawn_blocking(move || match decoder_model {
+    let decoder = tauri::async_runtime::spawn_blocking(move || match decoder_model {
         LocalStreamingDecoderModel::Whisper(ctx) => streaming_session::run_windowed_decode_from(
             move || streaming_session::WhisperSessionDecoder::new(&ctx),
             samples_rx,
@@ -407,7 +423,14 @@ pub(crate) async fn start_streaming_session(
     let results_app = app.clone();
     let results_dir = app_support_dir.clone();
     tokio::task::spawn_blocking(move || {
-        drive_streaming_results(results_app, results_dir, session_id, generation, results_rx)
+        drive_streaming_results(
+            results_app,
+            results_dir,
+            session_id,
+            generation,
+            results_rx,
+            decoder,
+        )
     });
 
     emit_streaming_sources(&app, session_id, capture_spec);
