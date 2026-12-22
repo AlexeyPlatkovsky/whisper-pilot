@@ -21,8 +21,9 @@ device preflight before activating that same row in place. A failed start
 restores the non-live draft state before cleaning temporary audio, so even a
 filesystem cleanup failure cannot leave a phantom active session.
 Starting a completed row continues it in place. The writer copies its valid
-final CAF into a new `.partial`, appends at the same native sample rate, and
-atomically replaces the final CAF only after Stop. Existing segments remain
+final CAF into a `.copying` scratch file, renames the complete copy to
+`.partial`, appends at the same native sample rate, and atomically replaces the
+final CAF only after Stop. Launch removes a leftover `.copying` file. Existing segments remain
 visible while recording; new window timestamps start at the prior audio
 duration, and the final quality pass retranscribes the combined master. A
 potentially large CAF copy runs on the blocking worker pool rather than a Tauri
@@ -32,7 +33,7 @@ of producing a malformed concatenation. Failed startup removes only the new
 partial and restores the completed row and any accepted polish.
 After interruption, the normal Recover action validates and promotes the
 combined partial over the still-safe old final; invalid partial data leaves the
-old final untouched. If failed-start cleanup itself cannot remove the partial,
+old final untouched, and a partial shorter than that final is discarded. If failed-start cleanup itself cannot remove the partial,
 the row remains Recoverable rather than claiming the exactly-one-file Completed
 state.
 Shortcut Start has no preselected draft and retains the stricter boundary: no

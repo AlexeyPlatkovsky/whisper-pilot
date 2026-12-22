@@ -16,10 +16,11 @@ impl RecorderStore {
             let artifacts = [&session.audio_path, &partial];
             if session.is_draft {
                 for original in artifacts {
-                    remove_draft_quarantine(&clear_quarantine_path(original));
+                    remove_leftover(&clear_quarantine_path(original));
                 }
                 continue;
             }
+            remove_leftover(&RecorderAudioWriter::copying_path_for(&session.audio_path));
             for original in artifacts {
                 restore_session_quarantine(original, &clear_quarantine_path(original));
             }
@@ -126,12 +127,12 @@ fn is_managed_quarantine(recordings_dir: &Path, quarantine: &Path) -> bool {
     session_name.parse::<i64>().ok().is_some_and(|id| id > 0)
 }
 
-fn remove_draft_quarantine(quarantine: &Path) {
-    if quarantine.is_file() {
-        if let Err(error) = std::fs::remove_file(quarantine) {
+fn remove_leftover(path: &Path) {
+    if path.is_file() {
+        if let Err(error) = std::fs::remove_file(path) {
             log::warn!(
-                "Recorder draft quarantine cleanup failed at {}: {error}",
-                quarantine.display()
+                "Recorder leftover cleanup failed at {}: {error}",
+                path.display()
             );
         }
     }

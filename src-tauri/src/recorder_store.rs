@@ -461,13 +461,16 @@ impl RecorderStore {
         let partial = RecorderAudioWriter::partial_path_for(&session.audio_path);
         match (session.audio_path.is_file(), partial.is_file()) {
             (true, true) => {
-                // A continued recording is copy-on-write: the old finalized
-                // CAF remains beside a partial that already contains the old
-                // PCM plus the newly captured tail. Promoting a structurally
-                // valid partial completes that interrupted continuation; if
-                // validation fails, finalize_partial_caf leaves the old final
-                // untouched and recovery remains available.
-                finalize_partial_caf(&session.audio_path)?;
+                // A continuation partial holds the old PCM plus the new tail.
+                // A shorter one is a cut-off copy with nothing of its own.
+                let final_len = session.audio_path.metadata()?.len();
+                if read_caf_metadata(&session.audio_path).is_ok()
+                    && partial.metadata()?.len() < final_len
+                {
+                    std::fs::remove_file(&partial)?;
+                } else {
+                    finalize_partial_caf(&session.audio_path)?;
+                }
             }
             (false, false) => {
                 return Err(AppError::Store(

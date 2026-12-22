@@ -948,3 +948,51 @@ fn quality_pass_replaces_live_segments_atomically_and_clears_stale_polish() {
     assert_eq!(segments[1].text, "Точная вторая фраза");
     assert_eq!(store.get_polished(recorder.id).unwrap(), None);
 }
+
+#[test]
+fn recovery_keeps_the_original_audio_when_a_continuation_copy_was_cut_short() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "Cut short", 10, 48_000);
+    let mut initial = RecorderAudioWriter::create(&recorder.audio_path, 48_000).unwrap();
+    initial.append_f32(&[0.25; 48_000]).unwrap();
+    store.mark_finalizing(recorder.id).unwrap();
+    initial.finalize().unwrap();
+    store.mark_completed(recorder.id).unwrap();
+    store.resume_session(recorder.id).unwrap();
+    write_partial(&recorder.audio_path, 48_000, &[0.25; 100]);
+    drop(store);
+
+    let reopened = RecorderStore::open(temp.path()).unwrap();
+    let recovered = reopened.recover_session(recorder.id).unwrap();
+
+    assert_eq!(recovered.status, RecorderStatus::Completed);
+    assert_eq!(recovered.duration_ms, 1_000);
+    let audio = read_caf_audio(&recorder.audio_path).unwrap();
+    assert_eq!(audio.metadata.frames, 48_000);
+    assert!(!RecorderAudioWriter::partial_path_for(&recorder.audio_path).exists());
+}
+
+#[test]
+fn launch_removes_an_interrupted_continuation_copy_and_resume_can_replace_one() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "Stale copy", 10, 48_000);
+    let mut initial = RecorderAudioWriter::create(&recorder.audio_path, 48_000).unwrap();
+    initial.append_f32(&[0.25; 480]).unwrap();
+    store.mark_finalizing(recorder.id).unwrap();
+    initial.finalize().unwrap();
+    store.mark_completed(recorder.id).unwrap();
+    let mut copying = recorder.audio_path.as_os_str().to_os_string();
+    copying.push(".copying");
+    let copying = std::path::PathBuf::from(copying);
+
+    std::fs::write(&copying, b"half a copy").unwrap();
+    drop(RecorderAudioWriter::resume(&recorder.audio_path, 48_000).unwrap());
+    assert!(!copying.exists());
+
+    std::fs::write(&copying, b"half a copy").unwrap();
+    drop(store);
+    RecorderStore::open(temp.path()).unwrap();
+    assert!(!copying.exists());
+}

@@ -45,6 +45,13 @@ impl RecorderAudioWriter {
         PathBuf::from(value)
     }
 
+    /// Scratch name for a continuation copy. Never the only copy of anything.
+    pub fn copying_path_for(final_path: &Path) -> PathBuf {
+        let mut value = final_path.as_os_str().to_os_string();
+        value.push(".copying");
+        PathBuf::from(value)
+    }
+
     pub fn create(final_path: &Path, sample_rate: u32) -> Result<Self> {
         if sample_rate == 0 {
             return Err(AppError::Audio(
@@ -97,12 +104,17 @@ impl RecorderAudioWriter {
                 metadata.sample_rate
             )));
         }
+        // `.partial` must never hold less than the final: recovery promotes it.
+        let copying_path = Self::copying_path_for(final_path);
+        if copying_path.exists() {
+            std::fs::remove_file(&copying_path)?;
+        }
         let mut partial = OpenOptions::new()
             .create_new(true)
             .read(true)
             .write(true)
-            .open(&partial_path)?;
-        let copied = (|| -> Result<u64> {
+            .open(&copying_path)?;
+        let copied = (|| -> Result<()> {
             write_header(&mut partial, sample_rate, -1)?;
             let copied = std::io::copy(&mut source.take(pcm_bytes), &mut partial)?;
             if copied != pcm_bytes {
@@ -112,11 +124,12 @@ impl RecorderAudioWriter {
             }
             partial.flush()?;
             partial.sync_data()?;
-            Ok(copied)
+            std::fs::rename(&copying_path, &partial_path)?;
+            Ok(())
         })();
         if let Err(error) = copied {
             drop(partial);
-            let _ = std::fs::remove_file(&partial_path);
+            let _ = std::fs::remove_file(&copying_path);
             return Err(error);
         }
 
