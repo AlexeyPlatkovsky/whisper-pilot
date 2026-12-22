@@ -1,6 +1,7 @@
 import type { FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import type { RecorderSession } from "./ipc";
+import { trapTabFocus } from "./trapTabFocus";
 
 export interface RecorderDialogTarget {
   id: number;
@@ -49,6 +50,7 @@ export function RecorderDialogs({
             aria-label="Rename recording"
             onSubmit={onSaveRename}
             onKeyDown={(event) => {
+              trapTabFocus(event);
               if (event.key === "Escape") onRenameCancel();
             }}
           >

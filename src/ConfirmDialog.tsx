@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { trapTabFocus } from "./trapTabFocus";
 
 export function ConfirmDialog({
   label,
@@ -54,22 +55,7 @@ export function ConfirmDialog({
       onCancel();
       return;
     }
-    if (event.key !== "Tab") return;
-    const controls = Array.from(
-      dialogRef.current?.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ) ?? [],
-    );
-    if (controls.length === 0) return;
-    const first = controls[0];
-    const last = controls[controls.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapTabFocus(event);
   }
 
   function handleConfirm() {

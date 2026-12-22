@@ -621,6 +621,7 @@ export function TranscriptionWorkspace({
                       <h3 className="wp-mfu-heading">{heading}</h3>
                       <textarea
                         className="wp-mfu-text wp-mfu-textarea"
+                        aria-label={heading}
                         value={mfu[field]}
                         rows={1}
                         onChange={(e) => editMfuField(field, e.target.value)}

@@ -1,5 +1,6 @@
 import type { FormEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { trapTabFocus } from "./trapTabFocus";
 
 export interface StreamingDialogTarget {
   id: number;
@@ -50,6 +51,7 @@ export function StreamingDialogs({
             aria-label="Rename meeting"
             onSubmit={onSaveRename}
             onKeyDown={(event) => {
+              trapTabFocus(event);
               if (event.key === "Escape") {
                 event.preventDefault();
                 event.stopPropagation();

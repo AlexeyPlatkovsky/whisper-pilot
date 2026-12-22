@@ -664,3 +664,33 @@ describe("App — speaker names", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("App — MFU fields", () => {
+  it("names every editable MFU section", async () => {
+    const meeting = {
+      ...transcribedMeeting([HELLO_SEGMENT]),
+      mfu: {
+        meeting_id: 100,
+        summary: "",
+        decisions: "",
+        action_items: "",
+        open_questions: "",
+        participants: "",
+      },
+    };
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    vi.mocked(ipc.listMeetings).mockResolvedValue([meeting]);
+    vi.mocked(ipc.openMeeting).mockResolvedValue(meeting);
+    render(<App />);
+
+    for (const name of [
+      "Summary",
+      "Decisions",
+      "Action Items",
+      "Open Questions",
+      "Participants",
+    ]) {
+      expect(await screen.findByRole("textbox", { name })).toBeInTheDocument();
+    }
+  });
+});

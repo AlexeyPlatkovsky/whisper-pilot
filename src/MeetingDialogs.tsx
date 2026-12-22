@@ -1,6 +1,7 @@
 import type { FormEvent } from "react";
 import type { Meeting, MeetingSummary } from "./ipc";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { trapTabFocus } from "./trapTabFocus";
 
 type RenameTarget = Pick<Meeting, "id" | "title">;
 
@@ -48,6 +49,7 @@ export function MeetingDialogs({
             aria-label="Rename transcription"
             onSubmit={onRename}
             onKeyDown={(event) => {
+              trapTabFocus(event);
               if (event.key === "Escape") {
                 event.preventDefault();
                 event.stopPropagation();
