@@ -187,6 +187,9 @@ fn drive_streaming_results(
         fail_running_capture(&app, generation, message);
         terminal_error = true;
     }
+    // After a failed save the decoder may still be working through its backlog.
+    // Without a receiver its next send fails and it stops.
+    drop(results_rx);
 
     // A panicking decoder also closes the channel; that is not a clean end.
     if let Err(error) = tauri::async_runtime::block_on(decoder) {
