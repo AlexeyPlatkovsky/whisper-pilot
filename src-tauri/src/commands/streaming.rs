@@ -226,6 +226,7 @@ fn drive_streaming_results(
 enum LocalStreamingDecoderModel {
     Whisper(std::sync::Arc<whisper_rs::WhisperContext>),
     QwenGguf(std::sync::Arc<crate::qwen_gguf_asr::QwenGgufAsrModel>),
+    GigaAm(std::sync::Arc<crate::gigaam_asr::GigaAmModel>),
 }
 
 #[cfg(target_os = "macos")]
@@ -329,6 +330,10 @@ pub(crate) async fn start_streaming_session(
             .model(app_support_dir.clone())
             .await
             .map(LocalStreamingDecoderModel::Whisper),
+        crate::asr::AsrRuntime::SherpaOnnx => state
+            .gigaam_model(app_support_dir.clone(), asr_spec)
+            .await
+            .map(LocalStreamingDecoderModel::GigaAm),
         crate::asr::AsrRuntime::LlamaCppMtmd => state
             .qwen_gguf_asr_model(app_support_dir.clone(), asr_spec)
             .await
@@ -406,6 +411,13 @@ pub(crate) async fn start_streaming_session(
     let decoder = tauri::async_runtime::spawn_blocking(move || match decoder_model {
         LocalStreamingDecoderModel::Whisper(ctx) => streaming_session::run_windowed_decode_from(
             move || streaming_session::WhisperSessionDecoder::new(&ctx),
+            samples_rx,
+            results_tx,
+            resume.next_window_index,
+            resume.last_persisted_end_ms,
+        ),
+        LocalStreamingDecoderModel::GigaAm(model) => streaming_session::run_windowed_decode_from(
+            move || Ok(streaming_session::GigaAmSessionDecoder::new(model)),
             samples_rx,
             results_tx,
             resume.next_window_index,

@@ -21,6 +21,7 @@ enum MeetingDecoderModel {
     Whisper(Arc<WhisperContext>),
     #[cfg(target_os = "macos")]
     QwenGguf(Arc<crate::qwen_gguf_asr::QwenGgufAsrModel>),
+    GigaAm(Arc<crate::gigaam_asr::GigaAmModel>),
 }
 
 /// `transcribe_meeting`'s result: the persisted meeting plus a non-fatal
@@ -106,6 +107,9 @@ async fn decode_and_transcribe(
             #[cfg(target_os = "macos")]
             MeetingDecoderModel::QwenGguf(model) => {
                 transcribe_qwen_recording(&model, samples, emit_progress)
+            }
+            MeetingDecoderModel::GigaAm(model) => {
+                model.transcribe_recording(samples, emit_progress)
             }
         }
     })
@@ -430,6 +434,10 @@ pub(crate) async fn transcribe_meeting(
             .model(app_support_dir.clone())
             .await
             .map(MeetingDecoderModel::Whisper),
+        crate::asr::AsrRuntime::SherpaOnnx => state
+            .gigaam_model(app_support_dir.clone(), asr_spec)
+            .await
+            .map(MeetingDecoderModel::GigaAm),
         #[cfg(target_os = "macos")]
         crate::asr::AsrRuntime::LlamaCppMtmd => state
             .qwen_gguf_asr_model(app_support_dir.clone(), asr_spec)

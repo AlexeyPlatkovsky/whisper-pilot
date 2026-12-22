@@ -72,3 +72,30 @@ impl SessionDecoder for QwenGgufSessionDecoder {
         self.model.transcribe_window_with_context(samples, context)
     }
 }
+
+/// Window decoder for GigaAM. The model takes no prompt and has one decode
+/// quality, so both arguments that steer Whisper are unused.
+pub struct GigaAmSessionDecoder {
+    model: std::sync::Arc<crate::gigaam_asr::GigaAmModel>,
+}
+
+impl GigaAmSessionDecoder {
+    pub fn new(model: std::sync::Arc<crate::gigaam_asr::GigaAmModel>) -> Self {
+        Self { model }
+    }
+}
+
+impl SessionDecoder for GigaAmSessionDecoder {
+    fn decode_window(
+        &mut self,
+        samples: &[f32],
+        _context: Option<&str>,
+        _profile: SessionDecodeProfile,
+    ) -> crate::error::Result<Transcription> {
+        self.model.transcribe_window(samples)
+    }
+
+    fn uses_boundary_overlap(&self) -> bool {
+        false
+    }
+}

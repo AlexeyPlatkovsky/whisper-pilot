@@ -44,6 +44,7 @@ pub(crate) struct AppState {
     pub(crate) model: Mutex<Option<Arc<WhisperContext>>>,
     #[cfg(target_os = "macos")]
     pub(crate) qwen_gguf_asr_model: Mutex<Option<QwenGgufAsrCache>>,
+    pub(crate) gigaam_model: Mutex<Option<Arc<crate::gigaam_asr::GigaAmModel>>>,
     /// Serializes Recorder ASR selection, loading, and deletion. A Start holds
     /// this until its live-capture state is installed, so model deletion cannot
     /// pass an idle check and remove a bundle being loaded by that Start.
@@ -115,12 +116,47 @@ impl AppState {
         Ok(ctx)
     }
 
+    /// GigaAM has one bundle, so the cache needs no key; deleting or switching
+    /// the selection empties it.
+    pub(crate) async fn gigaam_model(
+        &self,
+        app_support_dir: PathBuf,
+        spec: &'static crate::asr::AsrModelSpec,
+    ) -> Result<Arc<crate::gigaam_asr::GigaAmModel>> {
+        let entry = crate::models::CATALOG
+            .iter()
+            .find(|entry| entry.id == spec.model_id)
+            .ok_or_else(|| {
+                AppError::ModelLoad(format!("missing catalog entry {}", spec.model_id))
+            })?;
+        if !crate::models::catalog::entry_downloaded(&app_support_dir, entry) {
+            return Err(AppError::ModelNotFound(format!(
+                "complete verified {} bundle; download it in Settings → AI Models",
+                spec.model_id
+            )));
+        }
+        let mut guard = self.gigaam_model.lock().await;
+        if let Some(model) = guard.as_ref() {
+            return Ok(Arc::clone(model));
+        }
+        let paths = crate::models::asset_paths(&app_support_dir, spec.model_id)
+            .ok_or_else(|| AppError::ModelLoad("GigaAM bundle is invalid".into()))?;
+        let model =
+            tokio::task::spawn_blocking(move || crate::gigaam_asr::GigaAmModel::load(&paths))
+                .await
+                .map_err(|error| AppError::ModelLoad(error.to_string()))??;
+        let model = Arc::new(model);
+        *guard = Some(Arc::clone(&model));
+        Ok(model)
+    }
+
     /// Release every cached ASR runtime after a safe transcription-model
     /// selection change. The setting command first proves no Meeting,
     /// Streaming, or Recorder decode owns either Arc, so this cannot unload a
     /// model underneath a live decoder.
     pub(crate) async fn clear_asr_model_caches(&self) {
         *self.model.lock().await = None;
+        *self.gigaam_model.lock().await = None;
         #[cfg(target_os = "macos")]
         {
             *self.qwen_gguf_asr_model.lock().await = None;

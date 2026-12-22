@@ -124,7 +124,8 @@ still begins at the non-overlapping sample boundary. Whisper removes only full
 segments whose model timestamps prove they fall wholly inside those 750 ms; a
 boundary-crossing segment is preserved. Qwen exposes no reliable model
 timestamps, so ambiguous repeated text is always preserved and its explicit
-context instruction remains the only duplicate-avoidance hint.
+context instruction remains the only duplicate-avoidance hint. GigaAM has
+neither timestamps nor a context prompt, so nothing is replayed to it (ADR-022).
 
 **Fail-open per window** (mirroring diarization, ADR-013): a window whose
 decode errors is skipped — logged, no text emitted for that span — rather

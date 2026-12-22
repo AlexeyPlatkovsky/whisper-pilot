@@ -301,6 +301,7 @@ fn refine_recorder_transcript(
 
     let transcription = match model {
         RecorderDecoderModel::Whisper(ctx) => crate::transcribe::transcribe(ctx, &samples)?,
+        RecorderDecoderModel::GigaAm(model) => model.transcribe_recording(&samples, |_| {})?,
         RecorderDecoderModel::QwenGguf(model) => {
             crate::commands::transcription::transcribe_qwen_recording(model, &samples, |_| {})?
         }
@@ -469,6 +470,13 @@ pub(super) fn spawn_recorder_pipeline(
                     0,
                     timeline_start_ms,
                 ),
+                RecorderDecoderModel::GigaAm(model) => streaming_session::run_windowed_decode_from(
+                    move || Ok(streaming_session::GigaAmSessionDecoder::new(model)),
+                    asr_rx,
+                    results_tx,
+                    0,
+                    timeline_start_ms,
+                ),
                 RecorderDecoderModel::QwenGguf(model) => {
                     streaming_session::run_windowed_decode_from(
                         move || Ok(streaming_session::QwenGgufSessionDecoder::new(model)),
@@ -507,6 +515,7 @@ pub(super) fn spawn_recorder_pipeline(
 pub(super) enum RecorderDecoderModel {
     Whisper(std::sync::Arc<whisper_rs::WhisperContext>),
     QwenGguf(std::sync::Arc<crate::qwen_gguf_asr::QwenGgufAsrModel>),
+    GigaAm(std::sync::Arc<crate::gigaam_asr::GigaAmModel>),
 }
 
 #[cfg(target_os = "macos")]

@@ -473,6 +473,47 @@ fn captured_chunk(start_sample: u64, samples: Vec<f32>) -> CapturedAudioChunk {
     }
 }
 
+struct NoReplayDecoder {
+    lengths: Arc<std::sync::Mutex<Vec<usize>>>,
+}
+
+impl SessionDecoder for NoReplayDecoder {
+    fn decode_window(
+        &mut self,
+        samples: &[f32],
+        _context: Option<&str>,
+        _profile: SessionDecodeProfile,
+    ) -> crate::error::Result<Transcription> {
+        self.lengths.lock().unwrap().push(samples.len());
+        Ok(Transcription {
+            segments: vec![],
+            language: "en".to_string(),
+        })
+    }
+
+    fn uses_boundary_overlap(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn a_decoder_that_cannot_deduplicate_never_hears_audio_twice() {
+    let lengths = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (samples_tx, samples_rx) = two_windows_channel();
+    let (results_tx, _results_rx) = result_channel();
+    drop(samples_tx);
+
+    let seen = Arc::clone(&lengths);
+    run_windowed_decode(
+        move || Ok(NoReplayDecoder { lengths: seen }),
+        samples_rx,
+        results_tx,
+        0,
+    );
+
+    assert_eq!(*lengths.lock().unwrap(), [WINDOW_SAMPLES, WINDOW_SAMPLES]);
+}
+
 #[test]
 fn decode_loop_creates_one_decoder_for_a_multi_window_session() {
     let creations = Arc::new(std::sync::atomic::AtomicUsize::new(0));

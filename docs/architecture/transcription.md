@@ -63,23 +63,26 @@ final PCM sample is rejected rather than truncated. ffmpeg extracts audio from
 video and resamples audio identically, so no branch on file type is needed.
 ffmpeg is a required external dependency (system binary on PATH for now).
 
-## Transcription (`commands/transcription.rs`, `transcribe.rs`, `qwen_gguf_asr.rs`)
+## Transcription (`commands/transcription.rs`, `transcribe.rs`, `qwen_gguf_asr.rs`, `gigaam_asr.rs`)
 
 `transcribe_meeting` resolves the shared active ASR selection and then uses one
-of two local engines. Whisper runs through whisper-rs with Metal; its context is
+of three local engines. Whisper runs through whisper-rs with Metal; its context is
 created once and cached in `AppState`, and the normalized file is decoded with
 beam search. Qwen3-ASR 1.7B runs through the local GGUF adapter in 30-second
 logical windows. Every Qwen window includes one second of preceding audio and
 the recent confirmed text as context; placement offsets model-relative times by
 the decode start, discards output wholly inside the overlap, clips a
 boundary-crossing segment to the logical range, and suppresses an exact repeated
-boundary segment. Both branches return timestamped `Segment`s and incremental
+boundary segment. GigaAM v4 runs through sherpa-onnx on the CPU over contiguous
+windows of at most 20 seconds, cut at a pause; each window is one segment
+(ADR-022). Every branch returns timestamped `Segment`s and incremental
 progress, then use the same atomic persistence and diarization path.
 
 **Language is always auto-detected and can never be chosen** (ADR-012): no
 renderer call supplies a language. Whisper reads the detected code from decoder
 state; Qwen returns its detected language with each window and the first
-non-`auto` result becomes the file language. The value stored in
+non-`auto` result becomes the file language. GigaAM reports none, so its text is
+labelled `ru` or `en` by script. The value stored in
 `meetings.language` is therefore an _output_ of a run rather than an input.
 Whisper detection uses the first 30 seconds of audio, so a recording that opens
 with silence can misdetect — a known limitation.

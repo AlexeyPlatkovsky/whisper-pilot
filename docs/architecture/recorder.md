@@ -68,6 +68,9 @@ selections normalize back to Whisper. Qwen3-ASR 1.7B Q8_0 is accepted for all
 three modes with automatic language detection. Unsupported combinations and
 incomplete bundles fail before capture, without implicit fallback.
 
+GigaAM v4 (ADR-022) is accepted for all three modes, recognizes Russian and
+English only, and uses the same natural-utterance windows without a context prompt.
+
 Whisper retains its existing Metal context. Qwen 1.7B uses the existing
 in-process `llama.cpp` backend plus MTMD, with a verified text GGUF and required
 audio projector GGUF. Text LLM and GGUF-ASR caches share the one process-global

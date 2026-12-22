@@ -135,7 +135,10 @@ experimental corpus and retired runtime evidence are recorded in
 `docs/validation/phase-4-qwen-asr-qualification.md`; the GGUF runtime has
 real-Metal mixed-language smoke evidence, while equivalent
 full-corpus WER, latency, and sustained-session evidence remains required
-before comparative claims. Unit coverage also pins the upstream prompt shape:
+before comparative claims. The opt-in real GigaAM gates cover silence, degenerate
+lengths, a multi-window file and the live pipeline when `GIGAAM_MODEL_DIR` and
+`GIGAAM_TEST_AUDIO` are set; results are in
+`docs/validation/gigaam-v4-qualification.md`. Unit coverage also pins the upstream prompt shape:
 an always-present plain system context (including the empty case) followed by
 an audio-only user message, with no extra natural-language transcription
 directives.

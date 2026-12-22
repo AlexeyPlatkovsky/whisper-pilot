@@ -7,18 +7,22 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_ASR_MODEL_ID: &str = "transcription";
 pub const QWEN3_ASR_17_GGUF_MODEL_ID: &str = "qwen3-asr-1.7b-q8_0";
+pub const GIGAAM_V4_MODEL_ID: &str = "gigaam-v4-ru-en-int8";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AsrEngine {
     Whisper,
     Qwen3Asr,
+    #[serde(rename = "gigaam")]
+    GigaAm,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AsrRuntime {
     WhisperCpp,
     LlamaCppMtmd,
+    SherpaOnnx,
 }
 
 impl AsrEngine {
@@ -26,6 +30,7 @@ impl AsrEngine {
         match self {
             Self::Whisper => "whisper",
             Self::Qwen3Asr => "qwen3_asr",
+            Self::GigaAm => "gigaam",
         }
     }
 }
@@ -137,6 +142,23 @@ pub const ASR_SPECS: &[AsrModelSpec] = &[
             "model:58e22d0532d4eacaf034cfac17a6fed159f37c41390c710186783be439d1fc57;",
             "mmproj:46c1d533af3f354ceb37ce855dbceff7da7fa7cf1e6a523df3b13440bd164c0d"
         ),
+    },
+    AsrModelSpec {
+        model_id: GIGAAM_V4_MODEL_ID,
+        engine: AsrEngine::GigaAm,
+        runtime: AsrRuntime::SherpaOnnx,
+        capabilities: AsrCapabilities {
+            offline: true,
+            streaming: true,
+            timestamps: false,
+            // Russian and English only, with no language input or output.
+            language_detection: false,
+            mixed_language: true,
+        },
+        compatible_modes: ALL_MODES,
+        min_memory_gb: 8,
+        license: "MIT",
+        asset_fingerprint: "963201ca6ea635f0c37efa8b1d1ab62f9b47cdb1",
     },
 ];
 

@@ -54,6 +54,7 @@ contract: `.claude/skills/sdd-index-sync/SKILL.md`.
 | ADR-018 | Native floating bubble and qualified GGUF profiles | accepted |
 | ADR-019 | Capability-aware ASR with one shared Qwen3-ASR GGUF selection | accepted |
 | ADR-021 | Local-only runtime; model download is the sole network path | accepted |
+| ADR-022 | GigaAM v4 as an optional Russian/English ASR engine | accepted |
 <!-- sdd-index-sync:end decisions -->
 
 ## Traceability

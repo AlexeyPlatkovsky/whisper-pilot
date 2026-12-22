@@ -81,6 +81,10 @@ pub(crate) async fn start_recorder_impl(
             .model(app_support_dir.clone())
             .await
             .map(RecorderDecoderModel::Whisper),
+        AsrRuntime::SherpaOnnx => state
+            .gigaam_model(app_support_dir.clone(), asr_spec)
+            .await
+            .map(RecorderDecoderModel::GigaAm),
         AsrRuntime::LlamaCppMtmd => state
             .qwen_gguf_asr_model(app_support_dir.clone(), asr_spec)
             .await

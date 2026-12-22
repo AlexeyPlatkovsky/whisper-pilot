@@ -198,7 +198,7 @@ export interface TaskModel {
   profile?: "legacy" | "fast" | "quality";
   min_memory_gb?: number;
   license?: string;
-  engine?: "whisper" | "qwen3_asr";
+  engine?: "whisper" | "qwen3_asr" | "gigaam";
   compatible_modes?: Array<"meeting" | "streaming" | "recorder">;
   supports_timestamps?: boolean;
   supports_language_detection?: boolean;

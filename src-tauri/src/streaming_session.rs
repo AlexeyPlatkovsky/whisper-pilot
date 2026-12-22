@@ -16,6 +16,7 @@ mod decoder;
 mod results;
 #[cfg(test)]
 use decoder::whisper_streaming_prompt;
+pub use decoder::GigaAmSessionDecoder;
 #[cfg(target_os = "macos")]
 pub use decoder::QwenGgufSessionDecoder;
 pub use decoder::WhisperSessionDecoder;
@@ -212,6 +213,13 @@ pub trait SessionDecoder {
     /// belongs wholly to prepended boundary-overlap audio.
     fn has_reliable_segment_timestamps(&self) -> bool {
         false
+    }
+
+    /// Whether the audio before a forced cut is replayed ahead of the next
+    /// window. A decoder with neither timestamps nor a context prompt cannot
+    /// tell that the replayed words were already committed.
+    fn uses_boundary_overlap(&self) -> bool {
+        true
     }
 }
 
@@ -534,7 +542,12 @@ pub fn run_windowed_decode_from<D, F>(
                 return;
             }
             buffer_start_sample = buffer_start_sample.saturating_add(window.len() as u64);
-            update_boundary_overlap(&mut boundary_overlap, &window);
+            if decoder
+                .as_ref()
+                .is_ok_and(SessionDecoder::uses_boundary_overlap)
+            {
+                update_boundary_overlap(&mut boundary_overlap, &window);
+            }
             window_index += 1;
             last_partial_len = 0;
             vad_scanned_len = 0;

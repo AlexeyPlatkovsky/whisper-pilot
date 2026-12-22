@@ -216,7 +216,7 @@ exist. Without increasing its fixed height, the metadata row shows the default
 microphone, a compact playback control, a dedicated WAV-file export icon, and
 the recording duration.
 Recorder uses the same selected ASR model as Transcription and local Meeting;
-Whisper is the default and Qwen3-ASR 1.7B Q8_0 is the alternative. Recorder
+Whisper is the default; Qwen3-ASR 1.7B Q8_0 and GigaAM v4 are the alternatives. Recorder
 persists capture-window spans but does not currently render them. An unsupported
 or missing selection blocks Start with a Settings action; it never silently
 starts another engine.
@@ -325,8 +325,8 @@ Opened from the header **gear**; a screen with these sections:
   keeps running, and the model's row keeps reporting percent-complete and then
   _Verifying…_ until it updates to ready). **Delete** asks for confirmation
   before removing the file. Tasks may expose one or more fixed catalog entries;
-  selectable entries use an **Active** radio. Transcription has two rows:
-  Whisper and Qwen3-ASR 1.7B Q8_0. Each row exposes one selection used by all
+  selectable entries use an **Active** radio. Transcription has three rows:
+  Whisper, Qwen3-ASR 1.7B Q8_0 and GigaAM v4. Each row exposes one selection used by all
   three modes. Model rows show the name, download size/status, and actions
   without language, timestamp, memory, or license guidance copy.
 - **Appearance** — theme choice: **Light / Dark / System** (System follows the

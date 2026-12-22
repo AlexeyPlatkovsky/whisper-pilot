@@ -92,6 +92,7 @@ pub(crate) async fn delete_model(
         Some(crate::asr::AsrEngine::Qwen3Asr) => state.clear_qwen_asr_model().await,
         #[cfg(not(target_os = "macos"))]
         Some(crate::asr::AsrEngine::Qwen3Asr) => {}
+        Some(crate::asr::AsrEngine::GigaAm) => *state.gigaam_model.lock().await = None,
         None => {}
     }
     if models::delete_clears_active_diarization_variant(&id, &settings.active_model_diarization) {

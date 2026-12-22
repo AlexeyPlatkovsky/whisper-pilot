@@ -116,6 +116,40 @@ mod tests {
         );
     }
 
+    #[test]
+    fn gigaam_v4_row_pins_four_files_and_declares_what_the_engine_can_do() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = CATALOG
+            .iter()
+            .find(|entry| entry.id == "gigaam-v4-ru-en-int8")
+            .expect("GigaAM v4 catalog row");
+        let files: Vec<&str> = entry.assets.iter().map(|a| a.file_name).collect();
+        assert_eq!(
+            files,
+            [
+                "gigaam-v4/encoder.int8.onnx",
+                "gigaam-v4/decoder.onnx",
+                "gigaam-v4/joiner.onnx",
+                "gigaam-v4/tokens.txt",
+            ]
+        );
+        assert!(entry.assets.iter().all(|a| a
+            .url
+            .contains("/resolve/963201ca6ea635f0c37efa8b1d1ab62f9b47cdb1/")));
+
+        let row = list_task_models(dir.path())
+            .into_iter()
+            .find(|model| model.id == entry.id)
+            .unwrap();
+        assert!(!row.downloaded);
+        assert_eq!(row.engine, Some(crate::asr::AsrEngine::GigaAm));
+        assert_eq!(row.size_bytes, 247_400_177);
+        assert_eq!(row.license.as_deref(), Some("MIT"));
+        assert_eq!(row.compatible_modes.map(|modes| modes.len()), Some(3));
+        assert_eq!(row.supports_timestamps, Some(false));
+        assert_eq!(row.supports_language_detection, Some(false));
+    }
+
     #[tokio::test]
     async fn list_task_models_emits_one_row_per_diarization_variant_with_recommended_flag() {
         let dir = tempfile::tempdir().unwrap();

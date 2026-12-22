@@ -9,6 +9,7 @@ pub mod diarize;
 pub mod diarize_process;
 pub mod error;
 mod events;
+pub mod gigaam_asr;
 pub mod live_capture;
 pub mod llm;
 pub mod meetings;
