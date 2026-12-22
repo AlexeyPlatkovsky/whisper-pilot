@@ -137,8 +137,11 @@ export function useStreamingCaptureLifecycle({
         unlisten = stopListening;
         const snapshot = applySnapshot(await getLiveCaptureSnapshot());
         if (snapshot) await rehydrate(snapshot);
-      } catch {
-        // Commands remain usable when snapshot hydration fails.
+      } catch (reason) {
+        if (!cancelled)
+          setError(
+            `Meeting status could not be loaded; switch away and back to retry: ${String(reason)}`,
+          );
       }
     })();
     return () => {

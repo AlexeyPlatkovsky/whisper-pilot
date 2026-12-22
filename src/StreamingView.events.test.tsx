@@ -953,3 +953,23 @@ describe("StreamingView — events", () => {
     expect(await screen.findByText(/disk full/)).toBeInTheDocument();
   });
 });
+
+describe("StreamingView — startup failures", () => {
+  it("says why the controls stay disabled when status cannot be loaded", async () => {
+    vi.mocked(ipc.getLiveCaptureSnapshot).mockRejectedValueOnce("no state");
+    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Meeting status could not be loaded",
+    );
+  });
+
+  it("says when live updates cannot be subscribed to", async () => {
+    vi.mocked(ipc.onStreamingWindow).mockRejectedValueOnce("no events");
+    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Live updates are unavailable",
+    );
+  });
+});

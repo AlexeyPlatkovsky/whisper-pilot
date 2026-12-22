@@ -118,8 +118,12 @@ export function useStreamingEventListeners({
         ) {
           return;
         }
-      } catch {
+      } catch (reason) {
         dispose();
+        if (!cancelled)
+          setError(
+            `Live updates are unavailable; switch away and back to retry: ${String(reason)}`,
+          );
       }
     })();
     return () => {
