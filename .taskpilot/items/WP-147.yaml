@@ -3,8 +3,8 @@ id: WP-147
 title: A model downloaded in Settings is not noticed by the Meeting view
 priority: normal
 type: task
-status: in_progress
+status: done
 created_at: '2026-12-22T19:48:56Z'
-updated_at: '2026-12-22T19:48:57Z'
+updated_at: '2026-12-22T21:02:57Z'
 parent_id: WP-134
 description: 'Goal: Live Translation and Craft become available once Settings closes. DoD: readiness reloads on close; regression test.'

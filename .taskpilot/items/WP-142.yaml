@@ -3,8 +3,8 @@ id: WP-142
 title: A capturing Meeting can be deleted
 priority: normal
 type: task
-status: in_progress
+status: done
 created_at: '2026-12-22T19:42:57Z'
-updated_at: '2026-12-22T19:42:57Z'
+updated_at: '2026-12-22T21:02:54Z'
 parent_id: WP-134
 description: 'Goal: deleting cannot cascade away windows while capture appends to them. DoD: delete refuses an active Meeting; regression test.'

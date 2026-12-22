@@ -3,8 +3,8 @@ id: WP-135
 title: 'CI: Rust jobs fail in the sherpa-rs-sys build script'
 priority: normal
 type: task
-status: in_progress
+status: done
 created_at: '2026-12-22T19:37:00Z'
-updated_at: '2026-12-22T19:37:00Z'
+updated_at: '2026-12-22T21:02:49Z'
 parent_id: WP-134
 description: 'Goal: rust-clippy and rust-test run on CI again. Observed: build.rs of sherpa-rs-sys 0.6.8 panics copying libonnxruntime.so into target/debug/deps on the Linux runner. Scope: CI workflow and build setup only, no product code. DoD: both Rust jobs pass on the pull request.'

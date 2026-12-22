@@ -3,8 +3,8 @@ id: WP-148
 title: Leaving the Meeting view keeps translating
 priority: normal
 type: task
-status: in_progress
+status: done
 created_at: '2026-12-22T19:49:54Z'
-updated_at: '2026-12-22T19:49:55Z'
+updated_at: '2026-12-22T21:02:58Z'
 parent_id: WP-134
 description: 'Goal: the translation queue stops with the view. DoD: queued windows are dropped on unmount; regression test. A pending Prettify review is still lost on mode switch; that needs state lifted above the view.'

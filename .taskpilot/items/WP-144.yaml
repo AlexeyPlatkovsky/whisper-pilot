@@ -3,8 +3,8 @@ id: WP-144
 title: Mid-capture failures are silent or reported as success
 priority: normal
 type: task
-status: in_progress
+status: done
 created_at: '2026-12-22T19:44:36Z'
-updated_at: '2026-12-22T19:44:37Z'
+updated_at: '2026-12-22T21:02:55Z'
 parent_id: WP-134
 description: 'Goal: a panicking Meeting decoder is a failure, and Recorder transcript errors show during recording. DoD: decoder join is checked; first Recorder error is emitted immediately. Needs an AppHandle, so no automated test.'
