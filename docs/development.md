@@ -8,7 +8,7 @@ working on this repo is [`../AGENTS.md`](../AGENTS.md).
 ## Prerequisites
 
 - macOS on Apple Silicon (macOS 13+)
-- Rust (stable), Node.js 20.19+ or 22.12+
+- Rust 1.97.1 (the version CI pins; newer Cargo breaks `sherpa-rs-sys`), Node.js 20.19+ or 22.12+
 - `ffmpeg` on PATH (`brew install ffmpeg`)
 - libclang (bundled with Xcode Command Line Tools; already required for other
   native deps) — `sherpa-rs`'s build script always runs `bindgen`, download or

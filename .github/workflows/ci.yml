@@ -64,7 +64,9 @@ jobs:
 
       - name: Install Rust toolchain
         if: matrix.check == 'rust-fmt' || matrix.check == 'rust-clippy' || matrix.check == 'rust-test'
-        uses: dtolnay/rust-toolchain@stable
+        # Pinned: sherpa-rs-sys 0.6.8 copies into target/<profile>/deps, which
+        # newer Cargo no longer creates.
+        uses: dtolnay/rust-toolchain@1.97.1
         with:
           components: rustfmt, clippy
 
@@ -150,13 +152,6 @@ jobs:
               cargo nextest run --manifest-path src-tauri/Cargo.toml
               ;;
           esac
-
-      - name: Show native library state after a failed Rust build
-        if: failure() && (matrix.check == 'rust-clippy' || matrix.check == 'rust-test')
-        run: |
-          find ~/.cache/sherpa-rs \( -name '*.so*' \) -exec ls -l {} + || true
-          ls -l src-tauri/target/debug/*.so* src-tauri/target/debug/deps/*.so* || true
-          df -h .
 
   report:
     name: Post PR comment
