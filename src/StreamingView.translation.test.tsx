@@ -1372,3 +1372,33 @@ describe("StreamingView — Live Translation persisted-cache reload race (WP-102
     expect(ipc.translateStreamingWindow).not.toHaveBeenCalled();
   });
 });
+
+describe("Live Translation — reopening the open meeting", () => {
+  it("keeps the translations instead of leaving every row pending", async () => {
+    const user = userEvent.setup();
+    vi.mocked(ipc.translateStreamingWindow).mockResolvedValue("Translated.");
+    await openSessionWithWindows(user, makeWindows(1, { startIndex: 0 }));
+    await user.click(await findTranslationSwitch());
+    await expectTranslatedCellText("Слово0", "Translated.");
+    vi.mocked(ipc.openStreamingSession).mockResolvedValue(
+      openedSession({
+        windows: makeWindows(1, { startIndex: 0 }),
+        translation_enabled: true,
+      }),
+    );
+
+    const calls = vi.mocked(ipc.openStreamingSession).mock.calls.length;
+    const sidebarRow = screen
+      .getAllByText("Standup")
+      .map((element) => element.closest("button"))
+      .find((button) => button !== null);
+
+    await user.click(sidebarRow!);
+    await waitFor(() =>
+      expect(ipc.openStreamingSession).toHaveBeenCalledTimes(calls + 1),
+    );
+    await act(async () => {});
+
+    await expectTranslatedCellText("Слово0", "Translated.");
+  });
+});

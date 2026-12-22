@@ -293,12 +293,16 @@ export function StreamingView({
     try {
       const session = await openStreamingSession(id);
       if (request !== openRequestRef.current) return;
+      // Reopening the open Meeting only refreshes its data: resetting the
+      // translation gate without a change of session would never reopen it.
+      const switching = id !== activeIdRef.current;
       setActiveId(id);
       setActiveTitle(session.title);
       setWindows(session.windows);
       setSources(null);
       setMfu(session.mfu ?? null);
       setPrettifiedText(session.prettified_text ?? null);
+      if (!switching) return;
       setPendingPrettify(null);
       setPartialTranscript(null);
       setTranslationEnabled(session.translation_enabled ?? false);
