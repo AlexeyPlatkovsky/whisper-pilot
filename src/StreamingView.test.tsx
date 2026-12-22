@@ -308,7 +308,9 @@ describe("StreamingView", () => {
     const first = render(
       <StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />,
     );
-    expect(await screen.findByRole("button", { name: "Stop" })).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled(),
+    );
     expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
     await waitFor(() =>
       expect(ipc.openStreamingSession).toHaveBeenCalledWith(41),
@@ -316,7 +318,9 @@ describe("StreamingView", () => {
     first.unmount();
 
     render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
-    expect(await screen.findByRole("button", { name: "Stop" })).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled(),
+    );
     expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
     expect(
       await screen.findByText("hello there", { exact: false }),
