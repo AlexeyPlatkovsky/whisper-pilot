@@ -426,6 +426,17 @@ impl StreamingStore {
         require_changed(changed, "meeting", id)
     }
 
+    /// Launch-only: no capture survives the process, so any `active` row was
+    /// cut off by a quit or crash. Keeps `updated_at_ms` to preserve ordering.
+    pub fn stop_interrupted_sessions(&self) -> Result<usize> {
+        self.connection()?
+            .execute(
+                "UPDATE streaming_sessions SET status = ?1 WHERE status = ?2",
+                params![status::STOPPED, status::ACTIVE],
+            )
+            .map_err(store_error)
+    }
+
     /// Inverse of `mark_stopped` — flips a stopped session back to active so
     /// capture can resume into it. Callers are responsible for confirming the
     /// session is actually `STOPPED` first; this does not itself validate the

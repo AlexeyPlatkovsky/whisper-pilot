@@ -117,6 +117,16 @@ pub(super) fn fail_running_capture(app: &tauri::AppHandle, generation: u64, mess
 }
 
 #[cfg(target_os = "macos")]
+/// A failure here must not keep the app from starting.
+pub(crate) fn reconcile_interrupted_meetings(app: &tauri::AppHandle) {
+    let result = crate::state::app_data_dir(app).and_then(|app_support_dir| {
+        streaming_store::StreamingStore::open(&app_support_dir)?.stop_interrupted_sessions()
+    });
+    if let Err(error) = result {
+        log::error!("Interrupted Meeting reconciliation failed: {error}");
+    }
+}
+
 fn mark_session_stopped(
     app_support_dir: &std::path::Path,
     session_id: i64,

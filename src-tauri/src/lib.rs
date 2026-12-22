@@ -55,6 +55,7 @@ pub fn run() {
     );
     builder
         .setup(|app| {
+            commands::streaming::streaming_lifecycle::reconcile_interrupted_meetings(app.handle());
             #[cfg(target_os = "macos")]
             {
                 commands::recorder::setup_recorder(app)?;

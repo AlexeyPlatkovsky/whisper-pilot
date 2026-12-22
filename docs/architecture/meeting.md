@@ -188,6 +188,8 @@ committed by the time the next one starts decoding. Each append also
 advances `streaming_sessions.updated_at_ms` in the same transaction, so a
 session that stalls (capture keeps running but decode stops producing
 windows) is distinguishable from one making progress.
+A quit or crash leaves the row `ACTIVE`, so launch sets every such row to
+`STOPPED` (without touching `updated_at_ms`) and it can be resumed again.
 Sidebar duration is not inferred from `updated_at_ms - created_at_ms`:
 `list_sessions` derives it from the maximum persisted `end_ms`. This keeps a
 cleared session at zero and a resumed session aligned to its new audio timeline

@@ -1175,3 +1175,23 @@ fn target_language_migration_uses_the_latest_existing_translation() {
         "en"
     );
 }
+
+#[test]
+fn launch_reconciliation_stops_interrupted_sessions_without_reordering_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = StreamingStore::open(dir.path()).unwrap();
+    let interrupted = store.create_session(draft("Interrupted", 10)).unwrap().id;
+    let stopped = store.create_session(draft("Stopped", 20)).unwrap().id;
+    store.mark_active(interrupted, 10).unwrap();
+    store.mark_stopped(stopped, 30).unwrap();
+    drop(store);
+
+    let reopened = StreamingStore::open(dir.path()).unwrap();
+    assert_eq!(reopened.stop_interrupted_sessions().unwrap(), 1);
+
+    let session = reopened.get_session(interrupted).unwrap().unwrap();
+    assert_eq!(session.status, status::STOPPED);
+    assert_eq!(session.updated_at_ms, 10);
+    let untouched = reopened.get_session(stopped).unwrap().unwrap();
+    assert_eq!(untouched.updated_at_ms, 30);
+}
