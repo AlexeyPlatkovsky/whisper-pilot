@@ -1128,3 +1128,18 @@ fn streaming_session_dto_round_trips_with_translation_enabled() {
 
     assert_eq!(round_tripped, original);
 }
+
+#[test]
+fn a_meeting_that_is_capturing_cannot_be_deleted() {
+    let temp = tempfile::tempdir().expect("temporary app-support directory");
+    let id = create_streaming_session(temp.path(), 1).expect("create");
+    StreamingStore::open(temp.path())
+        .unwrap()
+        .mark_active(id, 2)
+        .unwrap();
+
+    let error = delete_streaming_session(temp.path(), id).expect_err("must be refused");
+
+    assert!(matches!(error, AppError::Capture(_)));
+    open_streaming_session(temp.path(), id).expect("still there");
+}

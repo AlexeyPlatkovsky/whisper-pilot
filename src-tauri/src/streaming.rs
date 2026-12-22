@@ -176,7 +176,17 @@ pub fn rename_streaming_session(
 }
 
 pub fn delete_streaming_session(app_support_dir: &Path, id: StreamingSessionId) -> Result<()> {
-    StreamingStore::open(app_support_dir)?.delete_session(id)
+    let store = StreamingStore::open(app_support_dir)?;
+    // Deleting cascades the windows capture is still appending to.
+    if store
+        .get_session(id)?
+        .is_some_and(|session| session.status == streaming_store::status::ACTIVE)
+    {
+        return Err(AppError::Capture(
+            "stop the Meeting before deleting it".into(),
+        ));
+    }
+    store.delete_session(id)
 }
 
 pub fn clear_streaming_session(
