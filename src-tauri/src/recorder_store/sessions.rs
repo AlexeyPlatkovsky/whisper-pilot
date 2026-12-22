@@ -143,7 +143,7 @@ impl RecorderStore {
             .execute(
                 "UPDATE recorder_sessions
                  SET status = 'completed', recovery_reason = NULL
-                 WHERE id = ?1 AND status = 'recording' AND is_draft = 0",
+                 WHERE id = ?1 AND status IN ('recording', 'finalizing') AND is_draft = 0",
                 params![id],
             )
             .map_err(store_error)?;
@@ -160,7 +160,7 @@ impl RecorderStore {
                 "UPDATE recorder_sessions
                  SET status = 'completed', is_draft = 1, duration_ms = 0,
                      recovery_reason = NULL
-                 WHERE id = ?1 AND status = 'recording'",
+                 WHERE id = ?1 AND status IN ('recording', 'finalizing')",
                 params![id],
             )
             .map_err(store_error)?;

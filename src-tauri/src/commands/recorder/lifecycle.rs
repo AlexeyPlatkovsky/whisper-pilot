@@ -229,6 +229,12 @@ pub(crate) async fn start_recorder_impl(
                 AppError::Capture("Recorder start was cancelled".into()),
             );
             streaming_session::release_whisper_busy(&state.whisper_busy);
+            // Stop left the capture `Stopping` and no pipeline will end it.
+            if let Ok(mut coordinator) = state.live_capture.lock() {
+                if let Ok(idle) = coordinator.finish_stop(generation) {
+                    let _ = app.emit("live_capture_state", idle);
+                }
+            }
             return Err(error);
         }
     };

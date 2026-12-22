@@ -618,7 +618,10 @@ impl RecorderStore {
         let session = self
             .get_session(id)?
             .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))?;
-        if session.status != RecorderStatus::Recording {
+        if !matches!(
+            session.status,
+            RecorderStatus::Recording | RecorderStatus::Finalizing
+        ) {
             return Err(AppError::Store(format!(
                 "Recorder session {id} is no longer a failed startup"
             )));

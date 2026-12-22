@@ -131,3 +131,29 @@ fn startup_never_follows_a_tombstone_outside_recordings() {
         "cleanup must not follow paths outside recordings"
     );
 }
+
+#[test]
+fn a_start_cancelled_by_stop_can_still_be_rolled_back() {
+    let app_dir = tempfile::tempdir().expect("temporary app support directory");
+    let store = RecorderStore::open_runtime(app_dir.path()).expect("open recorder store");
+
+    // Stop marks the row `finalizing` before the cancelled start notices.
+    let fresh = store.create_session(new_session()).expect("create");
+    store.mark_finalizing(fresh.id).expect("stop");
+    store.discard_failed_start(fresh.id).expect("discard");
+    assert!(store.get_session(fresh.id).unwrap().is_none());
+
+    let draft = store.create_session(new_session()).expect("create draft");
+    store.mark_finalizing(draft.id).expect("stop");
+    store
+        .restore_draft_after_failed_start(draft.id)
+        .expect("draft");
+
+    let continued = store.create_session(new_session()).expect("create");
+    store.mark_finalizing(continued.id).expect("stop");
+    store
+        .restore_completed_after_failed_resume(continued.id)
+        .expect("continuation");
+    let status = store.get_session(continued.id).unwrap().unwrap().status;
+    assert_eq!(status, RecorderStatus::Completed);
+}
