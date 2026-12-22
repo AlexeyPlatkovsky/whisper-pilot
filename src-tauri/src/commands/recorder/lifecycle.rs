@@ -283,15 +283,19 @@ pub(crate) async fn stop_recorder_impl(app: tauri::AppHandle, state: &AppState) 
     let id = snapshot
         .session_id
         .ok_or_else(|| AppError::Capture("Recorder has no active session".into()))?;
-    let app_support_dir = app_data_dir(&app)?;
-    RecorderStore::open_runtime(&app_support_dir)?.mark_finalizing(id)?;
-    emit_session(&app, &app_support_dir, id);
     let (stopping, runtime) = state
         .live_capture
         .lock()
         .map_err(|_| AppError::Capture("live capture coordinator lock is poisoned".into()))?
         .begin_stop_for(LiveCaptureSource::Recorder)
         .map_err(|error| AppError::Capture(error.to_string()))?;
+    // A start that is still running has no runtime. It rolls the row back
+    // itself, so the row must not be shown as finalizing.
+    if runtime.is_some() {
+        let app_support_dir = app_data_dir(&app)?;
+        RecorderStore::open_runtime(&app_support_dir)?.mark_finalizing(id)?;
+        emit_session(&app, &app_support_dir, id);
+    }
     let _ = app.emit("live_capture_state", stopping);
     drop(runtime);
     Ok(())
