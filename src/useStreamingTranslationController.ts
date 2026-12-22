@@ -41,7 +41,9 @@ export function useStreamingTranslationController({
   activeIdRef,
   windows,
   paragraphs,
+  settingsOpen,
 }: {
+  settingsOpen: boolean;
   activeId: number | null;
   activeIdRef: MutableRefObject<number | null>;
   windows: StreamingWindow[];
@@ -112,6 +114,8 @@ export function useStreamingTranslationController({
   // getSettings().active_model_llm) — a failure of either call leaves the
   // switch disabled rather than surfacing a blocking error.
   useEffect(() => {
+    // A model can be downloaded or switched while Settings covers this view.
+    if (settingsOpen) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -130,7 +134,7 @@ export function useStreamingTranslationController({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [settingsOpen]);
 
   // --- WP-93/WP-103: Live Translation --------------------------------------
 

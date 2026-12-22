@@ -1402,3 +1402,27 @@ describe("Live Translation — reopening the open meeting", () => {
     await expectTranslatedCellText("Слово0", "Translated.");
   });
 });
+
+describe("Live Translation — model downloaded from Settings", () => {
+  it("enables the switch once Settings closes, without remounting", async () => {
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([
+      { ...LLM_MODEL_READY, downloaded: false },
+    ]);
+    const view = (settingsOpen: boolean) => (
+      <StreamingView
+        onClose={vi.fn()}
+        onOpenSettings={vi.fn()}
+        settingsOpen={settingsOpen}
+      />
+    );
+    const { rerender } = render(view(false));
+    await waitFor(() => expect(ipc.listTaskModels).toHaveBeenCalled());
+    expect(await findDisabledTranslationSwitch()).toBeDisabled();
+
+    rerender(view(true));
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([LLM_MODEL_READY]);
+    rerender(view(false));
+
+    await findTranslationSwitch();
+  });
+});

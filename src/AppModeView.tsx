@@ -48,6 +48,7 @@ export function AppModeView({
     return (
       <>
         <StreamingView
+          settingsOpen={settingsOpen}
           onClose={onCloseStreaming}
           onOpenSettings={onOpenSettings}
           meetingTranscriptionActive={meetingTranscriptionActive}

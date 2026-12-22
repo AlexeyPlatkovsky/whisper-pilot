@@ -38,7 +38,9 @@ export function StreamingView({
   onOpenSettings,
   onSelectRecorder,
   meetingTranscriptionActive = false,
+  settingsOpen = false,
 }: {
+  settingsOpen?: boolean;
   onClose: () => void;
   onOpenSettings: () => void;
   onSelectRecorder?: () => void;
@@ -126,6 +128,7 @@ export function StreamingView({
     handleTargetLanguageChange,
     handleRetryTranslation,
   } = useStreamingTranslationController({
+    settingsOpen,
     activeId,
     activeIdRef,
     windows,
