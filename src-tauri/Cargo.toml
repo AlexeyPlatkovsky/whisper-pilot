@@ -1,6 +1,6 @@
 [package]
 name = "whisper-pilot"
-version = "1.36.0"
+version = "1.36.1"
 edition = "2021"
 rust-version = "1.96"
 
@@ -85,3 +85,8 @@ incremental = true
 speakrs.opt-level = 3
 matrixmultiply.opt-level = 3
 rustfft.opt-level = 3
+
+# `strip` of macOS 27 can leave a macro library that the system refuses to load
+# ("mis-aligned LINKEDIT string pool"), and the release build then fails.
+[profile.release.build-override]
+strip = false

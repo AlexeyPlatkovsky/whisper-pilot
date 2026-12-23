@@ -43,10 +43,10 @@ which requires attribution. Its CoreML mode needs 67 files and was not measured.
 
 The same three recordings through the worker process of the app give the same speakers. All three
 joined into one file of 48:33 took 148 s with other work running beside it, peaked at 0.66 GB, and
-gave five speakers, which is right: the recordings share nobody. Silence of 0 to 30 s gives no
-turns. An unoptimized build needs 38 s for a minute of audio, so development builds optimize the
+gave five speakers, the sum of the three (2, 1 and 2). Whether somebody speaks in two of them was
+not checked. Silence of 0 to 30 s gives no turns. An unoptimized build needs 38 s for a minute of audio, so development builds optimize the
 engine (3 s).
 
 ## Not checked
 
-More than two speakers, speech over speech, recordings longer than 49 minutes, and a packaged app.
+More than two people in one conversation, speech over speech, recordings longer than 49 minutes, and a packaged app.
