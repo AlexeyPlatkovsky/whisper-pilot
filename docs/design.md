@@ -515,6 +515,11 @@ All choices persist across restarts.
   order in every workspace and Settings. Destructive confirmation is rendered
   with the shared error color; Escape cancels and keyboard activation uses the
   native button behavior.
+- **Menu bar** — the standard macOS menus plus the app's own commands, which do
+  what the buttons on the screen do: Settings (⌘,), New (⌘N), Open Audio or Video
+  (⌘O; it switches to Transcription). A command that is not possible at the
+  moment, or is chosen while Settings or a dialog is open, does nothing. The
+  buttons name the shortcut in their hover text.
 - **Blocking feedback** — a running Transcribe or Create MFU blocks the UI; a
   spinner and live timer stay visible; failures are shown, not swallowed.
 

@@ -46,6 +46,7 @@ import {
 import { useElapsedSeconds } from "./useElapsedSeconds";
 import { useIpcListeners } from "./useIpcListeners";
 import { useLiveCapture } from "./useLiveCapture";
+import { useMenuCommand } from "./useMenuCommand";
 
 export function App() {
   const [status, setStatus] = useState<
@@ -439,6 +440,15 @@ export function App() {
     activeMeeting !== null && generatingMfuId === activeMeeting.id;
   const activeIsDiarizing =
     activeMeeting !== null && diarizingId === activeMeeting.id;
+  const canChooseFile =
+    activeMeeting !== null &&
+    modelReady.transcription === true &&
+    !(activeIsTranscribing || isGeneratingMfu || activeIsDiarizing);
+  useMenuCommand("open", () => {
+    setIsStreamingOpen(false);
+    setIsRecorderOpen(false);
+    if (canChooseFile) void source.chooseFile();
+  });
   const hasTranscript = segments.length > 0;
   const meetingTitle = activeMeeting?.title ?? "New Transcription";
 
@@ -528,6 +538,7 @@ export function App() {
         onSave={handleSave}
         mfu={mfu}
         fileName={fileName}
+        canChooseFile={canChooseFile}
         onChooseFile={() => void source.chooseFile()}
         onRemoveFile={source.removeFile}
         durationLabel={durationLabel}

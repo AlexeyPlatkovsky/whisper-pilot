@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-188
+title: Add app commands with shortcuts to the menu bar
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T12:53:00Z'
+updated_at: '2026-12-23T12:53:03Z'
+parent_id: WP-154
+description: 'Goal: the app had only the standard menu, so every action needed the mouse. New, Open and Settings are in the menu bar with the usual macOS shortcuts and work in all three modes. DoD: tests for each command, for another open mode and for an open dialog; docs.'

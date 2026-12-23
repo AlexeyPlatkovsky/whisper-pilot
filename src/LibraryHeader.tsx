@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { AppLogo, Icon } from "./Icon";
 import { collapseToBubble } from "./ipc";
 import type { StatusView } from "./status";
+import { useMenuCommand } from "./useMenuCommand";
 
 /** The top row of every mode. `children` are the mode's own actions. It shares
  * the row with the window's traffic lights, which macOS draws itself. */
@@ -41,6 +42,8 @@ export function LibraryHeader({
   onDelete: () => void;
   children: ReactNode;
 }) {
+  useMenuCommand("new", newDisabled ? null : onNew);
+  useMenuCommand("settings", settingsDisabled ? null : onOpenSettings);
   const color =
     status && `wp-tone--${status.tone} wp-status--${status.statusKey}`;
   return (
@@ -75,7 +78,7 @@ export function LibraryHeader({
               type="button"
               className="wp-icon-btn"
               aria-label={`New ${noun}`}
-              title={`New ${noun}`}
+              title={`New ${noun} (⌘N)`}
               onClick={onNew}
               disabled={newDisabled}
             >
@@ -86,6 +89,7 @@ export function LibraryHeader({
               type="button"
               className="wp-icon-btn"
               aria-label="Settings"
+              title="Settings (⌘,)"
               onClick={onOpenSettings}
               disabled={settingsDisabled}
             >

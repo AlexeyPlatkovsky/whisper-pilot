@@ -44,6 +44,7 @@ type TranscriptionWorkspaceProps = {
   onSave: () => void;
   mfu: MeetingMfu | null;
   fileName: string | null;
+  canChooseFile: boolean;
   onChooseFile: () => void;
   onRemoveFile: () => void;
   durationLabel: string;
@@ -99,6 +100,7 @@ export function TranscriptionWorkspace({
   onSave: handleSave,
   mfu,
   fileName,
+  canChooseFile,
   onChooseFile: handleChooseFile,
   onRemoveFile: handleRemoveFile,
   durationLabel,
@@ -202,11 +204,9 @@ export function TranscriptionWorkspace({
             type="button"
             className="wp-icon-btn wp-info-add"
             aria-label="Choose file"
-            title="Choose an audio or video file"
+            title="Choose an audio or video file (⌘O)"
             onClick={handleChooseFile}
-            disabled={
-              isLocked || !activeMeeting || transcriptionModelReady !== true
-            }
+            disabled={!canChooseFile}
           >
             <Icon name="folder" size={16} />
           </button>

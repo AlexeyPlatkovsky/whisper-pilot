@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { LiveCaptureSnapshot } from "./liveCaptureState";
+export * from "./ipc/menu";
 export * from "./ipc/recorder";
 
 export type { LiveCapturePhase, LiveCaptureSnapshot } from "./liveCaptureState";

@@ -63,6 +63,10 @@ pub fn run() {
             commands::streaming::streaming_library::reconcile_interrupted_meetings(app.handle());
             #[cfg(target_os = "macos")]
             {
+                if let Err(error) = commands::menu::setup(app.handle()) {
+                    // The buttons on the screen do the same.
+                    log::error!("The menu bar has no app commands: {error}");
+                }
                 if let Err(error) = commands::recorder::setup_recorder(app) {
                     // Transcription and Meeting work without it; opening
                     // Recorder shows the storage error itself.
