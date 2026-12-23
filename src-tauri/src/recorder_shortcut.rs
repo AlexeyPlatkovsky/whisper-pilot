@@ -1,6 +1,6 @@
 //! Pure Recorder shortcut policy, separated from the platform registry.
 
-use crate::live_capture::LiveCaptureSource;
+use crate::live_capture::{LiveCapturePhase, LiveCaptureSource};
 use std::fmt;
 
 pub const DEFAULT_RECORDER_SHORTCUT: &str = "Control+Option+Space";
@@ -83,17 +83,8 @@ fn canonical_key(value: &str) -> Result<String, String> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecorderShortcutCaptureState {
-    Idle,
-    Starting,
-    Capturing,
-    Stopping,
-    Error,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecorderShortcutContext {
-    pub state: RecorderShortcutCaptureState,
+    pub state: LiveCapturePhase,
     pub owner: Option<LiveCaptureSource>,
 }
 
@@ -133,18 +124,19 @@ impl RecorderShortcutGate {
             RecorderShortcutEvent::Pressed { .. } => {
                 self.pressed = true;
                 match context.state {
-                    RecorderShortcutCaptureState::Idle | RecorderShortcutCaptureState::Error => {
+                    LiveCapturePhase::Idle | LiveCapturePhase::Error => {
                         RecorderShortcutAction::StartRecorder
                     }
-                    RecorderShortcutCaptureState::Capturing => match context.owner {
+                    LiveCapturePhase::Capturing => match context.owner {
                         Some(LiveCaptureSource::Recorder) => RecorderShortcutAction::StopRecorder,
                         Some(LiveCaptureSource::Streaming) => {
                             RecorderShortcutAction::RejectOtherLiveSource
                         }
                         None => RecorderShortcutAction::Ignore,
                     },
-                    RecorderShortcutCaptureState::Starting
-                    | RecorderShortcutCaptureState::Stopping => RecorderShortcutAction::Ignore,
+                    LiveCapturePhase::Starting | LiveCapturePhase::Stopping => {
+                        RecorderShortcutAction::Ignore
+                    }
                 }
             }
         }

@@ -1,223 +1,148 @@
 use whisperpilot_lib::live_capture::{
-    LiveCaptureCoordinator, LiveCapturePhase, LiveCaptureRuntimeCoordinator, LiveCaptureSource,
+    LiveCaptureCoordinator, LiveCapturePhase, LiveCaptureSnapshot, LiveCaptureSource,
 };
 
-// WP-112: the backend state machine, rather than a mounted renderer, owns the
-// authoritative lifecycle of the one live-capture resource.
-#[test]
-fn live_capture_lifecycle_has_typed_monotonic_snapshots() {
-    let mut coordinator = LiveCaptureCoordinator::default();
+type Coordinator = LiveCaptureCoordinator<&'static str>;
 
+const MEETING: LiveCaptureSource = LiveCaptureSource::Streaming;
+const RECORDER: LiveCaptureSource = LiveCaptureSource::Recorder;
+
+fn capturing(session_id: i64) -> (Coordinator, LiveCaptureSnapshot) {
+    let mut coordinator = Coordinator::default();
+    let starting = coordinator.begin_start(session_id, MEETING).unwrap();
+    let snapshot = coordinator
+        .install_runtime(starting.generation, "microphone")
+        .unwrap();
+    (coordinator, snapshot)
+}
+
+#[test]
+fn every_step_of_a_capture_is_a_newer_snapshot() {
+    let mut coordinator = Coordinator::default();
     let idle = coordinator.snapshot();
-    assert_eq!(idle.phase, LiveCapturePhase::Idle);
-    assert_eq!(idle.session_id, None);
-    assert_eq!(idle.generation, 0);
-    assert_eq!(idle.revision, 0);
-
-    let starting = coordinator
-        .begin_start(41, LiveCaptureSource::Streaming)
-        .expect("begin first capture");
-    assert_eq!(starting.phase, LiveCapturePhase::Starting);
-    assert_eq!(starting.session_id, Some(41));
-    assert_eq!(starting.generation, 1);
-    assert!(starting.revision > idle.revision);
-
+    let starting = coordinator.begin_start(41, MEETING).unwrap();
     let capturing = coordinator
-        .mark_capturing(starting.generation)
-        .expect("capture started");
-    assert_eq!(capturing.phase, LiveCapturePhase::Capturing);
-    assert_eq!(capturing.session_id, Some(41));
-    assert_eq!(capturing.generation, starting.generation);
-    assert!(capturing.revision > starting.revision);
+        .install_runtime(starting.generation, "microphone")
+        .unwrap();
+    let (stopping, runtime) = coordinator.begin_stop(MEETING).unwrap();
+    let stopped = coordinator.finish_stop(starting.generation).unwrap();
 
-    let stopping = coordinator.begin_stop().expect("begin stop");
-    assert_eq!(stopping.phase, LiveCapturePhase::Stopping);
-    assert_eq!(stopping.session_id, Some(41));
-    assert_eq!(stopping.generation, capturing.generation);
-    assert!(stopping.revision > capturing.revision);
-
-    let stopped = coordinator
-        .finish_stop(stopping.generation)
-        .expect("finish stop");
-    assert_eq!(stopped.phase, LiveCapturePhase::Idle);
-    assert_eq!(stopped.session_id, None);
-    assert_eq!(stopped.generation, stopping.generation);
-    assert!(stopped.revision > stopping.revision);
+    assert_eq!(runtime, Some("microphone"));
+    let steps = [&idle, &starting, &capturing, &stopping, &stopped];
+    assert_eq!(
+        steps.map(|step| (step.phase, step.session_id, step.is_active())),
+        [
+            (LiveCapturePhase::Idle, None, false),
+            (LiveCapturePhase::Starting, Some(41), true),
+            (LiveCapturePhase::Capturing, Some(41), true),
+            (LiveCapturePhase::Stopping, Some(41), true),
+            (LiveCapturePhase::Idle, None, false),
+        ]
+    );
+    assert!(steps.is_sorted_by(|a, b| a.revision < b.revision));
+    assert!(steps[1..].iter().all(|step| step.generation == 1));
 }
 
 #[test]
-fn duplicate_start_is_rejected_without_mutating_the_active_generation() {
-    let mut coordinator = LiveCaptureCoordinator::default();
-    let starting = coordinator
-        .begin_start(7, LiveCaptureSource::Streaming)
-        .expect("begin capture");
+fn a_second_start_is_refused_and_changes_nothing() {
+    let (mut coordinator, running) = capturing(7);
 
-    assert!(coordinator
-        .begin_start(8, LiveCaptureSource::Streaming)
-        .is_err());
-    assert_eq!(coordinator.snapshot(), starting);
+    assert!(coordinator.begin_start(8, RECORDER).is_err());
 
-    let capturing = coordinator
-        .mark_capturing(starting.generation)
-        .expect("capture started");
-    assert!(coordinator
-        .begin_start(8, LiveCaptureSource::Streaming)
-        .is_err());
-    assert_eq!(coordinator.snapshot(), capturing);
+    assert_eq!(coordinator.snapshot(), running);
 }
 
 #[test]
-fn duplicate_stop_is_idempotent_and_does_not_advance_revision_twice() {
-    let mut coordinator = LiveCaptureCoordinator::default();
-    let starting = coordinator
-        .begin_start(7, LiveCaptureSource::Streaming)
-        .expect("begin capture");
+fn a_repeated_stop_changes_nothing() {
+    let (mut coordinator, running) = capturing(7);
+    let (stopping, _) = coordinator.begin_stop(MEETING).unwrap();
+    assert_eq!(
+        coordinator.begin_stop(MEETING).unwrap(),
+        (stopping, None),
+        "a duplicate Stop while the text is still being saved"
+    );
+    let idle = coordinator.finish_stop(running.generation).unwrap();
+
+    assert_eq!(coordinator.begin_stop(MEETING).unwrap(), (idle, None));
+}
+
+#[test]
+fn late_messages_of_an_earlier_capture_change_nothing() {
+    let (mut coordinator, first) = capturing(10);
+    coordinator.begin_stop(MEETING).unwrap();
+    coordinator.finish_stop(first.generation).unwrap();
+    let second = coordinator.begin_start(11, MEETING).unwrap();
+
+    let old = first.generation;
+    assert_eq!(coordinator.install_runtime(old, "late"), Err("late"));
+    assert!(coordinator.finish_stop(old).is_err());
+    assert!(coordinator.fail(old, "late failure").is_err());
+    assert!(coordinator.abandon_start(old, "late failure").is_err());
+    assert_eq!(coordinator.snapshot(), second);
+
     coordinator
-        .mark_capturing(starting.generation)
-        .expect("capture started");
-
-    let stopping = coordinator.begin_stop().expect("begin stop");
-    let duplicate = coordinator.begin_stop().expect("duplicate stop");
-    assert_eq!(duplicate, stopping);
-
-    let idle = coordinator
-        .finish_stop(stopping.generation)
-        .expect("finish stop");
-    let duplicate_after_finish = coordinator.begin_stop().expect("stop idle");
-    assert_eq!(duplicate_after_finish, idle);
+        .install_runtime(second.generation, "second microphone")
+        .unwrap();
+    assert!(coordinator.finish_stop(old).is_err());
+    let (_, runtime) = coordinator.begin_stop(MEETING).unwrap();
+    assert_eq!(runtime, Some("second microphone"));
 }
 
 #[test]
-fn stale_generation_callbacks_cannot_mutate_a_newer_session() {
-    let mut coordinator = LiveCaptureCoordinator::default();
-    let first = coordinator
-        .begin_start(10, LiveCaptureSource::Streaming)
-        .expect("begin first capture");
-    coordinator
-        .mark_capturing(first.generation)
-        .expect("first capture started");
-    coordinator.begin_stop().expect("begin first stop");
-    coordinator
-        .finish_stop(first.generation)
-        .expect("finish first stop");
+fn a_failure_ends_the_capture_and_stays_visible_until_the_next_start() {
+    let (mut coordinator, running) = capturing(25);
 
-    let second = coordinator
-        .begin_start(11, LiveCaptureSource::Streaming)
-        .expect("begin second capture");
-    let before_stale_callbacks = coordinator.snapshot();
-    assert!(second.generation > first.generation);
+    let (failed, runtime) = coordinator
+        .fail(running.generation, "the microphone is gone")
+        .unwrap();
+    let finished = coordinator.finish_stop(running.generation).unwrap();
 
-    assert!(coordinator.mark_capturing(first.generation).is_err());
-    assert_eq!(coordinator.snapshot(), before_stale_callbacks);
-
-    assert!(coordinator.finish_stop(first.generation).is_err());
-    assert_eq!(coordinator.snapshot(), before_stale_callbacks);
-
-    assert!(coordinator
-        .fail(first.generation, "late failure from old capture")
-        .is_err());
-    assert_eq!(coordinator.snapshot(), before_stale_callbacks);
-
-    let capturing = coordinator
-        .mark_capturing(second.generation)
-        .expect("current capture started");
-    assert_eq!(capturing.phase, LiveCapturePhase::Capturing);
-    assert_eq!(capturing.session_id, Some(11));
-}
-
-#[test]
-fn current_generation_failure_is_exposed_as_a_typed_error_snapshot() {
-    let mut coordinator = LiveCaptureCoordinator::default();
-    let starting = coordinator
-        .begin_start(25, LiveCaptureSource::Streaming)
-        .expect("begin capture");
-
-    let failed = coordinator
-        .fail(starting.generation, "capture permission denied")
-        .expect("record current failure");
-
+    assert_eq!(runtime, Some("microphone"));
     assert_eq!(failed.phase, LiveCapturePhase::Error);
     assert_eq!(failed.session_id, Some(25));
-    assert_eq!(failed.generation, starting.generation);
-    assert_eq!(failed.error.as_deref(), Some("capture permission denied"));
-    assert!(failed.revision > starting.revision);
+    assert_eq!(failed.error.as_deref(), Some("the microphone is gone"));
+    assert_eq!(finished, failed);
+    let restarted = coordinator.begin_start(25, MEETING).unwrap();
+    assert_eq!(restarted.error, None);
 }
 
 #[test]
-fn stop_during_start_rejects_the_late_runtime_and_can_finish_idle() {
-    let mut coordinator = LiveCaptureRuntimeCoordinator::<String>::default();
-    let starting = coordinator
-        .begin_start(31, LiveCaptureSource::Streaming)
-        .expect("begin capture");
+fn a_start_that_fails_is_an_error() {
+    let mut coordinator = Coordinator::default();
+    let starting = coordinator.begin_start(31, MEETING).unwrap();
 
-    let (stopping, runtime) = coordinator.begin_stop().expect("cancel start");
-    assert_eq!(stopping.phase, LiveCapturePhase::Stopping);
-    assert!(runtime.is_none());
+    let failed = coordinator
+        .abandon_start(starting.generation, "no permission")
+        .unwrap();
 
-    let rejected = coordinator
-        .install_runtime(starting.generation, "late native handle".to_string())
-        .expect_err("a runtime arriving after Stop must not be installed");
-    assert_eq!(rejected, "late native handle");
+    assert_eq!(failed.phase, LiveCapturePhase::Error);
+    assert_eq!(failed.error.as_deref(), Some("no permission"));
+}
 
+#[test]
+fn a_start_that_the_user_cancelled_is_not_an_error() {
+    let mut coordinator = Coordinator::default();
+    let starting = coordinator.begin_start(31, MEETING).unwrap();
+    let (stopping, runtime) = coordinator.begin_stop(MEETING).unwrap();
+    assert_eq!(
+        (stopping.phase, runtime),
+        (LiveCapturePhase::Stopping, None)
+    );
+
+    let late = coordinator.install_runtime(starting.generation, "late microphone");
     let idle = coordinator
-        .finish_stop(starting.generation)
-        .expect("finish cancelled start");
-    assert_eq!(idle.phase, LiveCapturePhase::Idle);
-    assert_eq!(idle.session_id, None);
+        .abandon_start(starting.generation, "the start was cancelled")
+        .unwrap();
+
+    assert_eq!(late, Err("late microphone"));
+    assert_eq!((idle.phase, idle.error), (LiveCapturePhase::Idle, None));
 }
 
 #[test]
-fn stale_finish_cannot_drop_a_newer_generation_runtime() {
-    let mut coordinator = LiveCaptureRuntimeCoordinator::<String>::default();
-    let first = coordinator
-        .begin_start(41, LiveCaptureSource::Streaming)
-        .expect("begin first capture");
-    coordinator
-        .install_runtime(first.generation, "first runtime".to_string())
-        .expect("install first runtime");
-    let (_, first_runtime) = coordinator.begin_stop().expect("stop first capture");
-    drop(first_runtime);
-    coordinator
-        .finish_stop(first.generation)
-        .expect("finish first capture");
+fn one_mode_cannot_stop_the_capture_of_the_other() {
+    let (mut coordinator, running) = capturing(51);
 
-    let second = coordinator
-        .begin_start(42, LiveCaptureSource::Streaming)
-        .expect("begin second capture");
-    coordinator
-        .install_runtime(second.generation, "second runtime".to_string())
-        .expect("install second runtime");
+    assert!(coordinator.begin_stop(RECORDER).is_err());
 
-    assert!(coordinator.finish_stop(first.generation).is_err());
-    let (_, runtime) = coordinator.begin_stop().expect("stop second capture");
-    assert_eq!(runtime.as_deref(), Some("second runtime"));
-}
-
-#[test]
-fn source_qualified_stop_preserves_a_runtime_owned_by_the_other_source() {
-    for (owner, other) in [
-        (LiveCaptureSource::Streaming, LiveCaptureSource::Recorder),
-        (LiveCaptureSource::Recorder, LiveCaptureSource::Streaming),
-    ] {
-        let mut coordinator = LiveCaptureRuntimeCoordinator::<String>::default();
-        let starting = coordinator
-            .begin_start(51, owner)
-            .expect("begin owned capture");
-        let capturing = coordinator
-            .install_runtime(starting.generation, format!("{owner:?} runtime"))
-            .expect("install owned runtime");
-
-        assert!(coordinator.begin_stop_for(other).is_err());
-        assert_eq!(coordinator.snapshot(), capturing);
-
-        let (stopping, runtime) = coordinator
-            .begin_stop_for(owner)
-            .expect("the owning source can stop capture");
-        assert_eq!(stopping.phase, LiveCapturePhase::Stopping);
-        assert_eq!(stopping.source, Some(owner));
-        assert_eq!(
-            runtime.as_deref(),
-            Some(format!("{owner:?} runtime").as_str())
-        );
-    }
+    assert_eq!(coordinator.snapshot(), running);
 }

@@ -136,23 +136,12 @@ Capture-clock discontinuities are persisted as failed windows. If a meaningful
 prefix before a discontinuity is shorter than the 500 ms minimum decode tail,
 that prefix is folded into the failed span rather than silently discarded.
 
-**Mutual exclusion** (`WhisperUsageGuard`, backed by a new `AppState.
-whisper_busy: AtomicU8`): a Transcription run and a Meeting
-cannot run concurrently. Both use the one cached Metal context, with a fresh
-Whisper state for each whole-file Transcription run and a reused state for each
-Meeting. Concurrent native model work remains intentionally
-serialized. `transcribe_meeting` acquires this guard for its whole duration,
-released on drop;
-Meeting's session start claims the same guard before model load and keeps the
-same `recorder_asr_mutation` barrier from local ASR selection through that
-successful claim. This prevents a concurrent model-selection/deletion change
-from observing an idle decoder and removing a bundle that Meeting is starting.
-This
-guard is deliberately not narrowed to "only block the _other_ kind" — two
-concurrent Transcription runs are serialized by the same guard, a small,
-disclosed safety tightening beyond WP-68's literal Meeting-vs-Transcription
-ask, since the underlying safety property (one decode at a time against the
-shared context) does not depend on which caller is asking.
+**Mutual exclusion** (`model_claim.rs`): one user at a time holds the speech
+model, because two decodes would compete for the GPU. Transcription, Meeting,
+Recorder and a change of the model in Settings each take a `ModelClaim` before
+they read which model is selected. Whoever comes second gets a message that says
+what is running. The claim belongs to the worker that decodes and frees the model
+when it is dropped, also after an error or a panic.
 
 Wired to Tauri IPC via `start_streaming_session`/`stop_streaming_session` in
 `commands/streaming.rs` (WP-73) — see the Meeting Runtime & UI section below for the
@@ -237,8 +226,8 @@ follows. Silent windows and a failed start change neither.
 
 Starting a session ties `streaming_audio.rs` (capture), `streaming_
 session.rs` (decode/mutual-exclusion), and `streaming_store.rs`
-(persistence) together through `whisper_busy` and the backend-owned
-`LiveCaptureRuntimeCoordinator`. The coordinator holds the macOS capture
+(persistence) together through the model claim and the backend-owned
+`LiveCaptureCoordinator`. The coordinator holds the macOS capture
 runtime and a typed `idle → starting → capturing → stopping/error` snapshot
 with monotonic generation and revision numbers. `get_live_capture_snapshot`
 plus `live_capture_state` let any newly mounted renderer subscribe first and
@@ -249,21 +238,19 @@ initial snapshot has hydrated. Stop remains available while the backend is in
 `starting`; cancellation then stays visibly `stopping` until any asynchronous
 setup resource has been released and the session's stopped status is durable.
 
-`start_streaming_session` claims `whisper_busy`, then either creates a fresh
-session row (no `session_id` argument) or **resumes** a previously-stopped
-one: given a `session_id`, `streaming::resume_streaming_session` validates
-the session exists and is `STOPPED` (rejecting an already-`ACTIVE` one —
-resuming it would double-capture), computes the window index to continue
-counting from (one past the last persisted window, or 0 if none was ever
-saved) and the last persisted `end_ms`, and flips its status back to `ACTIVE`
-via the new `StreamingStore::mark_active`. Either way it then starts capture
-and spawns two `spawn_
-blocking` tasks: one runs `run_windowed_decode_from` with the persisted index
-and timeline offset so both indexes and sample-derived timestamps continue
-strictly after the prior take, the other (`drive_streaming_
-results`) consumes its `WindowResult`s — persisting each via `append_window`
-and emitting `streaming_window` — until the results channel disconnects, at
-which point it marks the session stopped and releases `whisper_busy`.
+`start_streaming_session` claims the speech model and announces `starting`. A
+given session is **resumed**: `streaming::resume_streaming_session` accepts only a
+`STOPPED` one, marks it `ACTIVE`, and returns the next window index and the last
+saved `end_ms`, so that indexes and times continue after the previous take.
+Without an id it creates a session first. Then the model is loaded and the capture
+opened. An error in any of these steps ends in one place, which marks the session
+stopped and either shows the error or, when the user pressed Stop meanwhile, goes
+back to `idle`. The steps that Recorder shares are in `commands/live_capture.rs`.
+
+A running Meeting has two workers (`commands/streaming_capture.rs`): one runs
+`run_windowed_decode_from`, the other saves each `WindowResult` with
+`append_window`, then emits `streaming_window`. When the results end, the second
+one marks the session stopped, announces `idle` and drops the claim.
 `src/StreamingView.tsx`'s Start action resumes the currently-open session
 when it's a past, stopped one (and relabels itself "Resume" accordingly).
 Databases from before ADR-021 may keep an unused
@@ -275,7 +262,7 @@ separate `handleStartNew` that never passes a `session_id`.
 its runtime and lets it drop. Dropping the held `streaming_audio::
 StreamingSession` stops the system-audio stream, which cascades through the
 capture pump → sample channel → decode loop → results channel, ending
-`drive_streaming_results` on its own. `SCStream` (`screencapturekit`) is
+both workers on its own. `SCStream` (`screencapturekit`) is
 `Send`/`Sync` (explicitly documented in the crate), so storing the capture in
 `AppState`'s standard mutex needs no additional unsafe code.
 

@@ -1,7 +1,7 @@
-use super::quality_pass::unresolved_failure;
-use super::{
+use super::pipeline::{
     decoder_exit_failure, live_decode_error_is_reported, record_audio, LIVE_ASR_QUEUE_CAPACITY,
 };
+use super::quality_pass::unresolved_failure;
 use crate::commands::recorder_dto::RecorderSessionSummaryDto;
 use crate::error::AppError;
 use crate::microphone_audio::{BandlimitedChunkResampler, ReusableMicrophoneBufferPool};

@@ -2,15 +2,12 @@
 
 use crate::asr::AsrModelSpec;
 use crate::error::{AppError, Result};
-use crate::live_capture::LiveCaptureRuntimeCoordinator;
+use crate::live_capture::LiveCaptureCoordinator;
 use crate::llm;
-#[cfg(target_os = "macos")]
-use crate::microphone_audio;
+use crate::model_claim::ModelClaims;
 use crate::speech_model::SpeechModel;
-#[cfg(target_os = "macos")]
-use crate::streaming_audio;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 use tokio::sync::Mutex;
@@ -31,30 +28,14 @@ pub(crate) fn now_ms() -> Result<i64> {
         })
 }
 
-/// `whisper_busy` enforces WP-71's mutual exclusion (Meeting transcription
-/// vs. Streaming session, both contending for `model`'s one cached context)
-/// via `streaming_session::WhisperUsageGuard`. It's a plain field, not
-/// wrapped alongside `model`, so acquiring it stays synchronous without
-/// holding `model`'s lock for the guard's whole lifetime.
 #[derive(Default)]
 pub(crate) struct AppState {
     speech_model: Mutex<Option<(&'static str, SpeechModel)>>,
-    /// Serializes Recorder ASR selection, loading, and deletion. A Start holds
-    /// this until its live-capture state is installed, so model deletion cannot
-    /// pass an idle check and remove a bundle being loaded by that Start.
-    pub(crate) recorder_asr_mutation: Mutex<()>,
-    pub(crate) whisper_busy: std::sync::atomic::AtomicU8,
+    pub(crate) model_claims: ModelClaims,
     /// One bounded local-LLM scheduler and selected-model cache for the app.
     /// App ownership ensures Metal resources are released during teardown.
     pub(crate) llm_runtime: Arc<llm::LlmRuntime>,
-    /// Authoritative live-capture lifecycle and native runtime. Dropping the
-    /// runtime stops system-audio capture and cascades through decode and
-    /// persistence. Backend ownership survives navigation and webview
-    /// remounts; see `docs/architecture.md`'s Streaming IPC section.
-    #[cfg(target_os = "macos")]
-    pub(crate) live_capture: StdMutex<LiveCaptureRuntimeCoordinator<LiveCaptureRuntime>>,
-    #[cfg(not(target_os = "macos"))]
-    pub(crate) live_capture: StdMutex<LiveCaptureRuntimeCoordinator<()>>,
+    live_capture: StdMutex<LiveCaptureCoordinator<LiveRuntime>>,
     #[cfg(target_os = "macos")]
     pub(crate) recorder_shortcut_gate: StdMutex<crate::recorder_shortcut::RecorderShortcutGate>,
     #[cfg(target_os = "macos")]
@@ -64,32 +45,17 @@ pub(crate) struct AppState {
     pub(crate) recorder_shortcut_error: StdMutex<Option<String>>,
 }
 
-// Both fields are held for their effect, not read back: `session_id`
-// documents which session this runtime belongs to (useful reading a debug
-// dump or extending this later); `capture`'s only job is to exist until
-// `stop_streaming_session` drops it, which is what actually stops capture.
-#[cfg(target_os = "macos")]
-#[allow(dead_code)]
-pub(crate) struct StreamingRuntime {
-    pub(crate) session_id: i64,
-    pub(crate) capture: streaming_audio::StreamingSession,
-}
-
-#[cfg(target_os = "macos")]
-#[allow(dead_code)]
-pub(crate) struct RecorderRuntime {
-    pub(crate) session_id: i64,
-    pub(crate) capture: microphone_audio::MicrophoneCaptureSession,
-}
-
-#[cfg(target_os = "macos")]
-#[allow(dead_code)]
-pub(crate) enum LiveCaptureRuntime {
-    Streaming(StreamingRuntime),
-    Recorder(RecorderRuntime),
-}
+/// The running audio capture. Dropping it ends the audio, and with it the
+/// decoder and the worker that saves the text.
+pub(crate) type LiveRuntime = Box<dyn Send>;
 
 impl AppState {
+    pub(crate) fn live_capture(&self) -> MutexGuard<'_, LiveCaptureCoordinator<LiveRuntime>> {
+        self.live_capture
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The model stays in memory for the next use. Only one does: together the
     /// speech models take several GB.
     pub(crate) async fn speech_model(

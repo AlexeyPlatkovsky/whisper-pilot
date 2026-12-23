@@ -43,8 +43,12 @@ pub enum AppError {
     #[error("transcription store failed: {0}")]
     Store(String),
 
-    #[error("meeting audio capture failed: {0}")]
+    #[error("audio capture failed: {0}")]
     Capture(String),
+
+    /// Something else uses the speech model; the text says what to do.
+    #[error("{0}")]
+    Busy(&'static str),
 
     #[error("local AI request failed: {0}")]
     Llm(String),

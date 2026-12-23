@@ -1,11 +1,10 @@
-use super::claim::*;
 use super::decoder::whisper_streaming_prompt;
 use super::pipeline::{samples_to_ms, Pipeline, MIN_DECODABLE, PARTIAL_STEP};
 use super::speech::{SpeechBuffer, SpeechDetector, FRAME, MAX_UTTERANCE};
 use super::*;
 use crate::audio::SAMPLE_RATE;
 use crate::streaming_audio::CapturedAudioChunk;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -45,73 +44,6 @@ fn run_windowed_decode<D: SessionDecoder + 'static>(
         replayed: Vec::new(),
     };
     pipeline.run(samples_rx);
-}
-
-#[test]
-fn whisper_usage_guard_grants_exclusive_access() {
-    let state = AtomicU8::new(0);
-
-    let guard = WhisperUsageGuard::acquire(&state, WhisperUser::Streaming)
-        .expect("idle state must grant the first acquire");
-
-    let contended = WhisperUsageGuard::acquire(&state, WhisperUser::Meeting);
-    assert_eq!(
-        contended.expect_err("a held guard must block a second acquire"),
-        WhisperUser::Streaming,
-        "the error must name who is currently holding it"
-    );
-
-    drop(guard);
-
-    WhisperUsageGuard::acquire(&state, WhisperUser::Meeting)
-        .expect("releasing the first guard must allow a new acquire");
-}
-
-#[test]
-fn whisper_usage_guard_releases_on_drop_even_after_a_contended_attempt() {
-    let state = AtomicU8::new(0);
-    {
-        let _guard = WhisperUsageGuard::acquire(&state, WhisperUser::Streaming).unwrap();
-        assert!(WhisperUsageGuard::acquire(&state, WhisperUser::Streaming).is_err());
-    }
-    assert!(WhisperUsageGuard::acquire(&state, WhisperUser::Streaming).is_ok());
-}
-
-#[test]
-fn try_claim_streaming_then_release_allows_a_later_claim() {
-    let state = AtomicU8::new(0);
-
-    try_claim_streaming(&state).expect("idle state must grant the claim");
-    assert_eq!(
-        try_claim_streaming(&state).expect_err("a held claim must block a second one"),
-        WhisperUser::Streaming
-    );
-
-    release_whisper_busy(&state);
-
-    try_claim_streaming(&state).expect("releasing must allow a new claim");
-}
-
-#[test]
-fn recorder_claim_remains_observable_until_pipeline_release() {
-    let state = AtomicU8::new(0);
-    try_claim_recorder(&state).expect("Recorder claim");
-
-    assert_eq!(current_whisper_user(&state), Some(WhisperUser::Recorder));
-
-    release_whisper_busy(&state);
-    assert_eq!(current_whisper_user(&state), None);
-}
-
-#[test]
-fn try_claim_streaming_names_a_meeting_holder() {
-    let state = AtomicU8::new(0);
-    let _guard = WhisperUsageGuard::acquire(&state, WhisperUser::Meeting).unwrap();
-
-    assert_eq!(
-        try_claim_streaming(&state).expect_err("a Meeting hold must block Streaming"),
-        WhisperUser::Meeting
-    );
 }
 
 #[test]

@@ -74,6 +74,14 @@ pub struct Transcription {
     pub language: String,
 }
 
+impl Transcription {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn text(&self) -> String {
+        let texts: Vec<_> = self.segments.iter().map(|s| s.text.as_str()).collect();
+        texts.join(" ")
+    }
+}
+
 /// One transcript segment with its time span, in milliseconds from file start.
 /// `speaker_id` is absent until diarization is wired in (WP-31); omitted from
 /// the serialized JSON (not `null`) when `None`, so existing consumers see no

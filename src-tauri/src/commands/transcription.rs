@@ -1,16 +1,17 @@
 //! Transcription IPC commands: transcribe a meeting's source file and re-run
 //! speaker diarization alone.
 
+use crate::asr::AsrMode;
 use crate::audio;
 use crate::diarize;
 use crate::diarize_process;
 use crate::error::{AppError, Result};
 use crate::events::{TranscriptionPhaseEvent, TranscriptionProgressEvent};
 use crate::meetings::MeetingDto;
+use crate::model_claim::ModelUser;
 use crate::settings;
-use crate::speech_model::SpeechModel;
+use crate::speech_model::{self, SpeechModel};
 use crate::state::{app_data_dir, AppState};
-use crate::streaming_session;
 use crate::transcribe;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -185,45 +186,6 @@ fn segment_dtos(segments: &[transcribe::Segment]) -> Vec<crate::meetings::Segmen
         .collect()
 }
 
-/// Resolve the selected file-transcription ASR while preventing a concurrent
-/// Settings/Delete command from changing that selection or deleting its
-/// assets before this invocation records an active decoder owner.
-async fn resolve_meeting_asr_and_claim<'a>(
-    state: &'a AppState,
-    app_support_dir: &std::path::Path,
-) -> Result<(
-    settings::Settings,
-    &'static crate::asr::AsrModelSpec,
-    streaming_session::WhisperUsageGuard<'a>,
-)> {
-    let mutation = state.recorder_asr_mutation.lock().await;
-    let app_settings = settings::get_settings(app_support_dir);
-    let model_id = app_settings
-        .active_model_transcription
-        .as_deref()
-        .unwrap_or(crate::asr::DEFAULT_ASR_MODEL_ID);
-    let asr_spec = crate::asr::resolve_selection(model_id, crate::asr::AsrMode::Meeting)?;
-    let usage = streaming_session::WhisperUsageGuard::acquire(
-        &state.whisper_busy,
-        streaming_session::WhisperUser::Meeting,
-    )
-    .map_err(|holder| match holder {
-        streaming_session::WhisperUser::Streaming => AppError::Transcribe(
-            "a Meeting is active; stop it before starting a file transcription".into(),
-        ),
-        streaming_session::WhisperUser::Recorder => AppError::Transcribe(
-            "Recorder is active; stop it before starting a file transcription".into(),
-        ),
-        streaming_session::WhisperUser::Meeting => {
-            AppError::Transcribe("another file transcription is already running".into())
-        }
-    })?;
-    // A successful claim makes the exclusive owner visible to mutation
-    // commands, so no lock has to remain held during slow model work.
-    drop(mutation);
-    Ok((app_settings, asr_spec, usage))
-}
-
 /// Attach (or clear, when `path` is `None`) the source file of a meeting.
 /// Selecting the file is separate from running the transcription.
 #[tauri::command]
@@ -246,10 +208,9 @@ pub(crate) async fn transcribe_meeting(
     state: State<'_, AppState>,
 ) -> Result<TranscribeMeetingResult> {
     let app_support_dir = app_data_dir(&app)?;
-    // WP-71: the returned usage guard serializes this work with Meeting and
-    // Recorder capture until the command returns.
-    let (app_settings, asr_spec, _whisper_guard) =
-        resolve_meeting_asr_and_claim(&state, &app_support_dir).await?;
+    let _claim = state.model_claims.claim(ModelUser::Transcription)?;
+    let app_settings = settings::get_settings(&app_support_dir);
+    let asr_spec = speech_model::selected_spec(&app_support_dir, AsrMode::Meeting)?;
 
     let meeting = crate::meetings::open_meeting(&app_support_dir, id)?;
     let path = meeting.source_path.ok_or_else(|| {

@@ -1,17 +1,17 @@
 //! The final decode of saved Recorder audio, after a capture and in Recover.
 
-use super::lifecycle::claim_recorder;
-use super::{emit_error, emit_session, open_dto, RecorderSessionDto};
+use super::integration::{emit_error, emit_session};
+use super::{open_dto, RecorderSessionDto};
 use crate::asr::{self, AsrMode};
 use crate::error::{AppError, Result};
 use crate::microphone_audio::{BandlimitedChunkResampler, MicrophoneAudioError};
+use crate::model_claim::ModelUser;
 use crate::recorder_audio::{ms_to_samples, read_caf_metadata, read_caf_samples};
 use crate::recorder_store::{
     NewRecorderSegment, RecorderSession, RecorderSessionId, RecorderStore,
 };
 use crate::speech_model::SpeechModel;
 use crate::state::{app_data_dir, AppState};
-use crate::streaming_session;
 use std::path::Path;
 
 /// The quality pass rebuilds the text from the saved audio, so its success
@@ -90,11 +90,8 @@ pub(super) async fn recover_recorder_impl(
     id: RecorderSessionId,
 ) -> Result<RecorderSessionDto> {
     let app_support_dir = app_data_dir(&app)?;
-    let asr_mutation = state.recorder_asr_mutation.lock().await;
-    claim_recorder(state)?;
-    drop(asr_mutation);
+    let _claim = state.model_claims.claim(ModelUser::Recorder)?;
     let recovered = rebuild_session(&app, state, &app_support_dir, id).await;
-    streaming_session::release_whisper_busy(&state.whisper_busy);
     emit_session(&app, &app_support_dir, id);
     recovered?;
     open_dto(&app_support_dir, id)

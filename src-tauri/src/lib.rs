@@ -16,6 +16,7 @@ pub mod llm;
 pub mod meetings;
 pub mod microphone_audio;
 pub mod microphone_permission;
+mod model_claim;
 pub mod models;
 #[cfg(target_os = "macos")]
 pub mod qwen_gguf_asr;
@@ -59,7 +60,7 @@ pub fn run() {
     );
     builder
         .setup(|app| {
-            commands::streaming::streaming_lifecycle::reconcile_interrupted_meetings(app.handle());
+            commands::streaming::streaming_library::reconcile_interrupted_meetings(app.handle());
             #[cfg(target_os = "macos")]
             {
                 if let Err(error) = commands::recorder::setup_recorder(app) {
@@ -105,7 +106,7 @@ pub fn run() {
             commands::streaming::streaming_library::create_streaming_session,
             commands::streaming::start_streaming_session,
             commands::streaming::stop_streaming_session,
-            commands::streaming::streaming_lifecycle::get_live_capture_snapshot,
+            commands::live_capture::get_live_capture_snapshot,
             commands::recorder::library::get_microphone_permission_status,
             commands::recorder::library::request_microphone_permission,
             commands::recorder::library::show_recorder_workspace,

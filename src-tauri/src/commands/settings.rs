@@ -1,6 +1,7 @@
 //! Settings IPC commands: read all settings and update a single known key.
 
 use crate::error::{AppError, Result};
+use crate::model_claim::ModelUser;
 use crate::models;
 use crate::settings;
 use crate::settings::Settings;
@@ -49,32 +50,7 @@ pub(crate) async fn set_setting(
         .await
         .map_err(|error| AppError::Llm(error.to_string()))?
     } else if key == "active_model.transcription" {
-        let _asr_mutation = state.recorder_asr_mutation.lock().await;
-        #[cfg(target_os = "macos")]
-        {
-            if crate::streaming_session::current_whisper_user(&state.whisper_busy).is_some() {
-                return Err(AppError::InvalidSetting(
-                    "transcription models cannot change while transcription or capture is active"
-                        .into(),
-                ));
-            }
-            let snapshot = state
-                .live_capture
-                .lock()
-                .map_err(|_| AppError::InvalidSetting("live capture lock is poisoned".into()))?
-                .snapshot();
-            if snapshot.source == Some(crate::live_capture::LiveCaptureSource::Recorder)
-                && !matches!(
-                    snapshot.phase,
-                    crate::live_capture::LiveCapturePhase::Idle
-                        | crate::live_capture::LiveCapturePhase::Error
-                )
-            {
-                return Err(AppError::InvalidSetting(
-                    "ASR cannot change while a Recorder session is active".into(),
-                ));
-            }
-        }
+        let _claim = state.model_claims.claim(ModelUser::Settings)?;
         ensure_asr_selection_is_downloaded(&dir, &value)?;
         let updated = settings::set_setting(&dir, &key, &value)?;
         // A later switch back must load the selected runtime afresh. Retaining

@@ -3,8 +3,6 @@
 
 use crate::transcribe::{self, Transcription};
 
-#[path = "streaming_session/claim.rs"]
-mod claim;
 #[path = "streaming_session/decoder.rs"]
 mod decoder;
 #[path = "streaming_session/pipeline.rs"]
@@ -13,10 +11,6 @@ mod pipeline;
 mod results;
 #[path = "streaming_session/speech.rs"]
 mod speech;
-pub use claim::{
-    current_whisper_user, release_whisper_busy, try_claim_recorder, try_claim_streaming,
-    WhisperUsageGuard, WhisperUser,
-};
 pub use decoder::WhisperSessionDecoder;
 pub use pipeline::run_windowed_decode_from;
 pub use results::{

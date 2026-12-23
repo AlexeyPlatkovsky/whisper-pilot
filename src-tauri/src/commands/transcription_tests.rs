@@ -59,34 +59,6 @@ fn transcribe_meeting_result_omits_diarization_warning_key_when_none() {
     assert!(json.get("diarization_warning").is_none());
 }
 
-#[tokio::test]
-async fn meeting_start_claims_busy_before_releasing_asr_selection_barrier() {
-    let state = AppState::default();
-    let dir = tempfile::tempdir().expect("temporary settings directory");
-    let held_mutation = state.recorder_asr_mutation.lock().await;
-
-    let blocked = tokio::time::timeout(
-        std::time::Duration::from_millis(20),
-        resolve_meeting_asr_and_claim(&state, dir.path()),
-    )
-    .await;
-    assert!(
-        blocked.is_err(),
-        "selection must wait for a concurrent ASR mutation before it can read settings"
-    );
-
-    drop(held_mutation);
-    let (_settings, _spec, usage) = resolve_meeting_asr_and_claim(&state, dir.path())
-        .await
-        .expect("default ASR selection can claim the Meeting slot");
-    assert_eq!(
-        crate::streaming_session::current_whisper_user(&state.whisper_busy),
-        Some(crate::streaming_session::WhisperUser::Meeting),
-        "the mutation barrier is released only after the Meeting ownership claim"
-    );
-    drop(usage);
-}
-
 fn segment(start_ms: u64, end_ms: u64, text: &str) -> transcribe::Segment {
     transcribe::Segment {
         start_ms,

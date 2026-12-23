@@ -98,10 +98,11 @@ timestamps, so the surrounding pipeline assigns stable window spans rather
 than presenting them as word timing.
 Every new Recorder row stores `asr_model_id`, `asr_engine`, and `asr_language`, preserving active
 session immutability and historical provenance across settings changes.
-A single async mutation barrier spans ASR selection changes, model loading, and
-deletion. Any active Transcription, Meeting, or Recorder pipeline blocks model
-mutation. A successful deletion unloads the speech model; deleting a selected multi-asset bundle first resets every affected mode to Whisper, and
-a partial deletion keeps that safe selection until the bundle is complete.
+Changing or deleting a speech model takes the same claim as a decode (see
+"Mutual exclusion" in [Meeting](meeting.md)), so neither can happen under a
+running Transcription, Meeting or Recorder. A successful deletion unloads the
+model; deleting a selected multi-asset bundle first resets every affected mode to
+Whisper, and a partial deletion keeps that safe selection until the bundle is complete.
 
 An observable `finalizing` session state sits between capture and completion.
 It retains live-source ownership while meaningful tail audio is transcribed,

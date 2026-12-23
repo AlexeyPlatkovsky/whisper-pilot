@@ -2,6 +2,7 @@
 //! with progress), and delete downloaded model files.
 
 use crate::error::{AppError, Result};
+use crate::model_claim::ModelUser;
 use crate::models;
 use crate::models::TaskModel;
 use crate::settings;
@@ -85,20 +86,9 @@ pub(crate) async fn delete_model(
     }
 
     let is_asr = crate::asr::spec_by_id(&id).is_some();
-    let _asr_mutation = if is_asr {
-        Some(state.recorder_asr_mutation.lock().await)
-    } else {
-        None
-    };
-    #[cfg(target_os = "macos")]
-    if asr_delete_is_blocked(
-        is_asr,
-        crate::streaming_session::current_whisper_user(&state.whisper_busy),
-    ) {
-        return Err(AppError::InvalidSetting(
-            "ASR assets cannot be deleted while transcription or capture is active".into(),
-        ));
-    }
+    let _claim = is_asr
+        .then(|| state.model_claims.claim(ModelUser::Settings))
+        .transpose()?;
 
     let settings = settings::get_settings(&dir);
     let reset_transcription_model = settings.active_model_transcription.as_deref() == Some(&id);
@@ -117,14 +107,6 @@ pub(crate) async fn delete_model(
         settings::set_setting(&dir, "active_model.diarization", "none")?;
     }
     Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn asr_delete_is_blocked(
-    is_asr: bool,
-    holder: Option<crate::streaming_session::WhisperUser>,
-) -> bool {
-    is_asr && holder.is_some()
 }
 
 /// Keep the safe Whisper selection after any delete failure. A multi-asset
@@ -273,23 +255,5 @@ mod tests {
             current.active_model_transcription.as_deref(),
             Some(crate::asr::DEFAULT_ASR_MODEL_ID)
         );
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn every_active_transcription_pipeline_blocks_asr_delete() {
-        assert!(asr_delete_is_blocked(
-            true,
-            Some(crate::streaming_session::WhisperUser::Recorder)
-        ));
-        assert!(asr_delete_is_blocked(
-            true,
-            Some(crate::streaming_session::WhisperUser::Streaming)
-        ));
-        assert!(asr_delete_is_blocked(
-            true,
-            Some(crate::streaming_session::WhisperUser::Meeting)
-        ));
-        assert!(!asr_delete_is_blocked(true, None));
     }
 }

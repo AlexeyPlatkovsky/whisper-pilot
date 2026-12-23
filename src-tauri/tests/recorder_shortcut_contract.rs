@@ -1,14 +1,10 @@
-use whisperpilot_lib::live_capture::LiveCaptureSource;
+use whisperpilot_lib::live_capture::{LiveCapturePhase, LiveCaptureSource};
 use whisperpilot_lib::recorder_shortcut::{
-    RecorderShortcut, RecorderShortcutAction, RecorderShortcutCaptureState,
-    RecorderShortcutContext, RecorderShortcutEvent, RecorderShortcutGate,
-    DEFAULT_RECORDER_SHORTCUT,
+    RecorderShortcut, RecorderShortcutAction, RecorderShortcutContext, RecorderShortcutEvent,
+    RecorderShortcutGate, DEFAULT_RECORDER_SHORTCUT,
 };
 
-fn context(
-    state: RecorderShortcutCaptureState,
-    owner: Option<LiveCaptureSource>,
-) -> RecorderShortcutContext {
+fn context(state: LiveCapturePhase, owner: Option<LiveCaptureSource>) -> RecorderShortcutContext {
     RecorderShortcutContext { state, owner }
 }
 
@@ -33,7 +29,7 @@ fn default_and_configurable_accelerators_are_canonical_and_validated() {
 #[test]
 fn repeated_press_collapses_until_release() {
     let mut gate = RecorderShortcutGate::default();
-    let idle = context(RecorderShortcutCaptureState::Idle, None);
+    let idle = context(LiveCapturePhase::Idle, None);
 
     assert_eq!(
         gate.handle(RecorderShortcutEvent::Pressed { repeat: false }, idle),
@@ -62,21 +58,21 @@ fn shortcut_toggles_only_recorder_and_ignores_non_actionable_phases() {
     let cases = [
         (
             context(
-                RecorderShortcutCaptureState::Capturing,
+                LiveCapturePhase::Capturing,
                 Some(LiveCaptureSource::Recorder),
             ),
             RecorderShortcutAction::StopRecorder,
         ),
         (
             context(
-                RecorderShortcutCaptureState::Capturing,
+                LiveCapturePhase::Capturing,
                 Some(LiveCaptureSource::Streaming),
             ),
             RecorderShortcutAction::RejectOtherLiveSource,
         ),
         (
             context(
-                RecorderShortcutCaptureState::Stopping,
+                LiveCapturePhase::Stopping,
                 Some(LiveCaptureSource::Recorder),
             ),
             RecorderShortcutAction::Ignore,

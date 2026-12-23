@@ -120,3 +120,14 @@ pub(crate) fn set_streaming_translation_target_language(
         &target_language,
     )
 }
+
+/// At launch no Meeting can be running, so one that still says so was cut off
+/// by a quit or a crash. A failure here must not keep the app from starting.
+pub(crate) fn reconcile_interrupted_meetings(app: &tauri::AppHandle) {
+    let result = app_data_dir(app).and_then(|dir| {
+        crate::streaming_store::StreamingStore::open(&dir)?.stop_interrupted_sessions()
+    });
+    if let Err(error) = result {
+        log::error!("Interrupted Meeting reconciliation failed: {error}");
+    }
+}

@@ -1,6 +1,6 @@
 //! A loaded speech model, whichever engine runs it.
 
-use crate::asr::{AsrEngine, AsrModelSpec};
+use crate::asr::{self, AsrEngine, AsrMode, AsrModelSpec};
 use crate::error::{AppError, Result};
 use crate::gigaam_asr::GigaAmModel;
 use crate::llm::SharedLlamaBackend;
@@ -13,6 +13,16 @@ use crate::transcribe::{self, Transcription};
 use std::path::Path;
 use std::sync::Arc;
 use whisper_rs::WhisperContext;
+
+/// The model that the user chose in Settings.
+pub(crate) fn selected_spec(
+    app_support_dir: &Path,
+    mode: AsrMode,
+) -> Result<&'static AsrModelSpec> {
+    let selected = crate::settings::get_settings(app_support_dir).active_model_transcription;
+    let id = selected.as_deref().unwrap_or(asr::DEFAULT_ASR_MODEL_ID);
+    asr::resolve_selection(id, mode)
+}
 
 #[derive(Clone)]
 pub(crate) enum SpeechModel {
