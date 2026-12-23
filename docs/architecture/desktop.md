@@ -52,7 +52,8 @@ application logs.
 - `mtmd` (Qwen3-ASR audio) is a dylib linked against llama.cpp's own ggml, and
   whisper.cpp keeps a separate static ggml inside the binary. A statically
   linked `mtmd` would silently compute on whisper.cpp's older copy, so keep
-  `llama-cpp-2` at 0.1.161 or later.
+  `llama-cpp-2` at 0.1.161 or later. Linux (CI only, no model runs) links both
+  copies statically, so `build.rs` lets the linker take the first definition.
 - Native dylib packaging (WP-60/WP-86): dynamically linked llama-cpp places seven
   llama/mtmd/ggml dylibs in the Cargo profile directory. The linker records them
   as `@rpath/…`. `build.rs` links every binary with
