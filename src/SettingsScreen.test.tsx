@@ -190,14 +190,13 @@ describe("SettingsScreen", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("reaches the close button and every section tab via Tab alone", async () => {
+  it("starts at the close button, also when nothing had the focus, and reaches every section via Tab", async () => {
     const user = userEvent.setup();
     render(<SettingsScreen onClose={vi.fn()} />);
 
     const closeButton = screen.getByRole("button", { name: "Close settings" });
     const tabs = screen.getAllByRole("tab");
 
-    await user.tab();
     expect(document.activeElement).toBe(closeButton);
     for (const tab of tabs) {
       await user.tab();

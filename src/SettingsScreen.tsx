@@ -93,9 +93,7 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", handleWindowEscape);
   }, [onClose]);
 
-  useLayoutEffect(() => {
-    if (hasOpener) closeRef.current?.focus();
-  }, [hasOpener]);
+  useLayoutEffect(() => closeRef.current?.focus(), []);
 
   const active = SECTIONS.find((s) => s.id === section)!;
 
