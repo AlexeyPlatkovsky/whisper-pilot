@@ -44,8 +44,10 @@ conservatively preflighted, then checked again with the
 real tokenizer before decode. MFU answers are generated under a llama.cpp
 grammar (`MFU_GRAMMAR`), so they always have the five sections. The model's own
 choice of token is checked first; the whole vocabulary is filtered only when
-that choice breaks the grammar, which costs no measurable time. An answer that
-the output limit cuts short fails explicitly.
+that choice breaks the grammar, which costs no measurable time. The grammar has
+to allow a space or a new line wherever a model likes to put one: without it the
+model closed every section at once. An answer that the output limit cuts short,
+or whose summary has no words, fails explicitly.
 Application ownership also releases cached Metal resources before llama.cpp's
 process-global teardown.
 

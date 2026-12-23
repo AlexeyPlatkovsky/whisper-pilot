@@ -277,6 +277,12 @@ fn parse_notes_rejects_malformed_json_instead_of_reporting_summary_only_success(
 }
 
 #[test]
+fn parse_notes_rejects_an_answer_without_words() {
+    let raw = r#"{"summary":": ","decisions":": ","action_items":"","open_questions":"","participants":""}"#;
+    assert!(parse_notes_json(raw).is_err());
+}
+
+#[test]
 fn build_prompt_includes_transcript() {
     let transcript = "Alex: Hello\nSam: Hi there";
     let prompt = build_mfu_prompt(transcript, false, MfuSource::Transcript);

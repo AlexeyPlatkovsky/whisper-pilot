@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-197
+title: The MFU of a real model came out empty
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T13:09:03Z'
+updated_at: '2026-12-23T13:09:06Z'
+parent_id: WP-154
+description: 'Goal: since the answers are generated under a grammar (WP-165) every section was just a colon, because the grammar forbade the space that the model puts after a key. Found by running the app, never released. DoD: a real-model test that checks the content; an answer without words is an error; docs.'

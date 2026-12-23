@@ -14,9 +14,11 @@ pub struct GeneratedMfu {
 }
 
 /// The answer is generated under this grammar, so it always has the shape of
-/// [`GeneratedMfu`].
+/// [`GeneratedMfu`]. `ws` is where models put a space or a new line: one that
+/// may not, opens a section with `":` instead of `": "` and closes it at once.
 pub(super) const MFU_GRAMMAR: &str = r#"
-root ::= "{\"summary\":" string ",\"decisions\":" string ",\"action_items\":" string ",\"open_questions\":" string ",\"participants\":" string "}"
+root ::= "{" ws "\"summary\":" ws string "," ws "\"decisions\":" ws string "," ws "\"action_items\":" ws string "," ws "\"open_questions\":" ws string "," ws "\"participants\":" ws string ws "}"
+ws ::= " "? | "\n"{1,2} [ \t]{0,20}
 string ::= "\"" char* "\""
 char ::= [^"\\\x00-\x1F\x7F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F])
 "#;
@@ -122,8 +124,12 @@ pub fn strip_internal_reasoning(raw: &str) -> String {
 }
 
 pub(crate) fn parse_notes_json(raw: &str) -> Result<GeneratedMfu> {
-    serde_json::from_str(raw)
-        .map_err(|_| AppError::Llm("model did not return valid structured MFU JSON".to_string()))
+    let mfu: GeneratedMfu = serde_json::from_str(raw)
+        .map_err(|_| AppError::Llm("model did not return valid structured MFU JSON".to_string()))?;
+    if !mfu.summary.contains(char::is_alphanumeric) {
+        return Err(AppError::Llm("the model returned an empty MFU".into()));
+    }
+    Ok(mfu)
 }
 
 pub fn generate_mfu(

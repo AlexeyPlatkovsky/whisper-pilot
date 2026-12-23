@@ -1,7 +1,7 @@
 //! Long transcripts through a real model. Opt-in; run with
 //! WHISPERPILOT_TEST_LLM_MODEL=/path/to/model.gguf and
 //! WHISPERPILOT_TEST_LONG_TEXT=/path/to/transcript.txt cargo test
-//! --manifest-path src-tauri/Cargo.toml --lib long_text_on_metal -- --ignored --nocapture
+//! --manifest-path src-tauri/Cargo.toml --lib on_metal -- --ignored --nocapture
 //! The transcript may be private: only counts are printed.
 
 use super::policy::{
@@ -78,7 +78,36 @@ fn mfu_covers_a_long_text_on_metal() {
         text.chars().count(),
         started.elapsed().as_secs_f32()
     );
-    assert!(lengths[0] > 0, "the summary is empty");
+    assert!(lengths[0] > 40, "the summary says nothing");
+}
+
+const DIALOGUE: &str = "Speaker 1: Let us go through the plan for the spring release. The budget \
+covers two of the three milestones.\nSpeaker 2: The search page is designed, the tests start on \
+Monday. The mobile version needs two more weeks, so I would like to move it to the twelfth of \
+March.\nSpeaker 1: Agreed. Please send the new schedule to everybody by Friday.\nSpeaker 2: I will. \
+Who pays for the translation of the help pages?\nSpeaker 1: I do not know yet, I will ask finance.";
+
+#[test]
+#[ignore = "requires a downloaded GGUF and real macOS Metal"]
+fn mfu_of_a_short_dialogue_says_what_was_said_on_metal() {
+    let runtime = LlmRuntime::default();
+    let mfu = generate_mfu_with_inference(DIALOGUE, |prompt| {
+        runtime.infer(LlmJobKind::Mfu, prompt, || Ok(model()))
+    })
+    .expect("a short dialogue is summarized");
+
+    eprintln!("{mfu:#?}");
+    let said = |section: &str, word: &str| section.to_lowercase().contains(word);
+    assert!(said(&mfu.summary, "release"));
+    assert!(said(&mfu.decisions, "march"));
+    assert!(said(&mfu.action_items, "schedule"));
+    assert!(said(&mfu.open_questions, "translation"));
+}
+
+fn model() -> PathBuf {
+    std::env::var_os("WHISPERPILOT_TEST_LLM_MODEL")
+        .expect("set WHISPERPILOT_TEST_LLM_MODEL")
+        .into()
 }
 
 fn inputs() -> (String, String) {
