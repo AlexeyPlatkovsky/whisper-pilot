@@ -35,7 +35,7 @@ function translationBlocker(
     return "Live Translation needs a downloaded language model.";
   if (screen.state.prettified !== null)
     return "Turn off Prettify to use Live Translation.";
-  if (screen.state.proposal !== null)
+  if (screen.proposal !== null)
     return "Finish or cancel the Prettify review to use Live Translation.";
 }
 
@@ -64,7 +64,10 @@ export function StreamingTranscriptPanel({
   mfuPanelVisible: boolean;
   onToggleMfuPanel: (next: boolean) => void;
 }) {
-  const { id, windows, error, proposal } = screen.state;
+  const { id, windows, error, work } = screen.state;
+  const { proposal } = screen;
+  // Its answer must not end another model job.
+  const isAnswerDisabled = isLocked || work !== null;
   // The live transcript shows what is being said right now.
   const prettified = isLive ? null : screen.state.prettified;
   const partial = isLive ? screen.state.partial.trim() : "";
@@ -132,7 +135,7 @@ export function StreamingTranscriptPanel({
                 aria-label="Accept Prettify"
                 title="Accept"
                 onClick={() => void screen.acceptPrettify()}
-                disabled={isLocked}
+                disabled={isAnswerDisabled}
               >
                 <Icon name="check" size={15} className="wp-tone--finished" />
               </button>
@@ -142,7 +145,7 @@ export function StreamingTranscriptPanel({
                 aria-label="Cancel Prettify"
                 title="Cancel"
                 onClick={screen.cancelPrettify}
-                disabled={isLocked}
+                disabled={isAnswerDisabled}
               >
                 <Icon name="x" size={15} />
               </button>
@@ -155,7 +158,7 @@ export function StreamingTranscriptPanel({
               aria-label="Cancel Prettify"
               title="Revert to original transcript"
               onClick={() => void screen.revertPrettify()}
-              disabled={isLocked}
+              disabled={isAnswerDisabled}
             >
               <Icon name="x" size={15} />
             </button>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
 import { ActionIcon } from "./ActionIcon";
 import { CopyButton } from "./CopyButton";
 import {
@@ -24,7 +24,10 @@ import { StreamingTranscriptPanel } from "./StreamingTranscriptPanel";
 import { useElapsedSeconds } from "./useElapsedSeconds";
 import { useFollowTail } from "./useFollowTail";
 import { useStreamingPreferences } from "./useStreamingPreferences";
-import { useStreamingScreen } from "./useStreamingScreen";
+import {
+  useStreamingScreen,
+  type StreamingLlmWork,
+} from "./useStreamingScreen";
 
 const MFU_OUTDATED =
   "The meeting continued after this MFU. Craft it again to include the new part.";
@@ -36,7 +39,9 @@ export function StreamingView({
   meetingTranscriptionActive = false,
   settingsOpen = false,
   exportFileType = "plain_text",
+  llmWorkRef,
 }: {
+  llmWorkRef?: RefObject<StreamingLlmWork | null>;
   exportFileType?: ExportFileType;
   settingsOpen?: boolean;
   onClose: () => void;
@@ -48,7 +53,11 @@ export function StreamingView({
   const { mfuPanelVisible, handleToggleMfuPanel } = useStreamingPreferences();
   const [dialog, setDialog] = useState<LibraryDialog | null>(null);
 
-  const screen = useStreamingScreen({ settingsOpen });
+  const ownLlmWorkRef = useRef<StreamingLlmWork | null>(null);
+  const screen = useStreamingScreen({
+    settingsOpen,
+    llmWorkRef: llmWorkRef ?? ownLlmWorkRef,
+  });
   const { state, isRunning, liveId, translation, showError } = screen;
   const { id, windows, prettified, work, capture, pending } = state;
   const isLive = id !== null && id === liveId;
@@ -139,7 +148,11 @@ export function StreamingView({
           }
           onClick={() => void screen.start()}
           disabled={
-            meetingTranscriptionActive || isLocked || pending === "create"
+            meetingTranscriptionActive ||
+            isLocked ||
+            pending === "create" ||
+            // Its result would hide or miss what is said from now on.
+            activeWork !== null
           }
         />
         <span className="wp-sep" />

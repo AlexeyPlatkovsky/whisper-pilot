@@ -26,7 +26,13 @@ interface OpenMeeting {
   partial: string;
   mfu: StreamingMfu | null;
   prettified: string | null;
-  proposal: { original: string; cleaned: string } | null;
+}
+
+/** A cleaned text that the user has not accepted yet. */
+interface PrettifyProposal {
+  id: number;
+  original: string;
+  cleaned: string;
 }
 
 export interface StreamingScreenState extends OpenMeeting {
@@ -38,6 +44,8 @@ export interface StreamingScreenState extends OpenMeeting {
   sources: StreamingSources | null;
   pending: "create" | "start" | "stop" | null;
   work: { id: number; kind: LlmWorkKind; startedAt: number } | null;
+  /** Stays when another meeting is opened. */
+  proposal: PrettifyProposal | null;
   failedIds: Record<LlmWorkKind, number | null>;
   error: string | null;
 }
@@ -59,7 +67,12 @@ export type StreamingScreenAction =
   | { type: "pending"; pending: StreamingScreenState["pending"] }
   | { type: "workStarted"; id: number; kind: LlmWorkKind; now: number }
   | { type: "workFailed"; id: number; kind: LlmWorkKind; error: string }
-  | { type: "workDone"; id: number; result?: Partial<OpenMeeting> }
+  | {
+      type: "workDone";
+      id: number;
+      result?: Partial<OpenMeeting>;
+      proposal?: PrettifyProposal | null;
+    }
   | { type: "proposalCancelled" }
   /** With an `id`, only the meeting it is about shows the error. */
   | { type: "error"; error: string | null; id?: number };
@@ -71,7 +84,6 @@ const NO_MEETING: OpenMeeting = {
   partial: "",
   mfu: null,
   prettified: null,
-  proposal: null,
 };
 
 export const INITIAL_STREAMING_SCREEN: StreamingScreenState = {
@@ -81,6 +93,7 @@ export const INITIAL_STREAMING_SCREEN: StreamingScreenState = {
   sources: null,
   pending: null,
   work: null,
+  proposal: null,
   failedIds: { craft: null, prettify: null },
   error: null,
 };
@@ -91,6 +104,11 @@ export function liveSessionId(state: StreamingScreenState): number | null {
   return isMeetingCapture(capture) && isLiveCaptureActive(capture)
     ? capture!.session_id
     : null;
+}
+
+/** The cleaned text of the open meeting that waits for an answer. */
+export function openProposal({ id, proposal }: StreamingScreenState) {
+  return proposal?.id === id ? proposal : null;
 }
 
 export function isStreamingCaptureRunning(state: StreamingScreenState) {
@@ -133,13 +151,17 @@ function spokenMs(windows: StreamingWindow[]) {
   return windows.at(-1)?.end_ms ?? 0;
 }
 
-function withoutFailures(
-  failedIds: StreamingScreenState["failedIds"],
+/** The outcome of earlier model jobs, without that of one meeting. */
+function forgetWork(
+  { failedIds: { craft, prettify }, proposal }: StreamingScreenState,
   id: number,
-): StreamingScreenState["failedIds"] {
+): Pick<StreamingScreenState, "failedIds" | "proposal"> {
   return {
-    craft: failedIds.craft === id ? null : failedIds.craft,
-    prettify: failedIds.prettify === id ? null : failedIds.prettify,
+    failedIds: {
+      craft: craft === id ? null : craft,
+      prettify: prettify === id ? null : prettify,
+    },
+    proposal: proposal?.id === id ? null : proposal,
   };
 }
 
@@ -150,11 +172,10 @@ export function streamingScreenReducer(
   switch (action.type) {
     case "opened": {
       const isReopened = state.id === action.session.id;
-      const { proposal, partial } = state;
       return {
         ...state,
         ...meetingFrom(action.session),
-        ...(isReopened && { proposal, partial }),
+        partial: isReopened ? state.partial : "",
       };
     }
     case "liveLoaded": {
@@ -186,20 +207,20 @@ export function streamingScreenReducer(
         id,
         title,
         partial: "",
-        proposal: null,
-        failedIds: withoutFailures(state.failedIds, id),
+        ...forgetWork(state, id),
       };
     }
     case "cleared": {
       if (state.id !== action.session.id) return state;
-      const failedIds = withoutFailures(state.failedIds, action.session.id);
-      return { ...state, ...meetingFrom(action.session), failedIds };
+      return {
+        ...state,
+        ...meetingFrom(action.session),
+        ...forgetWork(state, action.session.id),
+      };
     }
     case "deleted": {
-      const failedIds = withoutFailures(state.failedIds, action.id);
-      return state.id === action.id
-        ? { ...state, ...NO_MEETING, failedIds }
-        : { ...state, failedIds };
+      const others = { ...state, ...forgetWork(state, action.id) };
+      return state.id === action.id ? { ...others, ...NO_MEETING } : others;
     }
     case "renamed":
       return state.id === action.id ? { ...state, title: action.title } : state;
@@ -215,7 +236,7 @@ export function streamingScreenReducer(
         mfu,
         partial: "",
         prettified: null,
-        proposal: null,
+        proposal: openProposal(state) ? null : state.proposal,
       };
     }
     case "windowEdited": {
@@ -264,6 +285,7 @@ export function streamingScreenReducer(
       return {
         ...state,
         ...(state.id === action.id && action.result),
+        ...(action.proposal !== undefined && { proposal: action.proposal }),
         work: null,
       };
     case "proposalCancelled":

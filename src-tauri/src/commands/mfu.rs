@@ -13,6 +13,7 @@ use crate::streaming;
 use crate::streaming_store;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tauri::Emitter;
 
 /// Shared by both Craft/MFU commands (Meeting and Streaming). Errors name the
 /// exact missing prerequisite rather than a generic failure.
@@ -229,7 +230,10 @@ pub(crate) fn accept_recorder_polish(
         ));
     }
     store.upsert_polished(id, text.trim())?;
-    crate::commands::recorder::open_recorder_session(app, id)
+    let session = crate::commands::recorder::open_recorder_session(app.clone(), id)?;
+    // The view that asked may have been closed while the model worked.
+    let _ = app.emit("recorder_session_changed", session.clone());
+    Ok(session)
 }
 
 #[tauri::command]

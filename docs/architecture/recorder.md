@@ -124,8 +124,10 @@ disappears during a shortcut-started hidden recording, the backend requests Stop
 and completes the same finalization path instead of leaving invisible capture.
 
 Recorder polishing uses the same local-LLM scheduler and safety validators as
-Meeting Prettify. Generation returns a review candidate only. Acceptance
-upserts `recorder_polished`, leaving timestamped `recorder_segments` unchanged;
+Meeting Prettify. The view accepts the generated text for the recording that it
+was made from, whatever is open by then. Acceptance upserts `recorder_polished`,
+leaving timestamped `recorder_segments` unchanged, and is refused while the
+recording is live;
 revert deletes the derived row and immediately restores raw display/copy/export.
 Session deletion cascades to the derived row.
 Clearing an inactive recording atomically renames final and partial CAF

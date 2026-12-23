@@ -47,6 +47,7 @@ import { useElapsedSeconds } from "./useElapsedSeconds";
 import { useIpcListeners } from "./useIpcListeners";
 import { useLiveCapture } from "./useLiveCapture";
 import { useMenuCommand } from "./useMenuCommand";
+import type { StreamingLlmWork } from "./useStreamingScreen";
 
 export function App() {
   const [status, setStatus] = useState<
@@ -58,6 +59,8 @@ export function App() {
   const [isStreamingOpen, setIsStreamingOpen] = useState(false);
   const [isRecorderOpen, setIsRecorderOpen] = useState(false);
   const [recorderStartPending, setRecorderStartPending] = useState(false);
+  const recorderPolishing = useState<number | null>(null);
+  const streamingWorkRef = useRef<StreamingLlmWork | null>(null);
   const capture = useLiveCapture();
   const isStreamingActive = capture === null || isLiveCaptureActive(capture);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -485,6 +488,8 @@ export function App() {
     meetingTranscriptionActive: transcribingId !== null,
     recorderStartPending,
     onRecorderStartPendingChange: setRecorderStartPending,
+    recorderPolishing,
+    streamingWorkRef,
     onSelectMeeting: () => setIsRecorderOpen(false),
     onCloseStreaming: () => setIsStreamingOpen(false),
     onSelectStreaming: () => {

@@ -1556,7 +1556,7 @@ describe("Recorder mode", () => {
     await act(async () => resolvePolish("Polished committed phrase."));
   });
 
-  it("discards a polish result when the user switches sessions while it is generated", async () => {
+  it("saves a polish result for its own recording when another one is open", async () => {
     const user = userEvent.setup();
     let resolvePolish!: (text: string) => void;
     vi.mocked(ipc.listRecorderSessions).mockResolvedValue([
@@ -1582,6 +1582,10 @@ describe("Recorder mode", () => {
     await user.click(screen.getByRole("button", { name: "Open Second note" }));
     await act(async () => resolvePolish("Polish for the first session"));
 
+    expect(ipc.acceptRecorderPolish).toHaveBeenCalledExactlyOnceWith(
+      SESSION.id,
+      "Polish for the first session",
+    );
     expect(
       screen.getByRole("textbox", { name: "Transcript segment 202" }),
     ).toHaveTextContent("Second phrase");

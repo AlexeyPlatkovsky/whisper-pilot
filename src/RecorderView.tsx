@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   acceptRecorderPolish,
   clearRecorderRecording,
@@ -48,7 +56,15 @@ import { useRecorderEdits } from "./useRecorderEdits";
 import { useRecordingPlayback } from "./useRecordingPlayback";
 import { groupWindowsIntoParagraphs } from "./paragraphs";
 
+/** The recording that is being prettified, and its setter. The job goes on while
+ * another mode is on screen. */
+export type RecorderPolishing = [
+  number | null,
+  Dispatch<SetStateAction<number | null>>,
+];
+
 interface RecorderViewProps {
+  polishing?: RecorderPolishing;
   exportFileType?: ExportFileType;
   onSelectMeeting: () => void;
   onSelectStreaming: () => void;
@@ -66,6 +82,7 @@ export function RecorderView({
   recorderStartPending = false,
   exportFileType = "plain_text",
   onRecorderStartPendingChange = () => {},
+  polishing,
 }: RecorderViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [sessions, setSessions] = useState<RecorderSessionSummary[]>([]);
@@ -75,7 +92,8 @@ export function RecorderView({
   const { partial, showPartial, clearPartial } = usePartialText();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [dialog, setDialog] = useState<LibraryDialog | null>(null);
-  const [polishingId, setPolishingId] = useState<number | null>(null);
+  const ownPolishing = useState<number | null>(null);
+  const [polishingId, setPolishingId] = polishing ?? ownPolishing;
   const [creatingDraft, setCreatingDraft] = useState(false);
   const [startPending, setStartPending] = useState(false);
   const partialRevision = useRef(-1);
@@ -234,7 +252,10 @@ export function RecorderView({
     snapshot === null ||
     meetingTranscriptionActive ||
     (snapshot.phase !== "idle" && snapshot.phase !== "error");
-  const selectedSessionCanStart = !active || active.status === "completed";
+  const activePolishing = active !== null && polishingId === active.id;
+  // A prettified text that comes after more speech would hide it.
+  const selectedSessionCanStart =
+    !active || (active.status === "completed" && !activePolishing);
   const canStart =
     selectedSessionCanStart &&
     !captureBusy &&
@@ -382,7 +403,6 @@ export function RecorderView({
     active?.status === "recording" ||
     active?.status === "finalizing" ||
     (ownsCapture && active?.id === snapshot?.session_id);
-  const activePolishing = polishingId === active?.id;
   // The model is process-wide single-flight even though the visible status is
   // owned by the recording which started the operation.
   const polishBusy = polishingId !== null;
@@ -424,7 +444,6 @@ export function RecorderView({
     setPolishingId(sessionId);
     try {
       const candidate = await generateRecorderPolish(sessionId);
-      if (activeId.current !== sessionId) return;
       const updated = await acceptRecorderPolish(sessionId, candidate);
       if (activeId.current === sessionId) {
         discardEdits();
@@ -580,7 +599,8 @@ export function RecorderView({
           editable={
             active?.status === "completed" &&
             !destructiveDisabled &&
-            !startPending
+            !startPending &&
+            !activePolishing
           }
           edits={edits}
           containerRef={containerRef}

@@ -151,6 +151,10 @@ A Meeting that is not being captured is **Finished** when it has text and
   stated reason when no LLM model is ready, when a prettified transcript is
   showing, or while a Prettify review is pending — and the reverse also holds:
   **Prettify** is disabled with a stated reason while Live Translation is on.
+- **Model jobs** (Craft MFU, Prettify) belong to their item. They go on, and stay
+  visible, while another item or mode is open; a cleaned text that waits for an
+  answer waits with its Meeting. Until the job ends, that item cannot be
+  continued: the result would hide or miss what is said next. Another item can.
   While live capture is active, capture-affecting transcript-header controls
   are unavailable. The MFU visibility switch remains enabled because it changes
   only layout, not capture. Transcription's header has none of these Meeting-only

@@ -3,6 +3,7 @@ import type { LiveCaptureSnapshot, StreamingSession } from "./ipc";
 import {
   INITIAL_STREAMING_SCREEN,
   liveSessionId,
+  openProposal,
   streamingScreenReducer,
   streamingWidgetStatus,
   type StreamingScreenAction,
@@ -189,5 +190,21 @@ describe("streamingScreenReducer", () => {
     expect(streamingWidgetStatus(run([opened(1)], failed)).label).toBe(
       "MFU Failed",
     );
+  });
+
+  it("keeps a Prettify proposal for its meeting until more is said there", () => {
+    const proposal = { id: 1, original: "so hi", cleaned: "Hi." };
+    const elsewhere = run([
+      opened(1),
+      { type: "workDone", id: 1, proposal },
+      opened(2),
+    ]);
+    expect(openProposal(elsewhere)).toBeNull();
+
+    const back = run([opened(1)], elsewhere);
+    expect(openProposal(back)).toEqual(proposal);
+
+    const spoken = run([{ type: "window", id: 1, window: phrase(9) }], back);
+    expect(openProposal(spoken)).toBeNull();
   });
 });

@@ -300,6 +300,7 @@ impl RecorderStore {
         Ok(transaction.commit()?)
     }
 
+    /// Refuses a live recording: the text would hide what is being said.
     pub fn upsert_polished(&self, session_id: RecorderSessionId, text: &str) -> Result<()> {
         db::change(
             &self.connection,
@@ -309,6 +310,7 @@ impl RecorderStore {
              WHERE EXISTS (
                  SELECT 1 FROM recorder_sessions
                  WHERE id = ?1 AND is_draft = 0
+                     AND status NOT IN ('recording', 'finalizing')
              ) AND EXISTS (
                  SELECT 1 FROM recorder_segments WHERE session_id = ?1
              )

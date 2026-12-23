@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useReducer, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useReducer,
+  useRef,
+  type RefObject,
+} from "react";
 import {
   acceptStreamingPrettify,
   clearStreamingSession,
@@ -26,6 +32,7 @@ import {
   INITIAL_STREAMING_SCREEN,
   isStreamingCaptureRunning,
   liveSessionId,
+  openProposal,
   streamingScreenReducer,
   type LlmWorkKind,
   type StreamingScreenAction,
@@ -36,11 +43,27 @@ import { useStreamingEdits } from "./useStreamingEdits";
 import { useStreamingSessionLibrary } from "./useStreamingSessionLibrary";
 import { useStreamingTranslationController } from "./useStreamingTranslationController";
 
+/** A model job of a meeting. It goes on while another mode is on screen. */
+export interface StreamingLlmWork {
+  id: number;
+  kind: LlmWorkKind;
+  startedAt: number;
+  outcome: Promise<StreamingScreenAction[]>;
+}
+
+type WorkResult = Pick<
+  Extract<StreamingScreenAction, { type: "workDone" }>,
+  "result" | "proposal"
+>;
+
 /** State and actions of the Meeting screen. Rust owns capture; this follows it. */
 export function useStreamingScreen({
   settingsOpen,
+  llmWorkRef,
 }: {
   settingsOpen: boolean;
+  /** Outlives the screen, so that the next one takes over the job. */
+  llmWorkRef: RefObject<StreamingLlmWork | null>;
 }) {
   const [state, dispatch] = useReducer(
     streamingScreenReducer,
@@ -288,53 +311,80 @@ export function useStreamingScreen({
     [flushEdits, refreshSessions, resetTranslation, showError],
   );
 
+  const isMountedRef = useRef(false);
+  /** Shows a job until it ends, and then its outcome. */
+  const followWork = useCallback(
+    async (work: StreamingLlmWork) => {
+      const { id, kind, startedAt } = work;
+      dispatch({ type: "workStarted", id, kind, now: startedAt });
+      const outcome = await work.outcome;
+      if (!isMountedRef.current || llmWorkRef.current !== work) return;
+      llmWorkRef.current = null;
+      outcome.forEach(dispatch);
+    },
+    [llmWorkRef],
+  );
+  useEffect(() => {
+    isMountedRef.current = true;
+    if (llmWorkRef.current) void followWork(llmWorkRef.current);
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, [followWork, llmWorkRef]);
+
   /** Runs one model job for the open meeting and shows its result there. */
   const runLlmWork = useCallback(
     async (
       kind: LlmWorkKind,
-      job: (id: number) => Promise<ResultOfWork>,
+      job: (id: number) => Promise<WorkResult>,
       isReported = true,
     ) => {
       const { id } = stateRef.current;
-      if (id === null) return;
-      dispatch({ type: "workStarted", id, kind, now: Date.now() });
-      try {
-        await flushEdits();
-        dispatch({ type: "workDone", id, result: await job(id) });
-      } catch (reason) {
-        if (isReported)
-          dispatch({ type: "workFailed", id, kind, error: String(reason) });
-        else {
-          dispatch({ type: "workDone", id });
-          showError(reason, id);
+      if (id === null || llmWorkRef.current) return;
+      const run = async (): Promise<StreamingScreenAction[]> => {
+        try {
+          await flushEdits();
+          return [{ type: "workDone", id, ...(await job(id)) }];
+        } catch (reason) {
+          const error = String(reason);
+          return isReported
+            ? [{ type: "workFailed", id, kind, error }]
+            : [
+                { type: "workDone", id },
+                { type: "error", id, error },
+              ];
         }
-      }
+      };
+      const work = { id, kind, startedAt: Date.now(), outcome: run() };
+      llmWorkRef.current = work;
+      await followWork(work);
     },
-    [flushEdits, showError],
+    [flushEdits, followWork, llmWorkRef],
   );
 
   const craftMfu = useCallback(
     () =>
       runLlmWork("craft", async (id) => ({
-        mfu: (await generateStreamingMfu(id)).mfu ?? null,
+        result: { mfu: (await generateStreamingMfu(id)).mfu ?? null },
       })),
     [runLlmWork],
   );
   const prettify = useCallback(() => {
     const original = plainTranscript(stateRef.current.windows);
     return runLlmWork("prettify", async (id) => ({
-      proposal: { original, cleaned: await generateStreamingPrettify(id) },
+      proposal: { id, original, cleaned: await generateStreamingPrettify(id) },
     }));
   }, [runLlmWork]);
   const acceptPrettify = useCallback(async () => {
-    const { proposal } = stateRef.current;
+    const proposal = openProposal(stateRef.current);
     if (!proposal) return;
-    const accept = async (id: number) => ({
-      prettified:
-        (await acceptStreamingPrettify(id, proposal.cleaned)).prettified_text ??
-        null,
-      proposal: null,
-    });
+    const accept = async (id: number) => {
+      const accepted = await acceptStreamingPrettify(id, proposal.cleaned);
+      return {
+        result: { prettified: accepted.prettified_text ?? null },
+        proposal: null,
+      };
+    };
     await runLlmWork("prettify", accept, false);
   }, [runLlmWork]);
   const revertPrettify = useCallback(
@@ -342,8 +392,10 @@ export function useStreamingScreen({
       runLlmWork(
         "prettify",
         async (id) => ({
-          prettified:
-            (await revertStreamingPrettify(id)).prettified_text ?? null,
+          result: {
+            prettified:
+              (await revertStreamingPrettify(id)).prettified_text ?? null,
+          },
         }),
         false,
       ),
@@ -356,6 +408,7 @@ export function useStreamingScreen({
 
   return {
     state,
+    proposal: openProposal(state),
     isRunning: isStreamingCaptureRunning(state),
     liveId: liveSessionId(state),
     sessions,
@@ -379,8 +432,3 @@ export function useStreamingScreen({
 }
 
 export type StreamingScreen = ReturnType<typeof useStreamingScreen>;
-
-type ResultOfWork = Extract<
-  StreamingScreenAction,
-  { type: "workDone" }
->["result"];

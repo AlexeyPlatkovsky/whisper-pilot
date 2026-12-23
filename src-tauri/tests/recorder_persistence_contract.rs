@@ -283,6 +283,7 @@ fn recorder_polish_round_trips_reverts_and_cascades_without_mutating_segments() 
         )
         .unwrap();
 
+    store.mark_recoverable(recorder.id, "test fixture").unwrap();
     store
         .upsert_polished(recorder.id, "Отправь это Alex в 15:30.")
         .unwrap();
@@ -688,10 +689,10 @@ fn clearing_a_recorder_removes_audio_and_text_but_retains_an_empty_draft() {
             },
         )
         .unwrap();
+    store.mark_recoverable(recorder.id, "test fixture").unwrap();
     store
         .upsert_polished(recorder.id, "prettified transcript")
         .unwrap();
-    store.mark_recoverable(recorder.id, "test fixture").unwrap();
 
     store.clear_recording(recorder.id).unwrap();
 
@@ -726,6 +727,22 @@ fn a_late_polish_accept_cannot_restore_content_after_clear() {
 
     assert!(store.upsert_polished(recorder.id, "late polish").is_err());
     assert_eq!(store.get_polished(recorder.id).unwrap(), None);
+}
+
+#[test]
+fn a_prettified_text_does_not_hide_a_live_recording() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "Live", 10, 48_000);
+    let segment = NewRecorderSegment {
+        start_sample: 0,
+        end_sample: 48_000,
+        text: "said now".into(),
+        language: "en".into(),
+    };
+    store.append_segment(recorder.id, segment).unwrap();
+
+    assert!(store.upsert_polished(recorder.id, "said before").is_err());
 }
 
 #[test]
@@ -765,10 +782,10 @@ fn failed_audio_cleanup_keeps_the_recorder_text_and_non_draft_state() {
             },
         )
         .unwrap();
+    store.mark_recoverable(recorder.id, "test fixture").unwrap();
     store
         .upsert_polished(recorder.id, "must survive too")
         .unwrap();
-    store.mark_recoverable(recorder.id, "test fixture").unwrap();
     fs::create_dir_all(&recorder.audio_path).unwrap();
 
     assert!(store.clear_recording(recorder.id).is_err());
@@ -912,6 +929,7 @@ fn quality_pass_replaces_live_segments_atomically_and_clears_stale_polish() {
             },
         )
         .unwrap();
+    store.mark_recoverable(recorder.id, "test fixture").unwrap();
     store
         .upsert_polished(recorder.id, "stale polished text")
         .unwrap();

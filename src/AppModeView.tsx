@@ -1,8 +1,9 @@
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { ExportFileType } from "./export";
-import { RecorderView } from "./RecorderView";
+import { RecorderView, type RecorderPolishing } from "./RecorderView";
 import { SettingsLayer } from "./SettingsLayer";
 import { StreamingView } from "./StreamingView";
+import type { StreamingLlmWork } from "./useStreamingScreen";
 
 /** Owns mutually exclusive top-level workspace modes; App retains their state. */
 export function AppModeView({
@@ -12,6 +13,8 @@ export function AppModeView({
   meetingTranscriptionActive,
   recorderStartPending,
   onRecorderStartPendingChange,
+  recorderPolishing,
+  streamingWorkRef,
   onSelectMeeting,
   onCloseStreaming,
   onSelectStreaming,
@@ -25,6 +28,8 @@ export function AppModeView({
   meetingTranscriptionActive: boolean;
   recorderStartPending: boolean;
   onRecorderStartPendingChange: Dispatch<SetStateAction<boolean>>;
+  recorderPolishing: RecorderPolishing;
+  streamingWorkRef: RefObject<StreamingLlmWork | null>;
   onSelectMeeting: () => void;
   onCloseStreaming: () => void;
   onSelectStreaming: () => void;
@@ -43,6 +48,7 @@ export function AppModeView({
           meetingTranscriptionActive={meetingTranscriptionActive}
           recorderStartPending={recorderStartPending}
           onRecorderStartPendingChange={onRecorderStartPendingChange}
+          polishing={recorderPolishing}
         />
         <SettingsLayer open={settingsOpen} overlay onClose={onCloseSettings} />
       </>
@@ -58,6 +64,7 @@ export function AppModeView({
           onOpenSettings={onOpenSettings}
           meetingTranscriptionActive={meetingTranscriptionActive}
           onSelectRecorder={onSelectRecorder}
+          llmWorkRef={streamingWorkRef}
         />
         <SettingsLayer open={settingsOpen} overlay onClose={onCloseSettings} />
       </>
