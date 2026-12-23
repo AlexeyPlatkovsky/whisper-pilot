@@ -6,6 +6,7 @@ import { LibrarySidebar } from "./LibrarySidebar";
 import type { LibraryDialog } from "./LibraryDialogs";
 import { FindBar } from "./FindBar";
 import { ToggleSwitch } from "./ToggleSwitch";
+import { GrowingTextarea } from "./GrowingTextarea";
 import { Icon } from "./Icon";
 import { ActionIcon } from "./ActionIcon";
 import { CopyButton } from "./CopyButton";
@@ -371,11 +372,10 @@ export function TranscriptionWorkspace({
                           </span>
                         </div>
                         {editingSegmentIndex === i ? (
-                          <textarea
+                          <GrowingTextarea
                             autoFocus
                             className="wp-speaker-text"
                             value={seg.text}
-                            rows={1}
                             aria-label={`Transcript segment ${i + 1}`}
                             onChange={(e) => editSegment(i, e.target.value)}
                             onBlur={() => setEditingSegmentIndex(null)}

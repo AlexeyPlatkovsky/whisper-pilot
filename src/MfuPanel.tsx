@@ -1,3 +1,4 @@
+import { GrowingTextarea } from "./GrowingTextarea";
 import { Icon } from "./Icon";
 
 export interface MfuText {
@@ -36,11 +37,10 @@ export function MfuPanel({
           {SECTIONS.map(([field, heading]) => (
             <section className="wp-mfu-section" key={field}>
               <h3 className="wp-mfu-heading">{heading}</h3>
-              <textarea
+              <GrowingTextarea
                 className="wp-mfu-text wp-mfu-textarea"
                 aria-label={heading}
                 value={mfu[field]}
-                rows={1}
                 onChange={(event) => onEdit(field, event.target.value)}
                 disabled={disabled}
               />
