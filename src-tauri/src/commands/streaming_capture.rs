@@ -152,6 +152,7 @@ impl LiveMeeting {
         let _guard = OnPanic(|| {
             let _ = mark_stopped(app_support_dir, self.id);
             self.fail("Meeting stopped because of an internal error.");
+            self.announce_end();
         });
         let mut is_clean = true;
         let mut fail = |message: &str| {
@@ -179,11 +180,15 @@ impl LiveMeeting {
             log::error!("Meeting {}: its end could not be saved: {error}", self.id);
             fail("Meeting stopped, but its final status could not be saved.");
         }
-        if !is_clean {
-            return;
+        if is_clean {
+            live_capture::finish(&self.app, self.generation);
         }
-        live_capture::finish(&self.app, self.generation);
         drop(claim);
+        self.announce_end();
+    }
+
+    /// Only now the stored status is final.
+    fn announce_end(&self) {
         self.emit(
             "streaming_session_ended",
             StreamingSessionEndedEvent {

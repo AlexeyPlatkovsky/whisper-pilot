@@ -89,6 +89,10 @@ pub(crate) async fn start_recorder_impl(
         Err(error) => {
             let error = undo_start(&store, session.id, origin, error);
             live_capture::abandon_start(&app, generation, &error);
+            if origin != Origin::New {
+                // A view may have read the recording in the state of the start.
+                emit_session(&app, &app_support_dir, session.id);
+            }
             return Err(error);
         }
     };

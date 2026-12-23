@@ -172,7 +172,8 @@ convention as the persisted row). `streaming_sources { session_id, mic,
 system_audio }` fires once, right after a session starts. The compatibility
 payload is always `mic: false, system_audio: true` for supported Meeting
 capture. `streaming_session_ended { session_id }` fires once the decode
-loop has fully ended after `stop_streaming_session`.
+loop has fully ended and the final status is saved, after
+`stop_streaming_session` and after a failure.
 
 **Recorder events:** `recorder_partial { session_id, revision, text }` replaces
 the one provisional phrase; `recorder_segment_committed` and

@@ -16,7 +16,7 @@ fn emit(app: &AppHandle, snapshot: LiveCaptureSnapshot) {
     let _ = app.emit("live_capture_state", snapshot);
 }
 
-/// `src/ipc.ts` knows this text: Stop during a start is no error to show.
+/// `src/liveCaptureState.ts` knows this text: Stop during a start is no error to show.
 fn cancelled() -> AppError {
     AppError::Capture("the start was cancelled".into())
 }
@@ -115,8 +115,16 @@ pub(super) fn finish(app: &AppHandle, generation: u64) {
 
 #[cfg(test)]
 mod tests {
-    use super::OnPanic;
+    use super::{cancelled, OnPanic};
     use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    #[test]
+    fn the_ui_knows_the_text_of_a_cancelled_start() {
+        let ui = include_str!("../../../src/liveCaptureState.ts");
+        let known = ui.split('"').find(|text| text.contains("cancelled"));
+
+        assert!(cancelled().to_string().contains(known.unwrap()));
+    }
 
     #[test]
     fn a_worker_that_panics_ends_its_capture_and_one_that_returns_does_not() {

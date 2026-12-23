@@ -81,9 +81,8 @@ pub(crate) struct StreamingSourcesEvent {
     pub(crate) system_audio: bool,
 }
 
-/// Emitted once the decode loop ends (`streaming_session_ended`) — either
-/// because `stop_streaming_session` dropped the capture, or (not yet
-/// possible in v1: no auto-timeout) it ended on its own.
+/// Emitted once the decode loop has ended, after Stop or a failure, and the
+/// final status is saved (`streaming_session_ended`).
 #[cfg(target_os = "macos")]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct StreamingSessionEndedEvent {
