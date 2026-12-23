@@ -18,7 +18,6 @@ import {
   recoverRecorderSession,
   renameRecorderSession,
   revertRecorderPolish,
-  saveTextDialog,
   stopRecorderSession,
   updateRecorderSegment,
   type LiveCaptureSnapshot,
@@ -44,6 +43,7 @@ import {
   startRecorderCaptureAction,
 } from "./recorderCaptureActions";
 import { RecorderTranscriptPanel } from "./RecorderTranscriptPanel";
+import { copyContent, saveExport, type ExportFileType } from "./export";
 import { formatElapsedClock } from "./format";
 import { type StablePartial } from "./partialStability";
 import { useRecorderEventListeners } from "./useRecorderEventListeners";
@@ -51,6 +51,7 @@ import { groupWindowsIntoParagraphs } from "./paragraphs";
 const AUTOSCROLL_RESUME_THRESHOLD_PX = 48;
 
 interface RecorderViewProps {
+  exportFileType?: ExportFileType;
   onSelectMeeting: () => void;
   onSelectStreaming: () => void;
   onOpenSettings: () => void;
@@ -65,6 +66,7 @@ export function RecorderView({
   onOpenSettings,
   meetingTranscriptionActive,
   recorderStartPending = false,
+  exportFileType = "plain_text",
   onRecorderStartPendingChange = () => {},
 }: RecorderViewProps) {
   const [sessions, setSessions] = useState<RecorderSessionSummary[]>([]);
@@ -509,7 +511,15 @@ export function RecorderView({
         .join("\n\n"),
     [segmentEdits, transcriptParagraphs],
   );
-  const transcript = active?.polished_text ?? rawTranscript;
+  const exportDocument = {
+    title: active?.title ?? "",
+    text: active?.polished_text ?? rawTranscript,
+    cues: (active?.segments ?? []).map((segment) => ({
+      start_ms: (segment.start_sample / active!.sample_rate) * 1000,
+      end_ms: (segment.end_sample / active!.sample_rate) * 1000,
+      text: segmentEdits[segment.id] ?? segment.text,
+    })),
+  };
   const hasPendingSegmentEdits = Object.keys(segmentEdits).length > 0;
   const destructiveDisabled =
     active?.status === "recording" ||
@@ -549,7 +559,7 @@ export function RecorderView({
     if (!active) return;
     setError(null);
     try {
-      await saveTextDialog(transcript, `${active.title}.txt`);
+      await saveExport(exportFileType, exportDocument);
     } catch (reason) {
       setError(String(reason));
     }
@@ -622,7 +632,7 @@ export function RecorderView({
         destructiveDisabled={destructiveDisabled}
         widget={widget}
         elapsedLabel={formatElapsedClock(elapsed)}
-        transcript={transcript}
+        transcript={copyContent(exportFileType, exportDocument)}
         rawTranscript={rawTranscript}
         canStart={canStart}
         canStop={canStop}

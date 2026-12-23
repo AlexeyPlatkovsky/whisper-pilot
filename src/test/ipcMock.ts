@@ -12,6 +12,7 @@ export const mockCreateIpc = () => ({
   listMeetings: vi.fn(),
   openMeeting: vi.fn(),
   renameMeeting: vi.fn(),
+  listTranscriptPhrases: vi.fn(async () => []),
   nameSpeaker: vi.fn(),
   updateSegment: vi.fn(),
   updateMfu: vi.fn(),

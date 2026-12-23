@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import type { ExportFileType } from "./export";
 import { RecorderView } from "./RecorderView";
 import { SettingsLayer } from "./SettingsLayer";
 import { StreamingView } from "./StreamingView";
@@ -6,6 +7,7 @@ import { StreamingView } from "./StreamingView";
 /** Owns mutually exclusive top-level workspace modes; App retains their state. */
 export function AppModeView({
   mode,
+  exportFileType,
   settingsOpen,
   meetingTranscriptionActive,
   recorderStartPending,
@@ -18,6 +20,7 @@ export function AppModeView({
   onCloseSettings,
 }: {
   mode: "recorder" | "streaming" | "settings";
+  exportFileType: ExportFileType;
   settingsOpen: boolean;
   meetingTranscriptionActive: boolean;
   recorderStartPending: boolean;
@@ -33,6 +36,7 @@ export function AppModeView({
     return (
       <>
         <RecorderView
+          exportFileType={exportFileType}
           onSelectMeeting={onSelectMeeting}
           onSelectStreaming={onSelectStreaming}
           onOpenSettings={onOpenSettings}
@@ -48,6 +52,7 @@ export function AppModeView({
     return (
       <>
         <StreamingView
+          exportFileType={exportFileType}
           settingsOpen={settingsOpen}
           onClose={onCloseStreaming}
           onOpenSettings={onOpenSettings}

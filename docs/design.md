@@ -446,12 +446,10 @@ All choices persist across restarts.
 
 ### Export (M2)
 
-1. Settings → Export sets the file type (Markdown or plain text) once; **Save**
-   then writes the transcript (and, for Markdown, the MFU when present) to a
-   chosen destination in that format, and the header **copy** action copies
-   the same rendering to the clipboard (WP-15). Plain text stays
-   transcript-only, matching the pre-WP-15 rendering; Markdown adds `#`/`##`
-   headers, bold speaker labels, and `[m:ss]` timestamps.
+1. Settings → Export sets the file type once for all three modes: plain text,
+   Markdown, or subtitles (SRT, WebVTT).
+2. **Export** writes the open item in that type; **Copy** puts the same text on
+   the clipboard, or the plain text when the type is a subtitle one.
 
 ## States
 

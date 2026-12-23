@@ -615,7 +615,7 @@ describe("StreamingView — events", () => {
       screen.getByRole("button", { name: "Copy transcript" }),
     ).toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "Export as Markdown" }),
+      screen.getByRole("button", { name: "Export transcript" }),
     ).toBeDisabled();
   });
 
@@ -874,7 +874,7 @@ describe("StreamingView — events", () => {
     vi.mocked(ipc.listStreamingSessions).mockResolvedValue([SESSION_A]);
     vi.mocked(ipc.openStreamingSession).mockResolvedValue(
       openedSession({
-        title: "Team Standup",
+        title: "Созвон: Team",
         windows: [
           {
             window_index: 0,
@@ -887,16 +887,22 @@ describe("StreamingView — events", () => {
         ],
       }),
     );
-    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+    render(
+      <StreamingView
+        exportFileType="markdown"
+        onClose={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />,
+    );
     await user.click(await screen.findByText("Standup"));
 
     await user.click(
-      await screen.findByRole("button", { name: "Export as Markdown" }),
+      await screen.findByRole("button", { name: "Export transcript" }),
     );
 
     expect(ipc.saveTextDialog).toHaveBeenCalledWith(
-      "# Team Standup\n\nhello there\n",
-      "Team Standup.md",
+      "# Созвон: Team\n\nhello there\n",
+      "Созвон Team.md",
     );
   });
 
@@ -956,7 +962,7 @@ describe("StreamingView — events", () => {
     await user.click(await screen.findByText("Standup"));
 
     await user.click(
-      await screen.findByRole("button", { name: "Export as Markdown" }),
+      await screen.findByRole("button", { name: "Export transcript" }),
     );
 
     expect(await screen.findByText(/disk full/)).toBeInTheDocument();

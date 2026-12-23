@@ -1,6 +1,10 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { hasStreamingTranslations, renderStreamingPaired } from "./export";
-import { saveTextDialog } from "./ipc";
+import {
+  copyContent,
+  meetingText,
+  saveExport,
+  type ExportFileType,
+} from "./export";
 import { MfuPanel } from "./MfuPanel";
 import { groupWindowsIntoParagraphs } from "./paragraphs";
 import {
@@ -11,12 +15,7 @@ import { StreamingHeader } from "./StreamingHeader";
 import { StreamingInfoBar } from "./StreamingInfoBar";
 import { streamingWidgetStatus } from "./streamingScreen";
 import { StreamingSidebar } from "./StreamingSidebar";
-import {
-  fileNameFor,
-  formatClockTime,
-  plainTranscript,
-  toMarkdown,
-} from "./streamingText";
+import { formatClockTime, plainTranscript } from "./streamingText";
 import { StreamingTranscriptPanel } from "./StreamingTranscriptPanel";
 import { useElapsedSeconds } from "./useElapsedSeconds";
 import { useFollowTail } from "./useFollowTail";
@@ -32,7 +31,9 @@ export function StreamingView({
   onSelectRecorder,
   meetingTranscriptionActive = false,
   settingsOpen = false,
+  exportFileType = "plain_text",
 }: {
+  exportFileType?: ExportFileType;
   settingsOpen?: boolean;
   onClose: () => void;
   onOpenSettings: () => void;
@@ -70,19 +71,26 @@ export function StreamingView({
 
   const plainText = useMemo(() => plainTranscript(windows), [windows]);
   const { translationEnabled, translations, targetLanguage } = translation;
-  const exportText = useMemo(() => {
-    if (prettified !== null) return prettified;
+  const exportDocument = useMemo(() => {
     const isPaired =
       translationEnabled &&
-      (hasStreamingTranslations(translations) ||
-        windows.some((window) => !window.outcome_ok));
-    return isPaired
-      ? renderStreamingPaired(paragraphs, translations, targetLanguage)
-      : plainText;
+      (translations.size > 0 || windows.some((window) => !window.outcome_ok));
+    return {
+      title: state.title,
+      text:
+        prettified ??
+        meetingText(
+          paragraphs,
+          isPaired ? { entries: translations, language: targetLanguage } : null,
+        ),
+      mfu: state.mfu,
+      cues: windows.filter((window) => window.outcome_ok),
+    };
   }, [
     paragraphs,
-    plainText,
     prettified,
+    state.mfu,
+    state.title,
     targetLanguage,
     translationEnabled,
     translations,
@@ -92,10 +100,7 @@ export function StreamingView({
   async function handleExport() {
     showError(null);
     try {
-      await saveTextDialog(
-        toMarkdown(state.title, exportText),
-        fileNameFor(state.title),
-      );
+      await saveExport(exportFileType, exportDocument);
     } catch (reason) {
       showError(reason);
     }
@@ -160,7 +165,7 @@ export function StreamingView({
         elapsed={elapsed}
         widget={widget}
         windowsCount={windows.length}
-        exportText={exportText}
+        exportText={copyContent(exportFileType, exportDocument)}
         hasText={hasText}
         craftDisabled={isLocked || !hasSpeech || work !== null}
         canClear={

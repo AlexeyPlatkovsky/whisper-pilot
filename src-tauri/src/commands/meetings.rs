@@ -2,7 +2,7 @@
 //! auto-save transcript segment and MFU edits.
 
 use crate::error::Result;
-use crate::meetings::{MeetingDto, MeetingSummaryDto};
+use crate::meetings::{MeetingDto, MeetingSummaryDto, SegmentDto};
 use crate::state::{app_data_dir, now_ms};
 use crate::store::MeetingMfu;
 
@@ -51,6 +51,12 @@ pub(crate) fn update_segment(
     text: String,
 ) -> Result<MeetingDto> {
     crate::meetings::update_segment(&app_data_dir(&app)?, id, index, text)
+}
+
+/// The transcript in the pieces it was decoded in, for subtitles.
+#[tauri::command]
+pub(crate) fn list_transcript_phrases(app: tauri::AppHandle, id: i64) -> Result<Vec<SegmentDto>> {
+    crate::meetings::list_transcript_phrases(&app_data_dir(&app)?, id)
 }
 
 /// Name a speaker of the current transcript.

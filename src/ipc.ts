@@ -60,6 +60,11 @@ export function openMeeting(id: number): Promise<Meeting> {
   return invoke<Meeting>("open_meeting", { id });
 }
 
+/** The transcript in the pieces it was decoded in, not merged by speaker. */
+export function listTranscriptPhrases(id: number): Promise<Segment[]> {
+  return invoke<Segment[]>("list_transcript_phrases", { id });
+}
+
 export function renameMeeting(id: number, title: string): Promise<Meeting> {
   return invoke<Meeting>("rename_meeting", { id, title });
 }

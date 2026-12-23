@@ -55,34 +55,59 @@ pub struct MeetingDto {
 /// coalesced block instead of merging.
 const COALESCE_GAP_TOLERANCE_MS: i64 = 1_000;
 
-/// Merge consecutive `segments` that share the same present `speaker_id` into
-/// single display blocks: text joined with a space, spanning the first
-/// segment's `start_ms` to the last segment's `end_ms`. A gap larger than
-/// `COALESCE_GAP_TOLERANCE_MS` between same-speaker segments starts a new
-/// block. Segments with `speaker_id: None` are never merged with each other
-/// or a neighboring speaker, so a diarization failure never fabricates false
-/// turn continuity. Read-time/display transform only — the caller's
-/// underlying stored rows are untouched.
-pub(crate) fn coalesce_by_speaker(segments: Vec<SegmentDto>) -> Vec<SegmentDto> {
-    let mut coalesced: Vec<SegmentDto> = Vec::with_capacity(segments.len());
+/// Split `segments` into the blocks the workspace shows: consecutive segments
+/// of one present speaker, without a gap larger than
+/// `COALESCE_GAP_TOLERANCE_MS`. Segments with `speaker_id: None` stay alone, so
+/// a diarization failure never fabricates false turn continuity.
+pub(crate) fn group_by_speaker(segments: Vec<SegmentDto>) -> Vec<Vec<SegmentDto>> {
+    let mut blocks: Vec<Vec<SegmentDto>> = Vec::new();
     for segment in segments {
-        let merged = match (coalesced.last_mut(), segment.speaker_id) {
-            (Some(prev), Some(id))
-                if prev.speaker_id == Some(id)
-                    && segment.start_ms - prev.end_ms <= COALESCE_GAP_TOLERANCE_MS =>
-            {
-                prev.end_ms = segment.end_ms;
-                prev.text.push(' ');
-                prev.text.push_str(&segment.text);
-                true
-            }
-            _ => false,
-        };
-        if !merged {
-            coalesced.push(segment);
+        match blocks.last_mut() {
+            Some(block) if continues(block, &segment) => block.push(segment),
+            _ => blocks.push(vec![segment]),
         }
     }
-    coalesced
+    blocks
+}
+
+fn continues(block: &[SegmentDto], segment: &SegmentDto) -> bool {
+    block.last().is_some_and(|last| {
+        segment.speaker_id.is_some()
+            && last.speaker_id == segment.speaker_id
+            && segment.start_ms - last.end_ms <= COALESCE_GAP_TOLERANCE_MS
+    })
+}
+
+/// One segment for a whole block, from its first `start_ms` to its last
+/// `end_ms`.
+pub(crate) fn merge_block(block: &[SegmentDto]) -> Option<SegmentDto> {
+    let (first, last) = (block.first()?, block.last()?);
+    let texts: Vec<&str> = block.iter().map(|segment| segment.text.as_str()).collect();
+    Some(SegmentDto {
+        start_ms: first.start_ms,
+        end_ms: last.end_ms,
+        text: texts.join(" "),
+        speaker_id: first.speaker_id,
+    })
+}
+
+/// Read-time/display transform only; the stored rows stay as they are.
+fn coalesce_by_speaker(segments: Vec<SegmentDto>) -> Vec<SegmentDto> {
+    group_by_speaker(segments)
+        .iter()
+        .filter_map(|block| merge_block(block))
+        .collect()
+}
+
+impl From<crate::store::StoredSegment> for SegmentDto {
+    fn from(segment: crate::store::StoredSegment) -> Self {
+        Self {
+            start_ms: segment.start_ms,
+            end_ms: segment.end_ms,
+            text: segment.text,
+            speaker_id: segment.speaker_id,
+        }
+    }
 }
 
 pub(crate) fn to_dto(
@@ -91,15 +116,7 @@ pub(crate) fn to_dto(
     mfu: Option<MeetingMfu>,
     speaker_names: SpeakerNames,
 ) -> crate::error::Result<MeetingDto> {
-    let segments = segments
-        .into_iter()
-        .map(|segment| SegmentDto {
-            start_ms: segment.start_ms,
-            end_ms: segment.end_ms,
-            text: segment.text,
-            speaker_id: segment.speaker_id,
-        })
-        .collect();
+    let segments = segments.into_iter().map(SegmentDto::from).collect();
     let source_missing = meeting
         .source_path
         .as_ref()

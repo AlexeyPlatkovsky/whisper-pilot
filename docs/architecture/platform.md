@@ -67,39 +67,35 @@ into place. Oversized or hash-mismatched partials are removed.
 
 ## Export
 
-**As actually built, not as originally planned:** there is no `export.rs`
-Rust module. A Transcription's transcript (and, for Markdown, its MFU) is
-rendered client-side and written to a user-chosen destination via the
-generic `save_text_dialog(content, default_name)` command — `save_text_dialog`
-itself is format-agnostic; it just writes whatever string it is given.
+The text is rendered in the front end and written by the generic
+`save_text_dialog(content, default_name)` command, which does not know the
+format. All three modes share `src/export.ts` and the persisted
+`export_file_type` setting (Settings → Export):
 
-**Transcription export** (`src/export.ts`, WP-15/WP-24): a persisted
-`export_file_type` setting (`"plain_text"` | `"markdown"`, Settings → Export)
-selects the rendering. `renderForExport` is the one function both **Save**
-(`handleSave`) and the header **copy** action (`CopyButton`,
-`src/CopyButton.tsx`) call, so file export and clipboard copy can
-never render differently. Plain text (`renderPlainText`) is unchanged from
-before this setting existed — transcript only, `"Label: text"` per line, no
-MFU. Markdown (`renderMarkdown`) adds a `# Transcript` heading, bold speaker
-labels, `[m:ss]` timestamps, and — only when the item has MFU — a
-`## MFU` section with one `### <field>` subsection per non-empty MFU
-field.
+| Value        | Content                                                                     |
+| ------------ | --------------------------------------------------------------------------- |
+| `plain_text` | The transcript as the screen shows it                                       |
+| `markdown`   | A title heading, the transcript and the filled MFU sections                 |
+| `srt`, `vtt` | Subtitles: the original phrases with their times, and the speaker's changes |
 
-Meeting's export/copy (WP-74, `StreamingView.tsx`) is a separate,
-older implementation following the same real pattern — render client-side,
-reuse `save_text_dialog` — but does not share `export.ts`'s rendering or its
-file-type setting. Both screens' **Copy** buttons share `CopyButton`
-(`src/CopyButton.tsx`), which calls `navigator.clipboard.writeText` directly
-(no Tauri clipboard plugin was added — the web API works in the WKWebView and
-avoids a new plugin/capability-permission surface for a one-line need) and
-confirms a successful write with a transient checked button state plus a
-top-center "Copied" toast that rolls back automatically after ~2.5
-seconds;
-**Export** always renders a minimal Markdown document (`# title` - the plain
-transcript) through `save_text_dialog`. Both reuse `windowText`'s
-`[unavailable]` marker for a fail-open window, so exported output matches
-what the live view showed rather than silently dropping or blanking a failed
-span.
+Each mode prepares an `ExportDocument`: a title, the text, the MFU and the
+timed phrases. A Transcription has one line for each speaker block (`Name:
+text`, with times in Markdown). A Meeting and a recording have paragraphs, or
+the accepted Prettify text instead; while Live Translation is on, a Meeting's
+paragraphs are followed by their translations. `[unavailable]` marks a phrase
+that could not be decoded, as on the screen, and is left out of subtitles.
+
+Subtitles need shorter pieces than the blocks on the screen, which can last for
+minutes. A Transcription therefore takes the stored rows
+(`list_transcript_phrases`), and `src/subtitles.ts` cuts every phrase longer
+than 84 characters at punctuation or a space, sharing its time among the parts
+by length: words have no times of their own.
+
+Copy (`src/CopyButton.tsx`) puts the same rendering on the clipboard, or the
+plain text when the format is a subtitle one. It calls
+`navigator.clipboard.writeText` directly and confirms with a checked button and
+a "Copied" toast for about 2.5 seconds. File names keep letters of any language
+and lose only what a file name cannot hold.
 
 ## IPC Contract
 
@@ -117,6 +113,7 @@ span.
 | `clear_meeting(id)`                                                                                | Clear Transcription segments and MFU while retaining the library item and attached source                                                                                                                                                                                                                                                        | M2                    |
 | `update_segment(meeting, seg, text)` / `update_mfu(meeting, MFU)`                                  | Auto-saved edits                                                                                                                                                                                                                                                                                                                                 | M2/M3                 |
 | `name_speaker(id, speaker_id, name)`                                                               | Name a speaker of the current transcript; an empty name restores the number. Stored with the order of speaker turns it was given for                                                                                                                                                                                                             | —                     |
+| `list_transcript_phrases(id)`                                                                      | The transcript in the pieces it was decoded in, for subtitles                                                                                                                                                                                                                                                                                    | —                     |
 | `save_text_dialog(content, default_name)`                                                          | Let the renderer export prepared transcript or MFU text through the native save dialog                                                                                                                                                                                                                                                           | M2                    |
 | `diarize_meeting(id)`                                                                              | Produce + merge speaker turns                                                                                                                                                                                                                                                                                                                    | M2                    |
 | `get_settings()` / `set_setting(key, value)`                                                       | Read/update settings (theme, ui_language, active model)                                                                                                                                                                                                                                                                                          | M2                    |

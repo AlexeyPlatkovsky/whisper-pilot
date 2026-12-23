@@ -195,8 +195,34 @@ describe("App — file handling", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(ipc.saveTextDialog).toHaveBeenCalledWith(
-      "# Transcript\n\n[0:00] Hello",
+      "# New Transcription\n\n[0:00] Hello\n",
       "meeting.md",
+    );
+  });
+
+  it("makes subtitles from the decoded phrases and not from the merged blocks", async () => {
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    vi.mocked(ipc.getSettings).mockResolvedValue({
+      theme: "system",
+      ui_language: "en",
+      active_model_diarization: "none",
+      export_file_type: "srt",
+    });
+    vi.mocked(ipc.listTranscriptPhrases).mockResolvedValue([
+      { start_ms: 0, end_ms: 400, text: "Hel", speaker_id: 0 },
+      { start_ms: 400, end_ms: 1000, text: "lo", speaker_id: 0 },
+    ]);
+    const user = userEvent.setup();
+    render(<App />);
+    await waitForAddFileEnabled();
+    await chooseAndTranscribe(user);
+    await screen.findByText("Hello");
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(ipc.saveTextDialog).toHaveBeenCalledWith(
+      "1\n00:00:00,000 --> 00:00:00,400\nSpeaker 1: Hel\n\n2\n00:00:00,400 --> 00:00:01,000\nlo\n",
+      "meeting.srt",
     );
   });
 
@@ -222,7 +248,9 @@ describe("App — file handling", () => {
 
     await user.click(screen.getByRole("button", { name: "Copy transcript" }));
 
-    expect(writeText).toHaveBeenCalledWith("# Transcript\n\n[0:00] Hello");
+    expect(writeText).toHaveBeenCalledWith(
+      "# New Transcription\n\n[0:00] Hello\n",
+    );
   });
 });
 

@@ -1290,11 +1290,11 @@ describe("StreamingView", () => {
       ).toBeInTheDocument();
 
       await user.click(
-        screen.getByRole("button", { name: "Export as Markdown" }),
+        screen.getByRole("button", { name: "Export transcript" }),
       );
       expect(ipc.saveTextDialog).toHaveBeenCalledWith(
-        expect.stringContaining("# Renamed"),
-        "Renamed.md",
+        expect.any(String),
+        "Renamed.txt",
       );
     });
 

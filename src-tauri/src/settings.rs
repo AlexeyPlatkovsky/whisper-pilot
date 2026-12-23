@@ -299,9 +299,9 @@ pub fn set_setting(app_support_dir: &Path, key: &str, value: &str) -> Result<Set
             }
         }
         KEY_EXPORT_FILE_TYPE => {
-            if !matches!(value, "plain_text" | "markdown") {
+            if !matches!(value, "plain_text" | "markdown" | "srt" | "vtt") {
                 return Err(AppError::InvalidSetting(format!(
-                    "export_file_type must be plain_text or markdown, got {value}"
+                    "export_file_type must be plain_text, markdown, srt or vtt, got {value}"
                 )));
             }
             settings.export_file_type = value.to_string();

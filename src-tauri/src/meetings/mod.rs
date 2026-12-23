@@ -7,7 +7,7 @@ use crate::error::{AppError, Result};
 use crate::store::{Meeting, MeetingId, MeetingMfu, NewMeeting, NewSegment, Store};
 use std::path::Path;
 
-pub(crate) use dto::{coalesce_by_speaker, to_dto};
+use dto::to_dto;
 pub use dto::{MeetingDto, MeetingSummaryDto, SegmentDto};
 
 const DEFAULT_TITLE: &str = "New Transcription";
@@ -126,21 +126,10 @@ pub fn save_transcript(
     let store = Store::open(app_support_dir)?;
     let mut meeting = stored_meeting(&store, id)?;
 
-    let rows: Vec<NewSegment> = segments
-        .iter()
-        .enumerate()
-        .map(|(ordinal, segment)| NewSegment {
-            ordinal: ordinal as i64,
-            start_ms: segment.start_ms,
-            end_ms: segment.end_ms,
-            text: segment.text.clone(),
-            speaker_id: segment.speaker_id,
-        })
-        .collect();
     meeting.duration_ms = duration_ms;
     meeting.language = language;
     meeting.status = "finished".to_string();
-    store.complete_transcript(&meeting, &rows)?;
+    store.complete_transcript(&meeting, &rows(segments))?;
     load(&store, id)
 }
 
@@ -163,12 +152,10 @@ pub fn clear_meeting(app_support_dir: &Path, id: MeetingId) -> Result<MeetingDto
     load(&store, id)
 }
 
-/// Auto-save an edited segment's text. `index` addresses the meeting's
-/// currently displayed (speaker-coalesced) segment list — the same list
-/// `open_meeting`/`to_dto` return — not raw storage ordinals. Persisting
-/// therefore rewrites storage to match the coalesced view: consecutive
-/// same-speaker raw segments the user sees (and edits) as one block become
-/// one stored row from this point on. No explicit save action is required.
+/// Auto-save the text of one block. `index` addresses the blocks that
+/// `open_meeting` returns, not stored rows. The rows of that block become one
+/// row with the new text; the other blocks keep theirs, which subtitles and a
+/// repeated diarization need.
 pub fn update_segment(
     app_support_dir: &Path,
     id: MeetingId,
@@ -177,37 +164,41 @@ pub fn update_segment(
 ) -> Result<MeetingDto> {
     let store = Store::open(app_support_dir)?;
     stored_meeting(&store, id)?;
-
-    let stored = store.list_segments(id)?;
-    let mut coalesced = coalesce_by_speaker(
-        stored
-            .iter()
-            .map(|segment| SegmentDto {
-                start_ms: segment.start_ms,
-                end_ms: segment.end_ms,
-                text: segment.text.clone(),
-                speaker_id: segment.speaker_id,
-            })
-            .collect(),
-    );
-    let target = coalesced
+    let mut blocks = dto::group_by_speaker(phrases(&store, id)?);
+    let (block, merged) = blocks
         .get_mut(index)
+        .and_then(|block| dto::merge_block(block).map(|merged| (block, merged)))
         .ok_or_else(|| AppError::Store(format!("segment {index} was not found")))?;
-    target.text = text;
+    *block = vec![SegmentDto { text, ..merged }];
+    store.replace_segments(id, &rows(blocks.into_iter().flatten()))?;
+    load(&store, id)
+}
 
-    let rows: Vec<NewSegment> = coalesced
-        .iter()
-        .enumerate()
-        .map(|(ordinal, segment)| NewSegment {
-            ordinal: ordinal as i64,
+/// The transcript in the pieces it was decoded in.
+pub fn list_transcript_phrases(app_support_dir: &Path, id: MeetingId) -> Result<Vec<SegmentDto>> {
+    phrases(&Store::open(app_support_dir)?, id)
+}
+
+fn phrases(store: &Store, id: MeetingId) -> Result<Vec<SegmentDto>> {
+    Ok(store
+        .list_segments(id)?
+        .into_iter()
+        .map(SegmentDto::from)
+        .collect())
+}
+
+fn rows(segments: impl IntoIterator<Item = SegmentDto>) -> Vec<NewSegment> {
+    segments
+        .into_iter()
+        .zip(0..)
+        .map(|(segment, ordinal)| NewSegment {
+            ordinal,
             start_ms: segment.start_ms,
             end_ms: segment.end_ms,
-            text: segment.text.clone(),
+            text: segment.text,
             speaker_id: segment.speaker_id,
         })
-        .collect();
-    store.replace_segments(id, &rows)?;
-    load(&store, id)
+        .collect()
 }
 
 /// Names a speaker of the current transcript; an empty name takes it back.

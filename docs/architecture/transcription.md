@@ -51,12 +51,9 @@ Stored `segments` rows start as whisper's original fine-grained spans —
 `to_dto` (`meetings/dto.rs`, WP-48) coalesces consecutive same-speaker rows into
 larger display blocks on every read path (see Speaker Diarization below), and
 that is what the UI renders and edits as one block. `update_segment` (WP-17)
-therefore writes back at the same granularity the user edited: it re-derives
-the current coalesced list, replaces the edited block's text, and rewrites
-_all_ segment rows for the Transcription to match it. This means editing any one
-coalesced block also collapses the other, untouched blocks in that Transcription to
-one row per display block from that point on — the fine-grained pre-edit
-ordinals are not preserved once an auto-save has happened.
+therefore turns the rows of the edited block into one row with the new text. The
+other blocks keep their fine-grained rows, which subtitles and a repeated
+diarization need.
 
 Names given to speakers (`SpeakerLabelEditor`, `store/speakers.rs`) are stored
 with the order of speaker turns they were given for, because diarization

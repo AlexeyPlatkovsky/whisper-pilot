@@ -204,7 +204,7 @@ export function StreamingHeader({
           <span className="wp-sep" />
           <ActionIcon
             icon="download"
-            label="Export as Markdown"
+            label="Export transcript"
             onClick={onExport}
             disabled={!hasText}
           />

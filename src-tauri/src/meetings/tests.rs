@@ -515,8 +515,7 @@ fn given_saved_transcript_when_a_segment_is_edited_then_the_new_text_persists_an
 }
 
 #[test]
-fn given_coalesced_segments_when_the_merged_block_is_edited_then_storage_collapses_to_match_the_display(
-) {
+fn given_coalesced_segments_when_the_merged_block_is_edited_then_only_that_block_becomes_one_row() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let created = create_empty_meeting(temp.path(), 1).expect("create meeting");
     set_meeting_source(temp.path(), created.id, Some("/talk.m4a".to_string()))
@@ -527,22 +526,32 @@ fn given_coalesced_segments_when_the_merged_block_is_edited_then_storage_collaps
         vec![
             dto(0, 1_000, "Hello", Some(1)),
             dto(1_000, 2_000, "there", Some(1)),
+            dto(2_000, 3_000, "Good", Some(2)),
+            dto(3_000, 4_000, "morning", Some(2)),
         ],
-        Some(2_000),
+        Some(4_000),
         "en".to_string(),
     )
     .expect("save transcript");
 
     let updated =
         update_segment(temp.path(), created.id, 0, "Hi all".to_string()).expect("update segment");
-    assert_eq!(updated.segments, vec![dto(0, 2_000, "Hi all", Some(1))]);
+    assert_eq!(
+        updated.segments,
+        vec![
+            dto(0, 2_000, "Hi all", Some(1)),
+            dto(2_000, 4_000, "Good morning", Some(2)),
+        ]
+    );
 
-    let stored = Store::open(temp.path())
-        .expect("open store")
-        .list_segments(created.id)
-        .expect("list stored segments");
-    assert_eq!(stored.len(), 1);
-    assert_eq!(stored[0].text, "Hi all");
+    assert_eq!(
+        list_transcript_phrases(temp.path(), created.id).unwrap(),
+        vec![
+            dto(0, 2_000, "Hi all", Some(1)),
+            dto(2_000, 3_000, "Good", Some(2)),
+            dto(3_000, 4_000, "morning", Some(2)),
+        ]
+    );
 }
 
 #[test]

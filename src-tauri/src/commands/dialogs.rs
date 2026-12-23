@@ -25,9 +25,12 @@ pub(crate) async fn save_text_dialog(
 ) -> Result<Option<String>> {
     let name = default_name.unwrap_or_else(|| "transcript.txt".to_string());
     let picked = tokio::task::spawn_blocking(move || {
+        let extension = std::path::Path::new(&name)
+            .extension()
+            .map_or("txt".into(), |extension| extension.to_string_lossy());
         rfd::FileDialog::new()
             .set_file_name(&name)
-            .add_filter("Text", &["txt", "md"])
+            .add_filter("Transcript", &[extension])
             .save_file()
     })
     .await

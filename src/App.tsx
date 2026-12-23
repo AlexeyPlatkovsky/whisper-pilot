@@ -8,12 +8,12 @@ import {
   getSettings,
   setSetting,
   listMeetings,
+  listTranscriptPhrases,
   nameSpeaker,
   transcribeMeeting,
   diarizeMeeting,
   onLiveCaptureState,
   onOpenRecorderWorkspace,
-  saveTextDialog,
   renameMeeting,
   type Meeting as PersistedMeeting,
   type MeetingSummary,
@@ -42,8 +42,9 @@ import { useMeetingSource } from "./useMeetingSource";
 import { useMeetingSelection } from "./useMeetingSelection";
 import { useTranscriptionEvents } from "./useTranscriptionEvents";
 import {
-  renderForExport,
-  exportFileExtension,
+  copyContent,
+  saveExport,
+  transcriptionText,
   type ExportFileType,
 } from "./export";
 export function App() {
@@ -291,9 +292,14 @@ export function App() {
 
   // The single rendering both export-to-file and the header copy button use,
   // so the two can never drift apart (WP-15).
-  const exportText = useMemo(
-    () => renderForExport(exportFileType, segments, mfu, resolveSpeakerLabel),
-    [exportFileType, segments, mfu, speakerNames],
+  const exportDocument = useMemo(
+    () => ({
+      title: activeMeeting?.title ?? "",
+      text: transcriptionText(exportFileType, segments, resolveSpeakerLabel),
+      mfu,
+      cues: [],
+    }),
+    [activeMeeting?.title, exportFileType, segments, mfu, speakerNames],
   );
 
   const durationLabel = useMemo(() => {
@@ -514,11 +520,22 @@ export function App() {
   }
 
   async function handleSave() {
-    const base = (fileName ?? "transcript").replace(/\.[^.]+$/, "");
+    if (!activeMeeting) return;
+    const { id, title } = activeMeeting;
     try {
-      await saveTextDialog(
-        exportText,
-        `${base}.${exportFileExtension(exportFileType)}`,
+      // Blocks on the screen can last for minutes; subtitles need the phrases.
+      await flushMeetingWrites(id);
+      const cues = (await listTranscriptPhrases(id)).map((phrase) => ({
+        ...phrase,
+        speaker:
+          phrase.speaker_id === undefined
+            ? undefined
+            : resolveSpeakerLabel(phrase.speaker_id),
+      }));
+      await saveExport(
+        exportFileType,
+        { ...exportDocument, cues },
+        fileName?.replace(/\.[^.]+$/, "") ?? title,
       );
     } catch (error) {
       setStatus({ kind: "error", message: String(error) });
@@ -579,6 +596,7 @@ export function App() {
   }
 
   const modeProps = {
+    exportFileType,
     settingsOpen: isSettingsOpen,
     meetingTranscriptionActive: transcribingId !== null,
     recorderStartPending,
@@ -632,7 +650,7 @@ export function App() {
         onGenerateMfu={handleGenerateMfu}
         hasTranscript={hasTranscript}
         llmModelReady={modelReady.llm}
-        exportText={exportText}
+        exportText={copyContent(exportFileType, exportDocument)}
         status={status}
         onStatusError={(message) => setStatus({ kind: "error", message })}
         onSave={handleSave}
