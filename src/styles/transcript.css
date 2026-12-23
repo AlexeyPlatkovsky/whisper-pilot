@@ -588,7 +588,7 @@
   margin: 0;
   font-size: var(--wp-font-size-sm);
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }

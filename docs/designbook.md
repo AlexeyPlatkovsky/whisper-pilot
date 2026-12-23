@@ -17,7 +17,7 @@ design tokens** (colours, spacing, radii, typography, and layout dimensions).
 - **Changing the design:** update `tokens.css` first (to match the pencil
   source), then let consumers pick up the change. When the pencil file changes,
   reconcile `tokens.css` with it.
-- Light/dark **theming** is layered on top of the raw tokens as *semantic*
+- Light/dark **theming** is layered on top of the raw tokens as _semantic_
   variables (`--bg`, `--panel`, `--text`, `--accent`, …) in `styles/base.css`. The
   tokens describe the design's base (light) palette; the dark palette is derived
   in `styles/base.css`. An explicit Light/Dark choice (Settings → Appearance) wins
@@ -30,7 +30,10 @@ Palette (see `tokens.css` for exact values):
 - warm off-white canvas (`--wp-canvas-bg`) with white raised panels
   (`--wp-panel`)
 - deep teal-navy text (`--wp-text-primary` / `-secondary` / `-label`)
-- burnt-orange accent (`--wp-accent`) — the single primary accent
+- burnt-orange accent (`--wp-accent`) — the single primary accent; as small text it is
+  `--accent-text` and under white text `--accent-fill`, which are dark enough
+- text of every size meets WCAG AA (4.5:1) on every surface in both themes;
+  `src/contrast.test.ts` measures the variables
 - status colours: success green, error red, in-progress teal-blue, plus two
   values **derived here rather than extracted from the pencil file** —
   `--wp-attention` (dark amber, for a Transcription with no source file, which the
