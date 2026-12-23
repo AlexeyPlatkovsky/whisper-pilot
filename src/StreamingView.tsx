@@ -188,10 +188,18 @@ export function StreamingView({
     setElapsed,
     setError,
   });
+  // Mirrors what the store does when it saves the phrase.
+  const dropStaleDerivedText = useCallback(() => {
+    setPrettifiedText(null);
+    setPendingPrettify(null);
+    setMfu((current) => current && { ...current, outdated: true });
+  }, []);
+
   useStreamingEventListeners({
     activeIdRef,
     setActiveId,
     setWindows,
+    onNewSpeech: dropStaleDerivedText,
     setPartialTranscript,
     setSources,
     setError,
@@ -616,7 +624,8 @@ export function StreamingView({
             pendingPrettify,
             handleAcceptPrettify,
             handleCancelPrettify,
-            prettifiedText,
+            // The live transcript shows what is being said right now.
+            prettifiedText: selectedOwnsLiveCapture ? null : prettifiedText,
             handleRevertPrettify,
             prettifyDisabledByTranslation,
             handlePrettify,

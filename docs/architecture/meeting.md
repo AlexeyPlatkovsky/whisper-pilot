@@ -234,6 +234,10 @@ that populate this table.
 segments, translations, MFU, and accepted Prettify output in one transaction.
 The session row, title, and translation preferences remain,
 so the cleared history item can be resumed without stale derived content.
+A phrase saved after Resume deletes the accepted Prettify text in the same
+transaction, because that text would hide it. The MFU stays; `covers_until_ms`
+records the audio it summarizes, and the panel marks it outdated once speech
+follows. Silent windows and a failed start change neither.
 
 ## Meeting Runtime & UI (WP-68/WP-73, `start_streaming_session` /
 

@@ -17,8 +17,9 @@ mod helpers;
 mod migrations;
 use helpers::*;
 use migrations::{
-    migrate_legacy_streaming_notes, migrate_translation_enabled_column,
-    migrate_translation_target_language_column, migrate_translation_window_index_column, SCHEMA,
+    migrate_legacy_streaming_notes, migrate_mfu_coverage_column,
+    migrate_translation_enabled_column, migrate_translation_target_language_column,
+    migrate_translation_window_index_column, SCHEMA,
 };
 
 pub type StreamingSessionId = i64;
@@ -169,6 +170,7 @@ impl StreamingStore {
         migrate_translation_target_language_column(&connection)?;
         migrate_translation_window_index_column(&connection)?;
         connection.execute_batch(SCHEMA).map_err(store_error)?;
+        migrate_mfu_coverage_column(&connection)?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -457,8 +459,11 @@ impl StreamingStore {
             .connection()?
             .execute(
                 "INSERT INTO streaming_mfu
-                    (session_id, summary, decisions, action_items, open_questions, participants)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6
+                    (session_id, summary, decisions, action_items, open_questions, participants,
+                     covers_until_ms)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6,
+                    (SELECT MAX(end_ms) FROM streaming_segments
+                     WHERE session_id = ?1 AND TRIM(text) <> '')
                  WHERE EXISTS (
                      SELECT 1 FROM streaming_segments
                      WHERE session_id = ?1 AND outcome_ok = 1 AND TRIM(text) <> ''
@@ -468,7 +473,8 @@ impl StreamingStore {
                     decisions = excluded.decisions,
                     action_items = excluded.action_items,
                     open_questions = excluded.open_questions,
-                    participants = excluded.participants",
+                    participants = excluded.participants,
+                    covers_until_ms = excluded.covers_until_ms",
                 params![
                     mfu.session_id,
                     mfu.summary,
@@ -497,6 +503,20 @@ impl StreamingStore {
                 mfu_from_row,
             )
             .optional()
+            .map_err(store_error)
+    }
+
+    /// True when something was said after the part this MFU summarizes.
+    pub fn mfu_is_outdated(&self, session_id: StreamingSessionId) -> Result<bool> {
+        self.connection()?
+            .query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM streaming_mfu JOIN streaming_segments USING (session_id)
+                    WHERE session_id = ?1 AND TRIM(text) <> '' AND end_ms > covers_until_ms
+                )",
+                params![session_id],
+                |row| row.get(0),
+            )
             .map_err(store_error)
     }
 

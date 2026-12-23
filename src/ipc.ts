@@ -295,6 +295,8 @@ export interface StreamingMfu {
   action_items: string;
   open_questions: string;
   participants: string;
+  /** The Meeting was resumed after this MFU was crafted. */
+  outdated?: boolean;
 }
 
 export interface StreamingSession {

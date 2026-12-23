@@ -44,6 +44,8 @@ pub struct StreamingMfuDto {
     pub action_items: String,
     pub open_questions: String,
     pub participants: String,
+    /// The Meeting was resumed after this MFU was crafted.
+    pub outdated: bool,
 }
 
 /// One persisted window translation (WP-93; one row per window rather than
@@ -113,12 +115,14 @@ pub fn open_streaming_session(
             outcome_ok: w.outcome_ok,
         })
         .collect();
+    let outdated = store.mfu_is_outdated(id)?;
     let mfu = store.get_mfu(id)?.map(|n| StreamingMfuDto {
         summary: n.summary,
         decisions: n.decisions,
         action_items: n.action_items,
         open_questions: n.open_questions,
         participants: n.participants,
+        outdated,
     });
     let prettified_text = store.get_prettified(id)?;
     Ok(StreamingSessionDto {

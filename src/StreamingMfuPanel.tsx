@@ -7,6 +7,12 @@ export function StreamingMfuPanel({ mfu }: { mfu: StreamingMfu | null }) {
     <aside className="wp-mfu">
       {mfu ? (
         <div className="wp-mfu-content">
+          {mfu.outdated && (
+            <p className="wp-mfu-outdated">
+              The meeting continued after this MFU. Craft it again to include
+              the new part.
+            </p>
+          )}
           {mfu.summary && <MfuSection title="Summary" text={mfu.summary} />}
           {mfu.decisions && (
             <MfuSection title="Decisions" text={mfu.decisions} />

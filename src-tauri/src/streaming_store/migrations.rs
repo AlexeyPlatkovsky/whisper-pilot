@@ -126,6 +126,17 @@ pub(super) fn migrate_translation_window_index_column(connection: &Connection) -
     Ok(())
 }
 
+/// Rows from before the column have no known coverage and never read as
+/// outdated.
+pub(super) fn migrate_mfu_coverage_column(connection: &Connection) -> Result<()> {
+    if !column_exists(connection, "streaming_mfu", "covers_until_ms")? {
+        connection
+            .execute_batch("ALTER TABLE streaming_mfu ADD COLUMN covers_until_ms INTEGER;")
+            .map_err(store_error)?;
+    }
+    Ok(())
+}
+
 fn table_exists(connection: &Connection, table: &str) -> Result<bool> {
     connection
         .query_row(

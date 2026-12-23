@@ -36,7 +36,9 @@ vi.mock("./ipc", () => ({
 
 function Harness({
   refreshSessions,
+  onNewSpeech = () => {},
 }: {
+  onNewSpeech?: () => void;
   refreshSessions: () => Promise<void>;
 }) {
   const activeIdRef = useRef<number | null>(1);
@@ -55,6 +57,7 @@ function Harness({
     activeIdRef,
     setActiveId,
     setWindows,
+    onNewSpeech,
     setPartialTranscript,
     setSources,
     setError,
@@ -106,7 +109,10 @@ describe("useStreamingEventListeners", () => {
   it("routes matching events and safely contains a refresh failure", async () => {
     resetRegistrations();
     const refreshSessions = vi.fn().mockRejectedValue(new Error("store busy"));
-    render(<Harness refreshSessions={refreshSessions} />);
+    const onNewSpeech = vi.fn();
+    render(
+      <Harness refreshSessions={refreshSessions} onNewSpeech={onNewSpeech} />,
+    );
 
     await waitFor(() => {
       expect(windowHandler).not.toBeNull();
@@ -133,6 +139,7 @@ describe("useStreamingEventListeners", () => {
     });
 
     expect(refreshSessions).toHaveBeenCalledOnce();
+    expect(onNewSpeech).toHaveBeenCalledOnce();
     await Promise.resolve();
   });
 

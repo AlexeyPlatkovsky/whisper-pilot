@@ -50,6 +50,14 @@ pub(super) fn append_window_once(
             window.outcome_ok,
         ],
     )?;
+    if !window.text.trim().is_empty() {
+        // An accepted Prettify text replaces the whole transcript on screen, so
+        // it would hide everything said after it.
+        transaction.execute(
+            "DELETE FROM streaming_prettified WHERE session_id = ?1",
+            params![session_id],
+        )?;
+    }
     let changed = transaction.execute(
         "UPDATE streaming_sessions SET updated_at_ms = ?1 WHERE id = ?2",
         params![now_ms, session_id],

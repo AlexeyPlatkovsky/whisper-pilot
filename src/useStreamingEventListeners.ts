@@ -20,6 +20,7 @@ export function useStreamingEventListeners({
   activeIdRef,
   setActiveId,
   setWindows,
+  onNewSpeech,
   setPartialTranscript,
   setSources,
   setError,
@@ -28,6 +29,8 @@ export function useStreamingEventListeners({
   activeIdRef: MutableRefObject<number | null>;
   setActiveId: Dispatch<SetStateAction<number | null>>;
   setWindows: Dispatch<SetStateAction<StreamingWindow[]>>;
+  /** The open meeting got a phrase that its derived text does not cover. */
+  onNewSpeech: () => void;
   setPartialTranscript: Dispatch<SetStateAction<PartialTranscript>>;
   setSources: Dispatch<
     SetStateAction<{ mic: boolean; system_audio: boolean } | null>
@@ -59,6 +62,7 @@ export function useStreamingEventListeners({
               setActiveId((current) => {
                 if (current === incoming.session_id) {
                   setWindows((windows) => upsertWindow(windows, incoming));
+                  if (incoming.text.trim()) onNewSpeech();
                   setPartialTranscript(null);
                 }
                 return current;

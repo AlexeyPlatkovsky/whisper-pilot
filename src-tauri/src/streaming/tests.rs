@@ -344,6 +344,7 @@ fn open_streaming_session_includes_notes_when_present() {
             action_items: "Actions.".to_string(),
             open_questions: "Questions.".to_string(),
             participants: "Alex".to_string(),
+            outdated: false,
         })
     );
 }
@@ -497,6 +498,7 @@ fn streaming_session_dto_round_trips_through_the_ipc_json_contract() {
             action_items: "Actions.".to_string(),
             open_questions: "Questions.".to_string(),
             participants: "Alex".to_string(),
+            outdated: false,
         }),
         prettified_text: Some("Cleaned transcript.".to_string()),
         translation_enabled: false,
@@ -1142,4 +1144,70 @@ fn a_meeting_that_is_capturing_cannot_be_deleted() {
 
     assert!(matches!(error, AppError::Capture(_)));
     open_streaming_session(temp.path(), id).expect("still there");
+}
+
+/// A stopped meeting with one phrase, an accepted Prettify text and an MFU.
+fn meeting_with_derived_text(app_support_dir: &Path) -> StreamingSessionId {
+    let id = create_streaming_session(app_support_dir, 100).expect("create");
+    let store = StreamingStore::open(app_support_dir).expect("open");
+    store
+        .append_window(id, &spoken_window(0, "First part."), 200)
+        .expect("append");
+    store.upsert_prettified(id, "First part, cleaned.").unwrap();
+    store
+        .upsert_mfu(&crate::streaming_store::StreamingMfu {
+            session_id: id,
+            summary: "First part".into(),
+            decisions: String::new(),
+            action_items: String::new(),
+            open_questions: String::new(),
+            participants: String::new(),
+        })
+        .unwrap();
+    id
+}
+
+fn spoken_window(window_index: i64, text: &str) -> NewStreamingWindow {
+    NewStreamingWindow {
+        window_index,
+        start_ms: window_index * 7_000,
+        end_ms: (window_index + 1) * 7_000,
+        text: text.into(),
+        language: "en".into(),
+        outcome_ok: true,
+    }
+}
+
+#[test]
+fn a_resume_without_new_speech_keeps_the_derived_text() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let id = meeting_with_derived_text(temp.path());
+
+    resume_streaming_session(temp.path(), id, 300).expect("resume");
+    let store = StreamingStore::open(temp.path()).expect("open");
+    store
+        .append_window(id, &spoken_window(1, " "), 400)
+        .expect("append silence");
+
+    let dto = open_streaming_session(temp.path(), id).expect("open");
+    assert_eq!(dto.prettified_text.as_deref(), Some("First part, cleaned."));
+    assert!(!dto.mfu.expect("mfu").outdated);
+}
+
+#[test]
+fn new_speech_after_a_resume_drops_prettify_and_marks_the_mfu_outdated() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let id = meeting_with_derived_text(temp.path());
+
+    resume_streaming_session(temp.path(), id, 300).expect("resume");
+    let store = StreamingStore::open(temp.path()).expect("open");
+    store
+        .append_window(id, &spoken_window(1, "Second part."), 400)
+        .expect("append speech");
+
+    let dto = open_streaming_session(temp.path(), id).expect("open");
+    assert_eq!(dto.prettified_text, None);
+    let mfu = dto.mfu.expect("the summary of the first part is kept");
+    assert_eq!(mfu.summary, "First part");
+    assert!(mfu.outdated);
 }
