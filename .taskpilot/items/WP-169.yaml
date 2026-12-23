@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-169
+title: Compare speakrs with the current speaker pipeline
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T11:37:03Z'
+updated_at: '2026-12-23T11:37:38Z'
+parent_id: WP-154
+description: 'Goal: evidence for replacing the speaker pipeline and leaving the archived sherpa-rs. DoD: speaker counts, turns, time, memory, model size and licences recorded in docs/validation; adoption is a separate decision.'
