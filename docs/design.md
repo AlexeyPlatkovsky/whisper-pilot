@@ -129,6 +129,8 @@ A Meeting that is not being captured is **Finished** when it has text and
 - Each segment is plain selectable text by default, so a drag can cross segment
   and speaker boundaries. Click or press Enter on one segment to activate its
   auto-sizing editor; blur returns it to reading mode and edits auto-save.
+  A phrase of a Meeting or a Recorder transcript is edited in the text itself: it
+  is saved after a second without typing and when it is left, and Enter leaves it.
   Timestamps use `m:ss`.
 - The info bar of a Meeting names the languages heard so far, in the order in
   which they appeared, and says **Auto-detect** until there are any.

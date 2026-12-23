@@ -64,7 +64,7 @@ export function StreamingTranscriptPanel({
   mfuPanelVisible: boolean;
   onToggleMfuPanel: (next: boolean) => void;
 }) {
-  const { windows, error, proposal } = screen.state;
+  const { id, windows, error, proposal } = screen.state;
   // The live transcript shows what is being said right now.
   const prettified = isLive ? null : screen.state.prettified;
   const partial = isLive ? screen.state.partial.trim() : "";
@@ -371,7 +371,7 @@ export function StreamingTranscriptPanel({
                           title={title}
                           editable={canEdit}
                           onCommit={(text) =>
-                            screen.editWindow(w.window_index, text)
+                            id !== null && screen.editWindow(id, w, text)
                           }
                         />
                       ) : (

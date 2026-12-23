@@ -1375,7 +1375,9 @@ describe("Recorder mode", () => {
     fireEvent.blur(segment);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("save failed");
-    expect(segment).toHaveTextContent("Committed phrase");
+    expect(
+      screen.getByRole("textbox", { name: "Transcript segment 101" }),
+    ).toHaveTextContent("Committed phrase");
   });
 
   it("serializes repeated saves of one segment so the newest edit wins", async () => {

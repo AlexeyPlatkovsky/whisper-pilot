@@ -1,5 +1,9 @@
 import { useCallback, useRef, type Dispatch, type RefObject } from "react";
-import { updateStreamingMfu, updateStreamingWindow } from "./ipc";
+import {
+  updateStreamingMfu,
+  updateStreamingWindow,
+  type StreamingWindow,
+} from "./ipc";
 import type { MfuText } from "./MfuPanel";
 import type {
   StreamingScreenAction,
@@ -39,21 +43,22 @@ export function useStreamingEdits(
     return savesRef.current;
   }, []);
 
+  /** The meeting is named, because a phrase is also saved while the screen
+   * already changes to another one. */
   const editWindow = useCallback(
-    (index: number, text: string) => {
-      const { id, windows } = stateRef.current;
-      const before = windows.find((window) => window.window_index === index);
-      if (id === null || !before || before.text === text) return;
+    (id: number, edited: StreamingWindow, text: string) => {
+      if (edited.text === text) return;
+      const index = edited.window_index;
       const show = (shown: string) =>
         dispatch({ type: "windowEdited", id, index, text: shown });
       show(text);
       save(
         id,
         () => updateStreamingWindow(id, index, text),
-        () => show(before.text),
+        () => show(edited.text),
       );
     },
-    [dispatch, save, stateRef],
+    [dispatch, save],
   );
 
   const editMfu = useCallback(

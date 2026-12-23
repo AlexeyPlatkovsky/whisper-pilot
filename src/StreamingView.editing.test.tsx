@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as ipc from "./ipc";
@@ -78,6 +78,56 @@ describe("StreamingView editing", () => {
         "Hello team",
       ),
     );
+  });
+
+  it("saves the phrase that is being typed when New comes from the menu", async () => {
+    const listeners = new Set<(command: ipc.MenuCommand) => void>();
+    vi.mocked(ipc.onMenuCommand).mockImplementation(async (handler) => {
+      listeners.add(handler);
+      return () => listeners.delete(handler);
+    });
+    const { windows: _windows, mfu: _mfu, ...summary } = meeting();
+    vi.mocked(ipc.createStreamingSession).mockResolvedValue({
+      ...summary,
+      id: 2,
+      title: "New Meeting",
+    });
+    await show(meeting());
+    await userEvent.type(phrase(), "!");
+
+    // A shortcut of the menu bar takes no focus from the phrase.
+    act(() => listeners.forEach((choose) => choose("new")));
+
+    await screen.findByRole("heading", { name: "New Meeting" });
+    expect(ipc.updateStreamingWindow).toHaveBeenCalledExactlyOnceWith(
+      1,
+      0,
+      expect.stringContaining("!"),
+    );
+  });
+
+  it("saves after a pause in typing, before the phrase is left", async () => {
+    await show(meeting());
+
+    await userEvent.type(phrase(), "!");
+
+    await waitFor(
+      () => expect(ipc.updateStreamingWindow).toHaveBeenCalledOnce(),
+      { timeout: 3_000 },
+    );
+    expect(phrase()).toHaveFocus();
+  });
+
+  it("ends editing with Enter and keeps the phrase on one line", async () => {
+    await show(meeting());
+    const user = userEvent.setup();
+    await user.click(phrase());
+    await user.clear(phrase());
+
+    await user.keyboard("Hello team.{Enter}Next");
+
+    expect(phrase()).toHaveAttribute("aria-readonly", "true");
+    expect(phrase()).toHaveTextContent(/^Hello team\.$/);
   });
 
   it("puts the stored phrase back when it cannot be saved", async () => {

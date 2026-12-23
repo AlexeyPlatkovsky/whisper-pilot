@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-201
+title: A phrase that is being typed gets lost
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T13:31:04Z'
+updated_at: '2026-12-23T13:31:07Z'
+parent_id: WP-154
+description: 'Goal: New from the menu bar takes no focus from a phrase, and by the time it was saved another meeting was open, so the correction was dropped silently. Quitting lost it too, and Enter glued two words together. A phrase is saved by the id of its meeting, after a second without typing, and Enter ends editing. DoD: tests, docs.'
