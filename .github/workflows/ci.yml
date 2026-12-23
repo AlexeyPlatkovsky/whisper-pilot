@@ -76,21 +76,24 @@ jobs:
           workspaces: src-tauri
 
       # sherpa-onnx-sys downloads its static libraries into this directory of
-      # target/, which rust-cache does not preserve. On a warm rust-cache hit
-      # the build script does not rerun and linking fails, so cache them
-      # separately and rerun the script on a miss.
+      # target/. rust-cache keeps the directory and drops the files, which the
+      # build script takes for a finished download, and linking fails. So cache
+      # them separately, and download them again when they are not there.
       - name: Cache sherpa-onnx native libraries
         if: matrix.check == 'rust-clippy' || matrix.check == 'rust-test'
-        id: sherpa-cache
         uses: actions/cache@v4
         with:
           path: src-tauri/target/sherpa-onnx-prebuilt
           key: sherpa-onnx-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: sherpa-onnx-${{ runner.os }}-
 
-      - name: Rebuild sherpa-onnx-sys on a cache miss
-        if: (matrix.check == 'rust-clippy' || matrix.check == 'rust-test') && steps.sherpa-cache.outputs.cache-hit != 'true'
-        run: cargo clean --manifest-path src-tauri/Cargo.toml -p sherpa-onnx-sys
+      - name: Rebuild sherpa-onnx-sys when its libraries are missing
+        if: matrix.check == 'rust-clippy' || matrix.check == 'rust-test'
+        run: |
+          if ! ls src-tauri/target/sherpa-onnx-prebuilt/*/lib/*.a >/dev/null 2>&1; then
+            rm -rf src-tauri/target/sherpa-onnx-prebuilt
+            cargo clean --manifest-path src-tauri/Cargo.toml -p sherpa-onnx-sys
+          fi
 
       - name: Install cargo-nextest
         if: matrix.check == 'rust-test'

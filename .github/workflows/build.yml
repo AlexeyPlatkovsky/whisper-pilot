@@ -26,16 +26,18 @@ jobs:
 
       # Same as ci.yml: rust-cache does not preserve these libraries.
       - name: Cache sherpa-onnx native libraries
-        id: sherpa-cache
         uses: actions/cache@v4
         with:
           path: src-tauri/target/sherpa-onnx-prebuilt
           key: sherpa-onnx-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: sherpa-onnx-${{ runner.os }}-
 
-      - name: Rebuild sherpa-onnx-sys on a cache miss
-        if: steps.sherpa-cache.outputs.cache-hit != 'true'
-        run: cargo clean --manifest-path src-tauri/Cargo.toml -p sherpa-onnx-sys
+      - name: Rebuild sherpa-onnx-sys when its libraries are missing
+        run: |
+          if ! ls src-tauri/target/sherpa-onnx-prebuilt/*/lib/*.a >/dev/null 2>&1; then
+            rm -rf src-tauri/target/sherpa-onnx-prebuilt
+            cargo clean --manifest-path src-tauri/Cargo.toml -p sherpa-onnx-sys
+          fi
 
       - run: npm ci
 
