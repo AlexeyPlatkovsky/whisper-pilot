@@ -1,7 +1,7 @@
 //! The workers of a running Recorder capture: one saves the audio, one decodes
 //! it live, one saves the text and completes the session after Stop.
 
-use super::super::live_capture;
+use super::super::live_capture::{self, OnPanic};
 use super::integration::{emit_error, emit_session};
 use super::{quality_pass, CAPTION_WINDOW_LABEL};
 use crate::error::{AppError, Result};
@@ -50,6 +50,16 @@ fn drive_recorder_results(
         session,
         generation,
     } = recording;
+    let _guard = OnPanic(|| {
+        let message = "Recorder stopped because of an internal error; the audio is saved.";
+        if let Ok(store) = RecorderStore::open_runtime(&app_support_dir) {
+            let _ = store.mark_recoverable(session.id, message);
+        }
+        emit_error(&app, Some(session.id), message);
+        emit_session(&app, &app_support_dir, session.id);
+        hide_caption(&app);
+        live_capture::fail(&app, generation, message);
+    });
     // The first problem of this capture. The quality pass settles it unless the
     // text cannot be rebuilt from the saved audio.
     let mut failure: Option<String> = None;
@@ -144,6 +154,8 @@ fn drive_recorder_results(
             failure = quality_pass::unresolved_failure(failure, &refined);
         }
     }
+    // Storage that failed at the start may work again.
+    let store = store.or_else(|| RecorderStore::open_runtime(&app_support_dir).ok());
     match (store.as_ref(), failure) {
         (Some(store), None) => {
             if let Err(error) = store.mark_completed(session.id) {
@@ -163,11 +175,15 @@ fn drive_recorder_results(
         ),
     }
     emit_session(&app, &app_support_dir, session.id);
+    hide_caption(&app);
+    live_capture::finish(&app, generation);
+    drop(claim);
+}
+
+fn hide_caption(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window(CAPTION_WINDOW_LABEL) {
         let _ = window.hide();
     }
-    live_capture::finish(&app, generation);
-    drop(claim);
 }
 
 /// Tell the user while they are still recording, not only after Stop.
@@ -184,13 +200,13 @@ pub(super) fn live_decode_error_is_reported(kind: streaming_session::WindowResul
 
 /// Save every captured sample. The live decoder is only a preview: when it
 /// falls behind or dies, it loses its 16 kHz copy and the quality pass rebuilds
-/// that text from the saved audio.
+/// that text from the saved audio. Returns whether the live text is complete.
 pub(super) fn record_audio(
     samples_rx: Receiver<PooledMicrophoneSamples>,
     writer: &mut RecorderAudioWriter,
     mut resampler: BandlimitedChunkResampler,
     asr_tx: SyncSender<CapturedAudioChunk>,
-) -> Result<()> {
+) -> Result<bool> {
     let mut lost_chunks = 0_u64;
     let mut forward = |chunk: CapturedAudioChunk| {
         if !chunk.samples.is_empty() && asr_tx.try_send(chunk).is_err() {
@@ -218,15 +234,18 @@ pub(super) fn record_audio(
             Err(error) => resampler_error = Some(error),
         }
     }
+    let is_complete = resampler_error.is_none() && lost_chunks == 0;
     if let Some(error) = resampler_error {
         log::error!("Recorder live preview stopped: {error}");
     }
     if lost_chunks > 0 {
         log::warn!("Recorder live decoder missed {lost_chunks} audio chunks");
     }
-    Ok(())
+    Ok(is_complete)
 }
 
+const LIVE_TEXT_INCOMPLETE: &str =
+    "Part of the text is missing and could not be rebuilt from the saved audio.";
 const LIVE_DECODER_STOPPED: &str =
     "Live transcription stopped. The recording continues; its text is rebuilt after Stop.";
 
@@ -251,6 +270,7 @@ pub(super) fn spawn(
     let (decoder_finished_tx, decoder_finished_rx) = std::sync::mpsc::channel();
     let sample_rate = recording.session.sample_rate;
     let quality_model = model.clone();
+    let live_text_failure_tx = terminal_failure_tx.clone();
 
     std::thread::spawn(move || {
         let resampler = match BandlimitedChunkResampler::new(sample_rate, crate::audio::SAMPLE_RATE)
@@ -261,7 +281,13 @@ pub(super) fn spawn(
                 return;
             }
         };
-        let finalized = record_audio(samples_rx, &mut writer, resampler, asr_tx).and_then(|()| {
+        let recorded = record_audio(samples_rx, &mut writer, resampler, asr_tx);
+        if let Ok(false) = recorded {
+            let _ = live_text_failure_tx.send(LIVE_TEXT_INCOMPLETE.into());
+        }
+        // The finalizer collects failures until every sender is gone.
+        drop(live_text_failure_tx);
+        let finalized = recorded.and_then(|_| {
             tail_persisted_rx.recv().map_err(|_| {
                 AppError::Store("Recorder transcript finalizer disconnected".into())
             })?;

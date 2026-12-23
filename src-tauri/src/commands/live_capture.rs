@@ -16,8 +16,21 @@ fn emit(app: &AppHandle, snapshot: LiveCaptureSnapshot) {
     let _ = app.emit("live_capture_state", snapshot);
 }
 
+/// `src/ipc.ts` knows this text: Stop during a start is no error to show.
 fn cancelled() -> AppError {
     AppError::Capture("the start was cancelled".into())
+}
+
+/// Runs its action when the thread panics while this is alive. A worker that
+/// panicked would otherwise leave its capture active until the app restarts.
+pub(super) struct OnPanic<F: FnMut()>(pub F);
+
+impl<F: FnMut()> Drop for OnPanic<F> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            (self.0)();
+        }
+    }
 }
 
 /// Returns the generation that the other steps need. The caller holds the
@@ -94,5 +107,25 @@ pub(super) fn finish(app: &AppHandle, generation: u64) {
         .finish_stop(generation);
     if let Ok(snapshot) = finished {
         emit(app, snapshot);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OnPanic;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    #[test]
+    fn a_worker_that_panics_ends_its_capture_and_one_that_returns_does_not() {
+        let mut ended = 0;
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            let _guard = OnPanic(|| ended += 1);
+            panic!("the worker failed");
+        }));
+        assert!(outcome.is_err());
+        assert_eq!(ended, 1);
+
+        drop(OnPanic(|| ended += 1));
+        assert_eq!(ended, 1);
     }
 }

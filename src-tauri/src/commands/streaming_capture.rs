@@ -1,7 +1,7 @@
 //! A live Meeting: its start, the worker that saves and shows each phrase, and
 //! its end.
 
-use super::super::live_capture;
+use super::super::live_capture::{self, OnPanic};
 use crate::asr::AsrMode;
 use crate::error::Result;
 use crate::events::{
@@ -148,6 +148,10 @@ impl LiveMeeting {
         decoder: tauri::async_runtime::JoinHandle<()>,
         claim: ModelClaim,
     ) {
+        let _guard = OnPanic(|| {
+            let _ = mark_stopped(app_support_dir, self.id);
+            self.fail("Meeting stopped because of an internal error.");
+        });
         let mut is_clean = true;
         let mut fail = |message: &str| {
             is_clean = false;

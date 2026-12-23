@@ -64,7 +64,8 @@ behind. The callback queue before the writer holds 512 buffers, over 5 seconds
 at the usual 512 frames, so a slow disk does not end the recording. A decoder that dies does not
 end the recording either. The post-stop quality pass rebuilds the transcript
 from the preserved master, so a capture is Recoverable only when its audio could
-not be finalized or that pass failed after an earlier error. The CAF writer encodes that
+not be finalized or that pass failed after an earlier error or a loss of live
+audio. The CAF writer encodes that
 master as signed-16 PCM at the same declared rate. An independent, band-limited adapter derives the 16 kHz
 local-ASR stream. Recorder never mixes microphone and system audio. A change
 to the system default does not migrate an active stream; CPAL interruptions and

@@ -42,7 +42,7 @@ fn only_a_lost_committed_window_is_reported_while_recording() {
 /// Records one second in 512-frame callbacks and returns the frames in the file.
 fn record_one_second(
     asr_tx: std::sync::mpsc::SyncSender<crate::streaming_audio::CapturedAudioChunk>,
-) -> u64 {
+) -> (u64, bool) {
     let temp = tempfile::TempDir::new().unwrap();
     let path = temp.path().join("1.caf");
     let mut writer = RecorderAudioWriter::create(&path, 48_000).unwrap();
@@ -59,24 +59,25 @@ fn record_one_second(
     drop(samples_tx);
     let resampler = BandlimitedChunkResampler::new(48_000, 16_000).unwrap();
 
-    record_audio(samples_rx, &mut writer, resampler, asr_tx).unwrap();
+    let is_live_text_complete = record_audio(samples_rx, &mut writer, resampler, asr_tx).unwrap();
 
     let path = writer.finalize().unwrap();
-    read_caf_metadata(&path).unwrap().frames
+    let frames = read_caf_metadata(&path).unwrap().frames;
+    (frames, is_live_text_complete)
 }
 
 #[test]
 fn a_slow_live_decoder_never_blocks_the_recording() {
     let (asr_tx, _asr_rx) = sync_channel(1);
 
-    assert_eq!(record_one_second(asr_tx), 48_000);
+    assert_eq!(record_one_second(asr_tx), (48_000, false));
 }
 
 #[test]
 fn the_live_queue_holds_a_minute_that_the_decoder_has_not_read() {
     let (asr_tx, asr_rx) = sync_channel(LIVE_ASR_QUEUE_CAPACITY);
 
-    record_one_second(asr_tx);
+    assert_eq!(record_one_second(asr_tx), (48_000, true));
 
     // The resampler tail comes only once, at the end of a recording.
     let chunks_per_second = asr_rx.iter().count() - 1;
@@ -89,7 +90,7 @@ fn a_dead_live_decoder_does_not_end_the_recording() {
     let (asr_tx, asr_rx) = sync_channel(1);
     drop(asr_rx);
 
-    assert_eq!(record_one_second(asr_tx), 48_000);
+    assert_eq!(record_one_second(asr_tx), (48_000, false));
 }
 
 #[test]

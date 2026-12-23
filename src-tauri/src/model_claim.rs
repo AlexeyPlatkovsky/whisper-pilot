@@ -18,7 +18,7 @@ impl ModelUser {
     fn activity(self) -> &'static str {
         match self {
             Self::Transcription => "A file is being transcribed. Wait until it is done.",
-            Self::Meeting => "A Meeting is running. Stop it first.",
+            Self::Meeting => "A Meeting is running. Stop it and wait until it is done.",
             Self::Recorder => "Recorder is running. Stop it and wait until it is done.",
             Self::Settings => "The speech model is being changed. Try again in a moment.",
         }

@@ -141,7 +141,8 @@ model, because two decodes would compete for the GPU. Transcription, Meeting,
 Recorder and a change of the model in Settings each take a `ModelClaim` before
 they read which model is selected. Whoever comes second gets a message that says
 what is running. The claim belongs to the worker that decodes and frees the model
-when it is dropped, also after an error or a panic.
+when it is dropped, also after an error or a panic. A panic also ends the capture
+in the coordinator, so that the next one can start without a restart.
 
 Wired to Tauri IPC via `start_streaming_session`/`stop_streaming_session` in
 `commands/streaming.rs` (WP-73) — see the Meeting Runtime & UI section below for the
