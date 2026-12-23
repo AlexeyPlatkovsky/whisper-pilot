@@ -80,3 +80,20 @@ describe("useIpcListeners", () => {
     expect(unlisten).not.toHaveBeenCalled();
   });
 });
+
+it("removes a listener that Tauri does not know yet a moment later", async () => {
+  vi.useFakeTimers();
+  const unlisten = vi
+    .fn<() => Promise<void>>()
+    .mockRejectedValueOnce(new TypeError("listeners[eventId] is undefined"))
+    .mockResolvedValue();
+  const { unmount } = render(
+    <Harness subscriptions={[async () => unlisten]} />,
+  );
+  unmount();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(unlisten).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(unlisten).toHaveBeenCalledTimes(2);
+  vi.useRealTimers();
+});

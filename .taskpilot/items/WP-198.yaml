@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-198
+title: Listeners stay behind when a view closes right after opening
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T13:17:19Z'
+updated_at: '2026-12-23T13:17:22Z'
+parent_id: WP-154
+description: 'Goal: Tauri answers listen() before the page has the listener, so removing it at once failed with an unhandled TypeError and left it active; seen in the running app at every start and mode switch of a development build. DoD: it is removed a moment later; a test.'

@@ -25,6 +25,11 @@ async function renderWith(meeting: Meeting) {
   vi.mocked(ipc.openMeeting).mockResolvedValue(meeting);
   render(<App />);
   await waitForAddFileEnabled();
+  // A file that comes before the first item is open gets an item of its own.
+  await screen.findByRole("button", {
+    name: `Open ${meeting.title}`,
+    current: "page",
+  });
 }
 
 beforeEach(() => {

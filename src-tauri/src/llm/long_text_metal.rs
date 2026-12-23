@@ -1,7 +1,8 @@
 //! Long transcripts through a real model. Opt-in; run with
 //! WHISPERPILOT_TEST_LLM_MODEL=/path/to/model.gguf and
 //! WHISPERPILOT_TEST_LONG_TEXT=/path/to/transcript.txt cargo test
-//! --manifest-path src-tauri/Cargo.toml --lib on_metal -- --ignored --nocapture
+//! --manifest-path src-tauri/Cargo.toml --lib on_metal -- --ignored --nocapture \
+//! --test-threads=1 (llama.cpp starts once per process).
 //! The transcript may be private: only counts are printed.
 
 use super::policy::{
