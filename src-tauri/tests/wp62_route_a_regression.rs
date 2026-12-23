@@ -11,9 +11,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use sherpa_rs::diarize::{Diarize, DiarizeConfig};
+use whisperpilot_lib::diarize::AUTOMATIC_CLUSTER_THRESHOLD as AUTOMATIC_THRESHOLD;
 
 const SWEEP: [f32; 5] = [0.95, 0.90, 0.85, 0.80, 0.75];
-const AUTOMATIC_THRESHOLD: f32 = 0.80;
 const EMBEDDING_VARIANTS: [&str; 2] = ["campplus", "titanet-large"];
 
 fn samples(name: &str) -> Option<Vec<f32>> {

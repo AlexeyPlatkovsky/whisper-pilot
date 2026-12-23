@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-168
+title: Speaker clustering uses 0.80 instead of the accepted 0.85
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T11:37:03Z'
+updated_at: '2026-12-23T11:37:28Z'
+parent_id: WP-154
+description: 'Goal: the shipped threshold is the one the user accepted in WP-62. DoD: production and its regression test share 0.85; measured on the available recordings.'

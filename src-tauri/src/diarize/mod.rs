@@ -25,7 +25,8 @@ pub use speakers::{apply_diarization_outcome, assign_speaker_ids, merge_segments
 use pipeline::diarize_with_rust_clustering;
 
 const SEGMENTATION_ARCHIVE_ENTRY: &str = "model.onnx";
-const AUTOMATIC_CLUSTER_THRESHOLD: f32 = 0.8;
+/// Accepted by the user in WP-62.
+pub const AUTOMATIC_CLUSTER_THRESHOLD: f32 = 0.85;
 
 /// Usable on-disk paths for direct segmentation and speaker-embedding
 /// inference.
