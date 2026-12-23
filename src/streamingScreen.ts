@@ -14,7 +14,7 @@ import {
   resolveStreamingWidgetStatus,
   type StreamingWidgetState,
 } from "./streamingStatus";
-import { upsertWindow } from "./streamingText";
+import { plainTranscript, upsertWindow } from "./streamingText";
 
 export type LlmWorkKind = "craft" | "prettify";
 
@@ -30,22 +30,23 @@ interface OpenMeeting {
 
 /** A cleaned text that the user has not accepted yet. */
 interface PrettifyProposal {
-  id: number;
   original: string;
   cleaned: string;
 }
 
-export interface StreamingScreenState extends OpenMeeting {
+/** What model jobs left for each meeting, by its id. */
+export interface JobOutcomes {
+  proposals: Record<number, PrettifyProposal>;
+  failures: Record<number, { kind: LlmWorkKind; error: string }>;
+}
+
+export interface StreamingScreenState extends OpenMeeting, JobOutcomes {
   /** Last snapshot from Rust; null until the first one arrives. */
   capture: LiveCaptureSnapshot | null;
-  /** When the running capture would have started without earlier pauses. */
   /** What the latest capture records, and in which meeting. */
   sources: StreamingSources | null;
   pending: "create" | "start" | "stop" | null;
   work: { id: number; kind: LlmWorkKind; startedAt: number } | null;
-  /** Stays when another meeting is opened. */
-  proposal: PrettifyProposal | null;
-  failedIds: Record<LlmWorkKind, number | null>;
   error: string | null;
 }
 
@@ -91,8 +92,8 @@ export const INITIAL_STREAMING_SCREEN: StreamingScreenState = {
   sources: null,
   pending: null,
   work: null,
-  proposal: null,
-  failedIds: { craft: null, prettify: null },
+  proposals: {},
+  failures: {},
   error: null,
 };
 
@@ -104,9 +105,13 @@ export function liveSessionId(state: StreamingScreenState): number | null {
     : null;
 }
 
-/** The cleaned text of the open meeting that waits for an answer. */
-export function openProposal({ id, proposal }: StreamingScreenState) {
-  return proposal?.id === id ? proposal : null;
+/** The cleaned text of the open meeting that waits for an answer. When more was
+ * said since, also while this screen was closed, it would hide that. */
+export function openProposal(state: StreamingScreenState) {
+  const { id, windows, proposals } = state;
+  if (id === null || id === liveSessionId(state)) return null;
+  const proposal = proposals[id];
+  return proposal?.original === plainTranscript(windows) ? proposal : null;
 }
 
 export function isStreamingCaptureRunning(state: StreamingScreenState) {
@@ -122,15 +127,15 @@ export function streamingWidgetStatus(state: StreamingScreenState) {
 }
 
 function widgetState(state: StreamingScreenState): StreamingWidgetState {
-  const { id, work, failedIds } = state;
+  const { id, work, failures } = state;
   if (id !== null && id === liveSessionId(state))
     return state.capture?.phase === "starting" ? "starting" : "on-air";
   if (state.pending === "create") return "starting";
   if (id === null) return "ready";
   if (work?.id === id)
     return work.kind === "craft" ? "crafting" : "prettifying";
-  if (failedIds.craft === id) return "mfu-failed";
-  if (failedIds.prettify === id) return "prettify-failed";
+  if (failures[id])
+    return failures[id].kind === "craft" ? "mfu-failed" : "prettify-failed";
   return state.windows.length > 0 ? "finished" : "ready";
 }
 
@@ -145,17 +150,19 @@ function meetingFrom(session: StreamingSession): OpenMeeting {
   };
 }
 
-/** The outcome of earlier model jobs, without that of one meeting. */
+function without<T>(byId: Record<number, T>, id: number): Record<number, T> {
+  const others = { ...byId };
+  delete others[id];
+  return others;
+}
+
 function forgetWork(
-  { failedIds: { craft, prettify }, proposal }: StreamingScreenState,
+  { proposals, failures }: StreamingScreenState,
   id: number,
-): Pick<StreamingScreenState, "failedIds" | "proposal"> {
+): JobOutcomes {
   return {
-    failedIds: {
-      craft: craft === id ? null : craft,
-      prettify: prettify === id ? null : prettify,
-    },
-    proposal: proposal?.id === id ? null : proposal,
+    proposals: without(proposals, id),
+    failures: without(failures, id),
   };
 }
 
@@ -170,6 +177,7 @@ export function streamingScreenReducer(
         ...state,
         ...meetingFrom(action.session),
         partial: isReopened ? state.partial : "",
+        error: state.failures[action.session.id]?.error ?? state.error,
       };
     }
     case "liveLoaded": {
@@ -229,7 +237,6 @@ export function streamingScreenReducer(
         mfu,
         partial: "",
         prettified: null,
-        proposal: openProposal(state) ? null : state.proposal,
       };
     }
     case "windowEdited": {
@@ -260,29 +267,34 @@ export function streamingScreenReducer(
       return {
         ...state,
         work: { id, kind, startedAt: now },
-        failedIds: {
-          ...state.failedIds,
-          [kind]: state.failedIds[kind] === id ? null : state.failedIds[kind],
-        },
+        failures: without(state.failures, id),
         error: null,
       };
     }
-    case "workFailed":
+    case "workFailed": {
+      const { id, kind, error } = action;
       return {
         ...state,
         work: null,
-        failedIds: { ...state.failedIds, [action.kind]: action.id },
-        error: state.id === action.id ? action.error : state.error,
+        failures: { ...state.failures, [id]: { kind, error } },
+        error: state.id === id ? error : state.error,
       };
+    }
     case "workDone":
       return {
         ...state,
         ...(state.id === action.id && action.result),
-        ...(action.proposal !== undefined && { proposal: action.proposal }),
+        ...(action.proposal !== undefined && {
+          proposals: action.proposal
+            ? { ...state.proposals, [action.id]: action.proposal }
+            : without(state.proposals, action.id),
+        }),
         work: null,
       };
     case "proposalCancelled":
-      return { ...state, proposal: null };
+      return state.id === null
+        ? state
+        : { ...state, proposals: without(state.proposals, state.id) };
     case "error":
       return action.id === undefined || action.id === state.id
         ? { ...state, error: action.error }

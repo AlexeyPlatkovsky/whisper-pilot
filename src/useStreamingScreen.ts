@@ -33,6 +33,7 @@ import {
   isStreamingCaptureRunning,
   liveSessionId,
   openProposal,
+  type JobOutcomes,
   streamingScreenReducer,
   type LlmWorkKind,
   type StreamingScreenAction,
@@ -57,19 +58,39 @@ type WorkResult = Pick<
   "result" | "proposal"
 >;
 
+/** The running model job and what earlier ones left. */
+export interface StreamingJobs extends JobOutcomes {
+  running: StreamingLlmWork | null;
+}
+
+export const NO_JOBS: StreamingJobs = {
+  running: null,
+  proposals: {},
+  failures: {},
+};
+
 /** State and actions of the Meeting screen. Rust owns capture; this follows it. */
 export function useStreamingScreen({
   settingsOpen,
-  llmWorkRef,
+  jobsRef,
 }: {
   settingsOpen: boolean;
-  /** Outlives the screen, so that the next one takes over the job. */
-  llmWorkRef: RefObject<StreamingLlmWork | null>;
+  /** Outlives the screen, which goes away with the mode. */
+  jobsRef: RefObject<StreamingJobs>;
 }) {
   const [state, dispatch] = useReducer(
     streamingScreenReducer,
-    INITIAL_STREAMING_SCREEN,
+    jobsRef.current,
+    ({ proposals, failures }) => ({
+      ...INITIAL_STREAMING_SCREEN,
+      proposals,
+      failures,
+    }),
   );
+  const { proposals, failures } = state;
+  useEffect(() => {
+    jobsRef.current = { ...jobsRef.current, proposals, failures };
+  }, [failures, jobsRef, proposals]);
   // Read after an await, where the render's own `state` is out of date.
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -128,12 +149,9 @@ export function useStreamingScreen({
   useIpcListeners(
     () => [
       () =>
-        onLiveCaptureState((snapshot) => {
-          dispatch({ type: "capture", snapshot });
-          // A failed capture has no other sign that its meeting has changed.
-          if (snapshot.phase === "error")
-            void refreshSessions().catch(() => undefined);
-        }),
+        onLiveCaptureState((snapshot) =>
+          dispatch({ type: "capture", snapshot }),
+        ),
     ],
     (reason) =>
       showError(
@@ -324,19 +342,21 @@ export function useStreamingScreen({
       const { id, kind, startedAt } = work;
       dispatch({ type: "workStarted", id, kind, now: startedAt });
       const outcome = await work.outcome;
-      if (!isMountedRef.current || llmWorkRef.current !== work) return;
-      llmWorkRef.current = null;
+      const { current: jobs } = jobsRef;
+      if (!isMountedRef.current || jobs.running !== work) return;
+      jobsRef.current = { ...jobs, running: null };
       outcome.forEach(dispatch);
     },
-    [llmWorkRef],
+    [jobsRef],
   );
   useEffect(() => {
     isMountedRef.current = true;
-    if (llmWorkRef.current) void followWork(llmWorkRef.current);
+    const { running } = jobsRef.current;
+    if (running) void followWork(running);
     return () => {
       isMountedRef.current = false;
     };
-  }, [followWork, llmWorkRef]);
+  }, [followWork, jobsRef]);
 
   /** Runs one model job for the open meeting and shows its result there. */
   const runLlmWork = useCallback(
@@ -346,7 +366,7 @@ export function useStreamingScreen({
       isReported = true,
     ) => {
       const { id } = stateRef.current;
-      if (id === null || llmWorkRef.current) return;
+      if (id === null || jobsRef.current.running) return;
       const run = async (): Promise<StreamingScreenAction[]> => {
         try {
           await flushEdits();
@@ -362,10 +382,10 @@ export function useStreamingScreen({
         }
       };
       const work = { id, kind, startedAt: Date.now(), outcome: run() };
-      llmWorkRef.current = work;
+      jobsRef.current = { ...jobsRef.current, running: work };
       await followWork(work);
     },
-    [flushEdits, followWork, llmWorkRef],
+    [flushEdits, followWork, jobsRef],
   );
 
   const craftMfu = useCallback(
@@ -378,7 +398,7 @@ export function useStreamingScreen({
   const prettify = useCallback(() => {
     const original = plainTranscript(stateRef.current.windows);
     return runLlmWork("prettify", async (id) => ({
-      proposal: { id, original, cleaned: await generateStreamingPrettify(id) },
+      proposal: { original, cleaned: await generateStreamingPrettify(id) },
     }));
   }, [runLlmWork]);
   const acceptPrettify = useCallback(async () => {

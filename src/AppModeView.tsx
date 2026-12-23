@@ -3,7 +3,7 @@ import type { ExportFileType } from "./export";
 import { RecorderView, type RecorderPolishing } from "./RecorderView";
 import { SettingsLayer } from "./SettingsLayer";
 import { StreamingView } from "./StreamingView";
-import type { StreamingLlmWork } from "./useStreamingScreen";
+import type { StreamingJobs } from "./useStreamingScreen";
 
 /** Owns mutually exclusive top-level workspace modes; App retains their state. */
 export function AppModeView({
@@ -14,7 +14,7 @@ export function AppModeView({
   recorderStartPending,
   onRecorderStartPendingChange,
   recorderPolishing,
-  streamingWorkRef,
+  streamingJobsRef,
   onSelectMeeting,
   onCloseStreaming,
   onSelectStreaming,
@@ -29,7 +29,7 @@ export function AppModeView({
   recorderStartPending: boolean;
   onRecorderStartPendingChange: Dispatch<SetStateAction<boolean>>;
   recorderPolishing: RecorderPolishing;
-  streamingWorkRef: RefObject<StreamingLlmWork | null>;
+  streamingJobsRef: RefObject<StreamingJobs>;
   onSelectMeeting: () => void;
   onCloseStreaming: () => void;
   onSelectStreaming: () => void;
@@ -64,7 +64,7 @@ export function AppModeView({
           onOpenSettings={onOpenSettings}
           meetingTranscriptionActive={meetingTranscriptionActive}
           onSelectRecorder={onSelectRecorder}
-          llmWorkRef={streamingWorkRef}
+          jobsRef={streamingJobsRef}
         />
         <SettingsLayer open={settingsOpen} overlay onClose={onCloseSettings} />
       </>

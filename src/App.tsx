@@ -1,3 +1,4 @@
+import type { PolishJob } from "./RecorderView";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   clearMeeting,
@@ -47,7 +48,7 @@ import { useElapsedOf } from "./useElapsedSeconds";
 import { useIpcListeners } from "./useIpcListeners";
 import { useLiveCapture } from "./useLiveCapture";
 import { useMenuCommand } from "./useMenuCommand";
-import type { StreamingLlmWork } from "./useStreamingScreen";
+import { NO_JOBS } from "./useStreamingScreen";
 
 export function App() {
   const [status, setStatus] = useState<
@@ -59,8 +60,8 @@ export function App() {
   const [isStreamingOpen, setIsStreamingOpen] = useState(false);
   const [isRecorderOpen, setIsRecorderOpen] = useState(false);
   const [recorderStartPending, setRecorderStartPending] = useState(false);
-  const recorderPolishing = useState<number | null>(null);
-  const streamingWorkRef = useRef<StreamingLlmWork | null>(null);
+  const recorderPolishing = useState<PolishJob | null>(null);
+  const streamingJobsRef = useRef(NO_JOBS);
   const capture = useLiveCapture();
   const isStreamingActive = capture === null || isLiveCaptureActive(capture);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -492,7 +493,7 @@ export function App() {
     recorderStartPending,
     onRecorderStartPendingChange: setRecorderStartPending,
     recorderPolishing,
-    streamingWorkRef,
+    streamingJobsRef,
     onSelectMeeting: () => setIsRecorderOpen(false),
     onCloseStreaming: () => setIsStreamingOpen(false),
     onSelectStreaming: () => {

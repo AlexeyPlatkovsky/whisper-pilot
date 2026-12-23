@@ -56,11 +56,16 @@ import { useRecorderEdits } from "./useRecorderEdits";
 import { useRecordingPlayback } from "./useRecordingPlayback";
 import { groupWindowsIntoParagraphs } from "./paragraphs";
 
-/** The recording that is being prettified, and its setter. The job goes on while
- * another mode is on screen. */
+/** The Prettify of a recording. It goes on while another mode is on screen, and
+ * its failure waits until the recording is open again. */
+export interface PolishJob {
+  id: number;
+  error?: string;
+}
+
 export type RecorderPolishing = [
-  number | null,
-  Dispatch<SetStateAction<number | null>>,
+  PolishJob | null,
+  Dispatch<SetStateAction<PolishJob | null>>,
 ];
 
 interface RecorderViewProps {
@@ -92,8 +97,9 @@ export function RecorderView({
   const { partial, showPartial, clearPartial } = usePartialText();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [dialog, setDialog] = useState<LibraryDialog | null>(null);
-  const ownPolishing = useState<number | null>(null);
-  const [polishingId, setPolishingId] = polishing ?? ownPolishing;
+  const ownPolishing = useState<PolishJob | null>(null);
+  const [polishJob, setPolishJob] = polishing ?? ownPolishing;
+  const polishingId = polishJob && !polishJob.error ? polishJob.id : null;
   const [creatingDraft, setCreatingDraft] = useState(false);
   const [startPending, setStartPending] = useState(false);
   const partialRevision = useRef(-1);
@@ -234,6 +240,13 @@ export function RecorderView({
     },
     [displaySession],
   );
+
+  const openId = active?.id;
+  useEffect(() => {
+    if (!polishJob?.error || polishJob.id !== openId) return;
+    setError(polishJob.error);
+    setPolishJob(null);
+  }, [openId, polishJob, setPolishJob]);
 
   const capturedId =
     snapshot?.source === "recorder" ? snapshot.session_id : null;
@@ -439,7 +452,7 @@ export function RecorderView({
     if (!active) return;
     const sessionId = active.id;
     setError(null);
-    setPolishingId(sessionId);
+    setPolishJob({ id: sessionId });
     try {
       const candidate = await generateRecorderPolish(sessionId);
       const updated = await acceptRecorderPolish(sessionId, candidate);
@@ -448,10 +461,9 @@ export function RecorderView({
         displaySession(updated);
         upsertSession(updated);
       }
+      setPolishJob(null);
     } catch (reason) {
-      if (activeId.current === sessionId) setError(String(reason));
-    } finally {
-      setPolishingId((current) => (current === sessionId ? null : current));
+      setPolishJob({ id: sessionId, error: String(reason) });
     }
   }
 
@@ -459,17 +471,16 @@ export function RecorderView({
     if (!active) return;
     const sessionId = active.id;
     setError(null);
-    setPolishingId(sessionId);
+    setPolishJob({ id: sessionId });
     try {
       const updated = await revertRecorderPolish(sessionId);
       if (activeId.current === sessionId) {
         displaySession(updated);
         upsertSession(updated);
       }
+      setPolishJob(null);
     } catch (reason) {
-      if (activeId.current === sessionId) setError(String(reason));
-    } finally {
-      setPolishingId((current) => (current === sessionId ? null : current));
+      setPolishJob({ id: sessionId, error: String(reason) });
     }
   }
 
@@ -529,7 +540,14 @@ export function RecorderView({
           label="Prettify transcript"
           accent
           onClick={() => void prettify()}
-          disabled={changeDisabled || isTextBusy || !rawTranscript.trim()}
+          disabled={
+            changeDisabled ||
+            isTextBusy ||
+            // The result would miss, and then hide, what is said next.
+            startPending ||
+            recorderStartPending ||
+            !rawTranscript.trim()
+          }
         />
         <span className="wp-sep" />
         <CopyButton

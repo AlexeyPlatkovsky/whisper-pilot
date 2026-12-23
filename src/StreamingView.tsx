@@ -26,7 +26,8 @@ import { useFollowTail } from "./useFollowTail";
 import { useStreamingPreferences } from "./useStreamingPreferences";
 import {
   useStreamingScreen,
-  type StreamingLlmWork,
+  NO_JOBS,
+  type StreamingJobs,
 } from "./useStreamingScreen";
 
 const MFU_OUTDATED =
@@ -39,9 +40,9 @@ export function StreamingView({
   meetingTranscriptionActive = false,
   settingsOpen = false,
   exportFileType = "plain_text",
-  llmWorkRef,
+  jobsRef,
 }: {
-  llmWorkRef?: RefObject<StreamingLlmWork | null>;
+  jobsRef?: RefObject<StreamingJobs>;
   exportFileType?: ExportFileType;
   settingsOpen?: boolean;
   onClose: () => void;
@@ -53,10 +54,10 @@ export function StreamingView({
   const { mfuPanelVisible, handleToggleMfuPanel } = useStreamingPreferences();
   const [dialog, setDialog] = useState<LibraryDialog | null>(null);
 
-  const ownLlmWorkRef = useRef<StreamingLlmWork | null>(null);
+  const ownJobsRef = useRef(NO_JOBS);
   const screen = useStreamingScreen({
     settingsOpen,
-    llmWorkRef: llmWorkRef ?? ownLlmWorkRef,
+    jobsRef: jobsRef ?? ownJobsRef,
   });
   const { state, isRunning, liveId, translation, showError } = screen;
   const { id, windows, prettified, work, capture, pending } = state;

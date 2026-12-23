@@ -9,6 +9,7 @@ import {
   type StreamingScreenAction,
   type StreamingScreenState,
 } from "./streamingScreen";
+import { plainTranscript } from "./streamingText";
 
 function run(
   actions: StreamingScreenAction[],
@@ -188,19 +189,37 @@ describe("streamingScreenReducer", () => {
     );
   });
 
-  it("keeps a Prettify proposal for its meeting until more is said there", () => {
-    const proposal = { id: 1, original: "so hi", cleaned: "Hi." };
-    const elsewhere = run([
-      opened(1),
-      { type: "workDone", id: 1, proposal },
+  describe("a Prettify proposal", () => {
+    const { windows } = session(1);
+    const proposal = { original: plainTranscript(windows), cleaned: "Hi." };
+    const waiting = run([opened(1), { type: "workDone", id: 1, proposal }]);
+
+    it("waits with its meeting, also when another one gets its own", () => {
+      const second = run(
+        [opened(2), { type: "workDone", id: 2, proposal }],
+        waiting,
+      );
+      expect(openProposal(run([opened(2)], waiting))).toBeNull();
+      expect(openProposal(second)).toEqual(proposal);
+      expect(openProposal(run([opened(1)], second))).toEqual(proposal);
+    });
+
+    it("is not shown over speech that came later, wherever the user was", () => {
+      const live = run([capture(1, "capturing", 1)], waiting);
+      expect(openProposal(live)).toBeNull();
+
+      const continued = session(1, { windows: [...windows, phrase(9)] });
+      const back = run([{ type: "opened", session: continued }], waiting);
+      expect(openProposal(back)).toBeNull();
+    });
+  });
+
+  it("says why a job failed when its meeting is opened again", () => {
+    const failed = run([
       opened(2),
+      { type: "workFailed", id: 1, kind: "prettify", error: "no memory" },
     ]);
-    expect(openProposal(elsewhere)).toBeNull();
-
-    const back = run([opened(1)], elsewhere);
-    expect(openProposal(back)).toEqual(proposal);
-
-    const spoken = run([{ type: "window", id: 1, window: phrase(9) }], back);
-    expect(openProposal(spoken)).toBeNull();
+    expect(failed.error).toBeNull();
+    expect(run([opened(1)], failed).error).toBe("no memory");
   });
 });

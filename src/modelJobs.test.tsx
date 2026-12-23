@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as ipc from "./ipc";
 import type { RecorderSession, StreamingSession } from "./ipc";
-import { RecorderView } from "./RecorderView";
+import { RecorderView, type RecorderPolishing } from "./RecorderView";
 import { StreamingView } from "./StreamingView";
-import type { StreamingLlmWork } from "./useStreamingScreen";
+import { NO_JOBS } from "./useStreamingScreen";
 
 vi.mock("./ipc", async () => (await import("./test/ipcMock")).mockCreateIpc());
 
@@ -77,14 +77,14 @@ function deferred<T>() {
 const button = (name: string) => screen.getByRole("button", { name });
 
 /** The part of App that stays while the modes change. */
-let llmWorkRef: { current: StreamingLlmWork | null };
+let jobsRef: { current: typeof NO_JOBS };
 
 async function showMeeting() {
   const view = render(
     <StreamingView
       onClose={vi.fn()}
       onOpenSettings={vi.fn()}
-      llmWorkRef={llmWorkRef}
+      jobsRef={jobsRef}
     />,
   );
   await screen.findByRole("heading", { name: "Standup" });
@@ -94,7 +94,7 @@ async function showMeeting() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  llmWorkRef = { current: null };
+  jobsRef = { current: NO_JOBS };
   const { windows: _windows, mfu: _mfu, ...summary } = meeting();
   vi.mocked(ipc.listStreamingSessions).mockResolvedValue([summary]);
   vi.mocked(ipc.openStreamingSession).mockResolvedValue(meeting());
@@ -151,20 +151,57 @@ describe("A model job of a meeting", () => {
   });
 });
 
+describe("A Prettify proposal", () => {
+  it("is still there after a visit to another mode", async () => {
+    vi.mocked(ipc.generateStreamingPrettify).mockResolvedValue("Hello, team.");
+    const view = await showMeeting();
+    await userEvent.click(button("Prettify transcript"));
+    await screen.findByRole("button", { name: "Accept Prettify" });
+
+    view.unmount();
+    await showMeeting();
+
+    expect(button("Accept Prettify")).toBeEnabled();
+  });
+});
+
 describe("Prettify of a recording", () => {
+  const recorder = (polishing?: RecorderPolishing) => (
+    <RecorderView
+      onSelectMeeting={vi.fn()}
+      onSelectStreaming={vi.fn()}
+      onOpenSettings={vi.fn()}
+      meetingTranscriptionActive={false}
+      polishing={polishing}
+    />
+  );
+
+  it("is not possible while a continued recording starts", async () => {
+    vi.mocked(ipc.getMicrophonePermissionStatus).mockResolvedValue(
+      "authorized",
+    );
+    vi.mocked(ipc.startRecorderSession).mockReturnValue(new Promise(() => {}));
+    render(recorder());
+    await waitFor(() => expect(button("Prettify transcript")).toBeEnabled());
+
+    await userEvent.click(button("Continue"));
+
+    expect(button("Prettify transcript")).toBeDisabled();
+  });
+
+  it("says why it failed when its recording is open again", async () => {
+    const setJob = vi.fn();
+    render(recorder([{ id: 1, error: "no memory" }, setJob]));
+
+    expect(await screen.findByText(/no memory/)).toBeInTheDocument();
+    expect(setJob).toHaveBeenCalledWith(null);
+  });
+
   it("blocks Continue and editing, also after a change of mode", async () => {
     vi.mocked(ipc.generateRecorderPolish).mockReturnValue(
       new Promise(() => {}),
     );
-    const view = render(
-      <RecorderView
-        onSelectMeeting={vi.fn()}
-        onSelectStreaming={vi.fn()}
-        onOpenSettings={vi.fn()}
-        meetingTranscriptionActive={false}
-        polishing={[1, vi.fn()]}
-      />,
-    );
+    const view = render(recorder([{ id: 1 }, vi.fn()]));
 
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent("Prettifying"),
