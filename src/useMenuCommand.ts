@@ -2,6 +2,11 @@ import { useLayoutEffect, useRef } from "react";
 import { onMenuCommand, type MenuCommand } from "./ipc";
 import { useIpcListeners } from "./useIpcListeners";
 
+/** Whether Settings or a dialog lies on top of the workspace. */
+export function isWorkspaceCovered() {
+  return document.querySelector('[aria-modal="true"]') !== null;
+}
+
 /** Runs `handler` when the user chooses `command` in the menu bar or presses its
  * shortcut. Null while it is not possible. Settings or a dialog on top blocks
  * all commands. */
@@ -16,8 +21,7 @@ export function useMenuCommand(
   useIpcListeners(() => [
     () =>
       onMenuCommand((chosen) => {
-        const isCovered = document.querySelector('[aria-modal="true"]');
-        if (chosen === command && !isCovered) latest.current?.();
+        if (chosen === command && !isWorkspaceCovered()) latest.current?.();
       }),
   ]);
 }

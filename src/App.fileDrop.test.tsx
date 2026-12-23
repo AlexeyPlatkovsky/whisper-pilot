@@ -97,6 +97,24 @@ describe("App — dropped files", () => {
     );
   });
 
+  it("ignores files while a dialog asks about the open item", async () => {
+    await renderWith({
+      ...transcribedMeeting([HELLO_SEGMENT]),
+      source_path: "/old.mp3",
+      source_name: "old.mp3",
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Transcribe" }));
+    await screen.findByRole("alertdialog");
+
+    act(() => drag({ isOver: true, dropped: [] }));
+    drop("/a.mp3");
+
+    expect(
+      screen.queryByText("Drop audio or video files to add them"),
+    ).not.toBeInTheDocument();
+    expect(ipc.createMeeting).not.toHaveBeenCalled();
+  });
+
   it("ignores files outside Transcription", async () => {
     await renderWith(EMPTY_MEETING);
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));

@@ -22,7 +22,10 @@ export function useMeetingSource({
   createEmpty: () => Promise<Meeting | null>;
   onError: (message: string) => void;
 }) {
-  const [replacement, setReplacement] = useState<string | null>(null);
+  const [replacement, setReplacement] = useState<{
+    id: number;
+    path: string;
+  } | null>(null);
 
   // Detaching (`null`) keeps the transcript; another file starts from scratch.
   async function changeSource(id: number, path: string | null) {
@@ -42,7 +45,7 @@ export function useMeetingSource({
     try {
       const path = await openFileDialog();
       if (!path) return;
-      if (hasContent) setReplacement(path);
+      if (hasContent) setReplacement({ id: active.id, path });
       else await changeSource(active.id, path);
     } catch (reason) {
       onError(String(reason));
@@ -64,7 +67,7 @@ export function useMeetingSource({
     replacement,
     cancelReplacement: () => setReplacement(null),
     confirmReplacement: () => {
-      if (replacement && active) void changeSource(active.id, replacement);
+      if (replacement) void changeSource(replacement.id, replacement.path);
       setReplacement(null);
     },
     chooseFile,
