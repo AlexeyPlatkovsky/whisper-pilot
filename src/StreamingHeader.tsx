@@ -3,7 +3,7 @@ import { AppLogo, Icon } from "./Icon";
 import { CopyButton } from "./CopyButton";
 import { collapseToBubble } from "./ipc";
 import { formatElapsedClock } from "./format";
-import type { StreamingStatusView } from "./streamingStatus";
+import type { StatusView } from "./status";
 
 interface StreamingHeaderProps {
   activeId: number | null;
@@ -17,7 +17,7 @@ interface StreamingHeaderProps {
   meetingTranscriptionActive: boolean;
   sidebarOpen: boolean;
   elapsed: number;
-  widget: StreamingStatusView;
+  widget: StatusView;
   windowsCount: number;
   exportText: string;
   hasText: boolean;

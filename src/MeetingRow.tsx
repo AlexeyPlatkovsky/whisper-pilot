@@ -1,5 +1,5 @@
 import { Icon } from "./Icon";
-import type { MeetingStatusView } from "./meetingStatus";
+import type { StatusView } from "./status";
 
 /** One library row: status dot, title/meta, and the rename/delete actions.
  * The busy spinner replaces the action group while this meeting is running. */
@@ -16,16 +16,12 @@ export function MeetingRow({
   title: string;
   when: string;
   dur: string;
-  status: MeetingStatusView;
+  status: StatusView;
   selected?: boolean;
   onSelect: () => void;
   onRename: () => void;
   onDelete: () => void;
 }) {
-  const running =
-    status.tone === "transcribing" ||
-    status.tone === "diarizing" ||
-    status.tone === "crafting";
   return (
     <li
       className={`wp-meeting-row${selected ? " is-selected" : ""}`}
@@ -60,7 +56,7 @@ export function MeetingRow({
         </div>
       </button>
       <span className="wp-meeting-actions">
-        {running ? (
+        {status.spinning ? (
           // While this meeting is transcribing or diarizing, the spinner
           // takes the action group's place — renaming or deleting a running
           // meeting is not something we want to offer mid-run. It is hidden

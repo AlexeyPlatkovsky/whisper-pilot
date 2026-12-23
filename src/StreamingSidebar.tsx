@@ -7,8 +7,8 @@ import { formatClockTime } from "./streamingText";
 import {
   resolveStreamingRowStatus,
   resolveStreamingWidgetStatus,
-  type StreamingStatusView,
 } from "./streamingStatus";
+import type { StatusView } from "./status";
 
 interface StreamingSidebarProps {
   sessions: StreamingSessionSummary[];
@@ -16,7 +16,7 @@ interface StreamingSidebarProps {
   /** The meeting that is being captured. */
   liveId: number | null;
   isStarting: boolean;
-  activeWidget: StreamingStatusView;
+  activeWidget: StatusView;
   onOpen: (id: number) => void;
   onRename: (id: number, title: string) => void;
   onDelete: (id: number, title: string) => void;

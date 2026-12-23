@@ -34,7 +34,8 @@ import { MeetingDialogs } from "./MeetingDialogs";
 import { TranscriptionWorkspace } from "./TranscriptionWorkspace";
 import { speakerLabel } from "./speakerColors";
 import { toSummary } from "./meetingUtils";
-import { resolveMeetingStatus, type MeetingStatusView } from "./meetingStatus";
+import { resolveMeetingStatus } from "./meetingStatus";
+import type { StatusView } from "./status";
 import { useModelAvailability } from "./useModelAvailability";
 import { useMeetingAutosave } from "./useMeetingAutosave";
 import { useFileDrop } from "./useFileDrop";
@@ -568,7 +569,7 @@ export function App() {
   const hasTranscript = segments.length > 0;
   const meetingTitle = activeMeeting?.title ?? "New Transcription";
 
-  const headerStatus: MeetingStatusView | null = useMemo(() => {
+  const headerStatus: StatusView | null = useMemo(() => {
     if (activeIsGeneratingMfu)
       return resolveMeetingStatus(undefined, "crafting");
     if (activeIsDiarizing) return resolveMeetingStatus(undefined, "diarizing");
@@ -635,7 +636,6 @@ export function App() {
         meetingTitle={meetingTitle}
         activeMeeting={activeMeeting}
         activeIsTranscribing={activeIsTranscribing}
-        activeIsGeneratingMfu={activeIsGeneratingMfu}
         activeIsDiarizing={activeIsDiarizing}
         isGeneratingMfu={isGeneratingMfu}
         openRename={openRename}

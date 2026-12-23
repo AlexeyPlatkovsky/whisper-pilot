@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-181
+title: Describe the statuses of all modes with one vocabulary
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T12:24:29Z'
+updated_at: '2026-12-23T12:24:32Z'
+parent_id: WP-154
+description: 'Goal: three modules spelled out about thirty status objects field by field, with two almost equal types. One StatusView type and three constructors (settled, working, attention); each mode keeps only its table. No visible change. DoD: all UI checks pass.'

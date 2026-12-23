@@ -1,5 +1,5 @@
 import { Icon } from "./Icon";
-import type { StreamingStatusView } from "./streamingStatus";
+import type { StatusView } from "./status";
 
 /** One streaming-session library row: status dot, title/meta, and the
  * rename/delete actions. A spinner takes the action group's place while this
@@ -17,7 +17,7 @@ export function StreamingSessionRow({
   title: string;
   when: string;
   dur: string;
-  status: StreamingStatusView;
+  status: StatusView;
   selected?: boolean;
   onSelect: () => void;
   onRename: () => void;

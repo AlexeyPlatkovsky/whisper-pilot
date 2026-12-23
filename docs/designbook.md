@@ -39,7 +39,7 @@ Palette (see `tokens.css` for exact values):
   contrast the accessibility convention requires at 12px). Fold both into
   `pencil/main_view.pen` on its next revision.
 - one Transcription status is shown in two places at once — the sidebar row's dot and
-  the header status widget. Both resolve through `src/meetingStatus.ts` and are
+  the header status widget. Both resolve through `src/meetingStatus.ts` (`src/streamingStatus.ts`, `src/recorderStatus.ts`; shared terms in `src/status.ts`) and are
   coloured by the `--tone-*` semantic variables via the `.wp-tone--*` classes,
   so a status has exactly one colour and one label wherever it appears. Each
   status's colour is user-configurable (Settings → Appearance → Status Colors,

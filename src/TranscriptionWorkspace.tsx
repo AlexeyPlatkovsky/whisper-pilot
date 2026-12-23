@@ -12,7 +12,8 @@ import { MeetingRow } from "./MeetingRow";
 import { speakerColorClass } from "./speakerColors";
 import { formatClock, formatDuration, formatRange } from "./format";
 import { formatDetectedLanguage } from "./meetingUtils";
-import { resolveMeetingStatus, type MeetingStatusView } from "./meetingStatus";
+import { resolveMeetingStatus } from "./meetingStatus";
+import type { StatusView } from "./status";
 import { t } from "./i18n";
 
 type TranscriptionWorkspaceProps = {
@@ -24,12 +25,11 @@ type TranscriptionWorkspaceProps = {
   meetingTitle: string;
   activeMeeting: Meeting | null;
   activeIsTranscribing: boolean;
-  activeIsGeneratingMfu: boolean;
   activeIsDiarizing: boolean;
   isGeneratingMfu: boolean;
   openRename: (meeting: Pick<Meeting, "id" | "title">) => void;
   onDeleteRequest: (meeting: MeetingSummary) => void;
-  headerStatus: MeetingStatusView | null;
+  headerStatus: StatusView | null;
   transcribingProgress: number | null;
   elapsed: number;
   transcribingPhase: "transcribing" | "diarizing";
@@ -85,7 +85,6 @@ export function TranscriptionWorkspace({
   meetingTitle,
   activeMeeting,
   activeIsTranscribing,
-  activeIsGeneratingMfu,
   activeIsDiarizing,
   isGeneratingMfu,
   openRename,
@@ -236,16 +235,14 @@ export function TranscriptionWorkspace({
                 <Icon
                   name={headerStatus.icon}
                   size={14}
-                  className={`${activeIsTranscribing || activeIsGeneratingMfu || activeIsDiarizing ? "wp-spin " : ""}wp-tone--${headerStatus.tone} wp-status--${headerStatus.statusKey}`}
+                  className={`${headerStatus.spinning ? "wp-spin " : ""}wp-tone--${headerStatus.tone} wp-status--${headerStatus.statusKey}`}
                 />
                 <span
                   className={`wp-status-label wp-tone--${headerStatus.tone} wp-status--${headerStatus.statusKey}`}
                 >
                   {headerStatus.label}
                 </span>
-                {(activeIsTranscribing ||
-                  activeIsGeneratingMfu ||
-                  activeIsDiarizing) && (
+                {headerStatus.showTimer && (
                   <span className="wp-status-timer">
                     {formatClock(elapsed)}
                   </span>

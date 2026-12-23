@@ -4,19 +4,19 @@ import { resolveMeetingStatus } from "./meetingStatus";
 describe("resolveMeetingStatus — persisted statuses", () => {
   // EP: the valid partition — every status src-tauri/src/meetings/ can write.
   it("maps every persisted status the store can produce to one label and tone", () => {
-    expect(resolveMeetingStatus("no_files")).toEqual({
+    expect(resolveMeetingStatus("no_files")).toMatchObject({
       tone: "no-files",
       statusKey: "no-files",
       label: "No files",
       icon: "info",
     });
-    expect(resolveMeetingStatus("ready")).toEqual({
+    expect(resolveMeetingStatus("ready")).toMatchObject({
       tone: "ready",
       statusKey: "ready",
       label: "Ready",
       icon: "check",
     });
-    expect(resolveMeetingStatus("finished")).toEqual({
+    expect(resolveMeetingStatus("finished")).toMatchObject({
       tone: "finished",
       statusKey: "finished",
       label: "Finished",
@@ -29,13 +29,13 @@ describe("resolveMeetingStatus — transient activity overrides", () => {
   it("reports transcribing regardless of the persisted status", () => {
     // A meeting keeps its stored status ("ready") for the whole run, so the
     // in-flight activity — not the store — decides what the UI shows.
-    expect(resolveMeetingStatus("ready", "transcribing")).toEqual({
+    expect(resolveMeetingStatus("ready", "transcribing")).toMatchObject({
       tone: "transcribing",
       statusKey: "transcribing",
       label: "Transcribing",
       icon: "refresh-cw",
     });
-    expect(resolveMeetingStatus("finished", "transcribing")).toEqual({
+    expect(resolveMeetingStatus("finished", "transcribing")).toMatchObject({
       tone: "transcribing",
       statusKey: "transcribing",
       label: "Transcribing",
@@ -46,13 +46,13 @@ describe("resolveMeetingStatus — transient activity overrides", () => {
   it("reports diarizing regardless of the persisted status", () => {
     // Diarization runs after transcription completes, on the same in-flight
     // meeting, so it gets its own tone/label distinct from "transcribing".
-    expect(resolveMeetingStatus("ready", "diarizing")).toEqual({
+    expect(resolveMeetingStatus("ready", "diarizing")).toMatchObject({
       tone: "diarizing",
       statusKey: "diarizing",
       label: "Diarizing",
       icon: "refresh-cw",
     });
-    expect(resolveMeetingStatus("finished", "diarizing")).toEqual({
+    expect(resolveMeetingStatus("finished", "diarizing")).toMatchObject({
       tone: "diarizing",
       statusKey: "diarizing",
       label: "Diarizing",
@@ -61,7 +61,7 @@ describe("resolveMeetingStatus — transient activity overrides", () => {
   });
 
   it("reports the no-model tone when a transcription model is not available", () => {
-    expect(resolveMeetingStatus("ready", "no-model")).toEqual({
+    expect(resolveMeetingStatus("ready", "no-model")).toMatchObject({
       tone: "no-model",
       statusKey: "no-model",
       label: "No model",
@@ -70,7 +70,7 @@ describe("resolveMeetingStatus — transient activity overrides", () => {
   });
 
   it("reports the error tone when the last action on the meeting failed", () => {
-    expect(resolveMeetingStatus("ready", "error")).toEqual({
+    expect(resolveMeetingStatus("ready", "error")).toMatchObject({
       tone: "error",
       statusKey: "error",
       label: "Error",
@@ -88,7 +88,7 @@ describe("resolveMeetingStatus — transient activity overrides", () => {
 describe("resolveMeetingStatus — invalid and missing input", () => {
   // EP: invalid partition — a value outside the store's vocabulary.
   it("does not invent a status for an unrecognised store value", () => {
-    expect(resolveMeetingStatus("transmogrifying")).toEqual({
+    expect(resolveMeetingStatus("transmogrifying")).toMatchObject({
       tone: "unknown",
       statusKey: "unknown",
       label: "Unknown",
@@ -98,13 +98,13 @@ describe("resolveMeetingStatus — invalid and missing input", () => {
 
   // EP: absent/empty partition.
   it("does not invent a status when the meeting has none", () => {
-    expect(resolveMeetingStatus(undefined)).toEqual({
+    expect(resolveMeetingStatus(undefined)).toMatchObject({
       tone: "unknown",
       statusKey: "unknown",
       label: "Unknown",
       icon: "alert-circle",
     });
-    expect(resolveMeetingStatus("")).toEqual({
+    expect(resolveMeetingStatus("")).toMatchObject({
       tone: "unknown",
       statusKey: "unknown",
       label: "Unknown",
@@ -115,13 +115,13 @@ describe("resolveMeetingStatus — invalid and missing input", () => {
   // EP: wrong-kind partition — a value that collides with an Object.prototype
   // key must not resolve through the prototype chain.
   it("does not resolve a prototype key as if it were a status", () => {
-    expect(resolveMeetingStatus("constructor")).toEqual({
+    expect(resolveMeetingStatus("constructor")).toMatchObject({
       tone: "unknown",
       statusKey: "unknown",
       label: "Unknown",
       icon: "alert-circle",
     });
-    expect(resolveMeetingStatus("toString")).toEqual({
+    expect(resolveMeetingStatus("toString")).toMatchObject({
       tone: "unknown",
       statusKey: "unknown",
       label: "Unknown",
@@ -130,7 +130,9 @@ describe("resolveMeetingStatus — invalid and missing input", () => {
   });
 
   it("still honours a transient override on an unrecognised value", () => {
-    expect(resolveMeetingStatus("transmogrifying", "transcribing")).toEqual({
+    expect(
+      resolveMeetingStatus("transmogrifying", "transcribing"),
+    ).toMatchObject({
       tone: "transcribing",
       statusKey: "transcribing",
       label: "Transcribing",

@@ -2,7 +2,7 @@ import type { RecorderSessionSummary } from "./ipc";
 import { Icon } from "./Icon";
 import { ModeToggle } from "./ModeToggle";
 import { StreamingSessionRow } from "./StreamingSessionRow";
-import type { StreamingStatusView } from "./streamingStatus";
+import type { StatusView } from "./status";
 import { formatDuration } from "./format";
 
 export function RecorderSidebar({
@@ -28,7 +28,7 @@ export function RecorderSidebar({
   onOpenSession: (id: number) => void;
   onRename: (id: number, title: string) => void;
   onDelete: (id: number, title: string) => void;
-  statusFor: (session: RecorderSessionSummary) => StreamingStatusView;
+  statusFor: (session: RecorderSessionSummary) => StatusView;
 }) {
   return (
     <aside className="wp-sidebar">

@@ -1,7 +1,7 @@
 import { AppLogo, Icon } from "./Icon";
 import type { RecorderSession } from "./ipc";
 import { RecorderActionGroup } from "./RecorderActionGroup";
-import type { StreamingStatusView } from "./streamingStatus";
+import type { StatusView } from "./status";
 
 interface RecorderHeaderProps {
   active: RecorderSession | null;
@@ -9,7 +9,7 @@ interface RecorderHeaderProps {
   captureReady: boolean;
   newRecordingDisabled: boolean;
   destructiveDisabled: boolean;
-  widget: StreamingStatusView;
+  widget: StatusView;
   elapsedLabel: string;
   transcript: string;
   rawTranscript: string;
