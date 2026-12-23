@@ -228,42 +228,16 @@ describe("Recorder mode", () => {
     ).toBeInTheDocument();
   });
 
-  it("releases Recorder listeners registered before a later subscription fails", async () => {
-    const liveUnlisten: () => void = vi.fn();
-    const sessionUnlisten: () => void = vi.fn();
-    vi.mocked(ipc.onLiveCaptureState).mockResolvedValueOnce(liveUnlisten);
-    vi.mocked(ipc.onRecorderSessionChanged).mockResolvedValueOnce(
-      sessionUnlisten,
-    );
+  it("says so when live updates cannot be received", async () => {
     vi.mocked(ipc.onRecorderSegmentCommitted).mockRejectedValueOnce(
       new Error("segment listener unavailable"),
     );
 
-    const { unmount } = renderRecorder();
+    renderRecorder();
 
-    await waitFor(() =>
-      expect(ipc.onRecorderSegmentCommitted).toHaveBeenCalledOnce(),
-    );
-    expect(liveUnlisten).toHaveBeenCalledOnce();
-    expect(sessionUnlisten).toHaveBeenCalledOnce();
-    unmount();
-    expect(liveUnlisten).toHaveBeenCalledOnce();
-    expect(sessionUnlisten).toHaveBeenCalledOnce();
-  });
-
-  it("releases a listener that resolves after Recorder unmounts", async () => {
-    const registration = deferred<() => void>();
-    const liveUnlisten: () => void = vi.fn();
-    vi.mocked(ipc.onLiveCaptureState).mockReturnValueOnce(registration.promise);
-
-    const { unmount } = renderRecorder();
-    await waitFor(() => expect(ipc.onLiveCaptureState).toHaveBeenCalledOnce());
-
-    unmount();
-    await act(async () => registration.resolve(liveUnlisten));
-
-    expect(liveUnlisten).toHaveBeenCalledOnce();
-    expect(ipc.onRecorderSessionChanged).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText("Error: segment listener unavailable"),
+    ).toBeInTheDocument();
   });
 
   it("opens the first persisted recording on mount", async () => {
@@ -517,12 +491,15 @@ describe("Recorder mode", () => {
       start.click();
     });
 
-    expect(ipc.getMicrophonePermissionStatus).toHaveBeenCalledOnce();
     expect(start).toBeDisabled();
+    await waitFor(() =>
+      expect(ipc.getMicrophonePermissionStatus).toHaveBeenCalled(),
+    );
     await act(async () => resolvePermission("authorized"));
     await waitFor(() =>
       expect(ipc.startRecorderSession).toHaveBeenCalledOnce(),
     );
+    expect(ipc.getMicrophonePermissionStatus).toHaveBeenCalledOnce();
   });
 
   it("keeps Recorder Start pending when the workspace unmounts during preflight", async () => {

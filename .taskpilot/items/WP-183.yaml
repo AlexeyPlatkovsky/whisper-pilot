@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-183
+title: Remove the remaining duplicates in the front end
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T12:29:34Z'
+updated_at: '2026-12-23T12:29:36Z'
+parent_id: WP-154
+description: 'Goal: App, Recorder, the bubble and the caption each wrote their own subscription, capture state, timer and auto-scroll code; the model library had three copies of the selection code. All use shared hooks. DoD: existing tests of every screen, all checks pass.'

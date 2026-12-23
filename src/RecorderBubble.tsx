@@ -1,12 +1,8 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
-import {
-  getLiveCaptureSnapshot,
-  onLiveCaptureState,
-  restoreMainFromBubble,
-  type LiveCaptureSnapshot,
-} from "./ipc";
+import { restoreMainFromBubble, type LiveCaptureSnapshot } from "./ipc";
 import { AppLogo, Icon } from "./Icon";
+import { useLiveCapture } from "./useLiveCapture";
 
 type BubbleSnapshot = Pick<LiveCaptureSnapshot, "phase" | "source">;
 
@@ -56,58 +52,32 @@ export function RecorderBubble({
 }: {
   windowAdapter?: BubbleWindowAdapter;
 }) {
-  const [snapshot, setSnapshot] = useState<BubbleSnapshot>({
-    phase: "idle",
-    source: null,
-  });
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const capture = useLiveCapture((reason) => setFailure(String(reason)));
   const gesture = useRef<{ x: number; y: number; dragging: boolean } | null>(
     null,
   );
   const suppressNextClick = useRef(false);
 
   useEffect(() => {
-    document.documentElement.classList.add("bubble-document");
-    document.body.classList.add("bubble-document");
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    if (windowAdapter !== nativeWindowAdapter) {
-      return () => {
-        document.documentElement.classList.remove("bubble-document");
-        document.body.classList.remove("bubble-document");
-      };
-    }
-    void (async () => {
-      try {
-        unlisten = await onLiveCaptureState((next) => {
-          if (cancelled) return;
-          setSnapshot(next);
-          setError(next.error ?? null);
-        });
-        const current = await getLiveCaptureSnapshot();
-        if (!cancelled) {
-          setSnapshot(current);
-          setError(current.error ?? null);
-        }
-      } catch (reason) {
-        if (!cancelled) setError(String(reason));
-      }
-    })();
+    const roots = [document.documentElement, document.body];
+    for (const root of roots) root.classList.add("bubble-document");
     return () => {
-      cancelled = true;
-      unlisten?.();
-      document.documentElement.classList.remove("bubble-document");
-      document.body.classList.remove("bubble-document");
+      for (const root of roots) root.classList.remove("bubble-document");
     };
-  }, [windowAdapter]);
+  }, []);
 
-  const presentation = bubblePresentation(snapshot, error);
+  const presentation = bubblePresentation(
+    capture ?? { phase: "idle", source: null },
+    failure ?? capture?.error ?? null,
+  );
 
   async function restore() {
+    setFailure(null);
     try {
       await windowAdapter.restoreMainWindow();
     } catch (reason) {
-      setError(String(reason));
+      setFailure(String(reason));
     }
   }
 
@@ -138,7 +108,7 @@ export function RecorderBubble({
             current.dragging = true;
             suppressNextClick.current = true;
             void windowAdapter.startDragging().catch((reason) => {
-              setError(String(reason));
+              setFailure(String(reason));
             });
           }
         }}

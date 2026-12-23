@@ -64,4 +64,19 @@ describe("useIpcListeners", () => {
     await waitFor(() => expect(onFailure).toHaveBeenCalledWith(reason));
     expect(unlisten).toHaveBeenCalledOnce();
   });
+
+  it("keeps the listeners when only the query after them fails", async () => {
+    const unlisten = vi.fn();
+    const onFailure = vi.fn();
+    render(
+      <Harness
+        subscriptions={[async () => unlisten]}
+        onFailure={onFailure}
+        onReady={() => Promise.reject(new Error("busy"))}
+      />,
+    );
+
+    await waitFor(() => expect(onFailure).toHaveBeenCalledOnce());
+    expect(unlisten).not.toHaveBeenCalled();
+  });
 });

@@ -48,16 +48,18 @@ describe("useModelLibrary", () => {
     vi.mocked(ipc.setSetting).mockRejectedValue(new Error("settings locked"));
     const { result } = renderHook(() => useModelLibrary());
 
-    await waitFor(() => expect(result.current.llmModel).toBe("current-llm"));
+    await waitFor(() =>
+      expect(result.current.selection.llm).toBe("current-llm"),
+    );
     await act(async () => {
-      await result.current.handleSelectLlmModel("next-llm");
-      await result.current.handleSelectTranscriptionModel("next-asr");
+      await result.current.handleSelect("llm", "next-llm");
+      await result.current.handleSelect("transcription", "next-asr");
     });
 
-    expect(result.current.llmModel).toBe("current-llm");
-    expect(result.current.llmSelectError).toBe("Error: settings locked");
-    expect(result.current.transcriptionModel).toBe("current-asr");
-    expect(result.current.transcriptionSelectError).toBe(
+    expect(result.current.selection.llm).toBe("current-llm");
+    expect(result.current.selectErrors.llm).toBe("Error: settings locked");
+    expect(result.current.selection.transcription).toBe("current-asr");
+    expect(result.current.selectErrors.transcription).toBe(
       "Error: settings locked",
     );
   });
@@ -74,7 +76,9 @@ describe("useModelLibrary", () => {
       return () => {};
     });
     const { result } = renderHook(() => useModelLibrary());
-    await waitFor(() => expect(result.current.llmModel).toBe("current-llm"));
+    await waitFor(() =>
+      expect(result.current.selection.llm).toBe("current-llm"),
+    );
     await waitFor(() => expect(ipc.onModelsChanged).toHaveBeenCalled());
 
     act(() =>

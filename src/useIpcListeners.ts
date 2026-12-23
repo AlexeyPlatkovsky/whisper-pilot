@@ -4,8 +4,9 @@ type Unlisten = () => void;
 export type IpcSubscription = () => Promise<Unlisten>;
 
 /** Keeps the subscriptions for as long as the component is mounted. They are
- * made in order, and `onReady` runs after the last one. When one fails, all of
- * them are removed. The first render's callbacks are the ones that are used. */
+ * made in order, and `onReady` runs after the last one. When one cannot be made,
+ * all of them are removed; they stay when only `onReady` fails. The first
+ * render's callbacks are the ones that are used. */
 export function useIpcListeners(
   subscriptions: () => IpcSubscription[],
   onFailure: (reason: unknown) => void = () => {},
@@ -24,9 +25,14 @@ export function useIpcListeners(
           if (cancelled) return unlisten();
           unlisteners.push(unlisten);
         }
-        await onReady?.();
       } catch (reason) {
         dispose();
+        if (!cancelled) onFailure(reason);
+        return;
+      }
+      try {
+        await onReady?.();
+      } catch (reason) {
         if (!cancelled) onFailure(reason);
       }
     })();

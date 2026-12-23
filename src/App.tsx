@@ -4,7 +4,6 @@ import {
   createMeeting,
   deleteMeeting,
   generateMfu,
-  getLiveCaptureSnapshot,
   getSettings,
   setSetting,
   listMeetings,
@@ -12,19 +11,14 @@ import {
   nameSpeaker,
   transcribeMeeting,
   diarizeMeeting,
-  onLiveCaptureState,
   onOpenRecorderWorkspace,
   renameMeeting,
   type Meeting as PersistedMeeting,
   type MeetingSummary,
   type MeetingMfu,
   type Segment,
-  type LiveCaptureSnapshot,
 } from "./ipc";
-import {
-  isLiveCaptureActive,
-  reconcileLiveCaptureSnapshot,
-} from "./liveCaptureState";
+import { isLiveCaptureActive } from "./liveCaptureState";
 import { AppModeView } from "./AppModeView";
 import { applyTheme, type Theme } from "./theme";
 import { applyStatusColors, parseStatusColors } from "./statusColors";
@@ -49,6 +43,10 @@ import {
   transcriptionText,
   type ExportFileType,
 } from "./export";
+import { useElapsedSeconds } from "./useElapsedSeconds";
+import { useIpcListeners } from "./useIpcListeners";
+import { useLiveCapture } from "./useLiveCapture";
+
 export function App() {
   const [status, setStatus] = useState<
     { kind: "idle" } | { kind: "error"; message: string }
@@ -59,12 +57,9 @@ export function App() {
   const [isStreamingOpen, setIsStreamingOpen] = useState(false);
   const [isRecorderOpen, setIsRecorderOpen] = useState(false);
   const [recorderStartPending, setRecorderStartPending] = useState(false);
-  const [liveCaptureSnapshot, setLiveCaptureSnapshot] =
-    useState<LiveCaptureSnapshot | null>(null);
-  const isStreamingActive =
-    liveCaptureSnapshot === null || isLiveCaptureActive(liveCaptureSnapshot);
+  const capture = useLiveCapture();
+  const isStreamingActive = capture === null || isLiveCaptureActive(capture);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [elapsed, setElapsed] = useState(0);
   const modelReady = useModelAvailability(isSettingsOpen);
   const [mfu, setMfu] = useState<MeetingMfu | null>(null);
   const [meetingSummaries, setMeetingSummaries] = useState<MeetingSummary[]>(
@@ -117,13 +112,10 @@ export function App() {
   useTranscriptionEvents({
     transcribingId,
     activeMeetingIdRef,
+    applyActiveMeeting,
+    upsertSummary,
     setTranscribingPhase,
     setTranscribingProgress,
-    setActiveMeeting,
-    setFileName,
-    setSegments,
-    setMfu,
-    upsertSummary,
   });
   const { editSegment, editMfuField, flushMeetingWrites } = useMeetingAutosave({
     activeMeetingId: activeMeeting?.id,
@@ -133,68 +125,20 @@ export function App() {
     setSegments,
     onError: (message) => setStatus({ kind: "error", message }),
   });
-  // Subscribe before reading the snapshot. Revision reconciliation closes the
-  // event-between-listen-and-query race and keeps Settings locked even when
-  // StreamingView is unmounted.
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    const applySnapshot = (incoming: LiveCaptureSnapshot) => {
-      if (!cancelled) {
-        setLiveCaptureSnapshot((current) =>
-          reconcileLiveCaptureSnapshot(current, incoming),
-        );
-      }
-    };
-    void (async () => {
-      try {
-        const stopListening = await onLiveCaptureState(applySnapshot);
-        if (cancelled) {
-          stopListening();
-          return;
-        }
-        unlisten = stopListening;
-        applySnapshot(await getLiveCaptureSnapshot());
-      } catch {
-        // A failed lifecycle query does not manufacture an idle state. The
-        // native coordinator remains authoritative and can recover on event.
-      }
-    })();
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, []);
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    void onOpenRecorderWorkspace(() => {
-      setIsSettingsOpen(false);
-      setIsStreamingOpen(false);
-      setIsRecorderOpen(true);
-    })
-      .then((stop) => {
-        if (cancelled) stop();
-        else unlisten = stop;
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (
-      transcribingId === null &&
-      generatingMfuId === null &&
-      diarizingId === null
-    )
-      return;
-    setElapsed(0);
-    const id = setInterval(() => setElapsed((e) => e + 1), 1000);
-    return () => clearInterval(id);
-  }, [transcribingId, generatingMfuId, diarizingId]);
+  useIpcListeners(() => [
+    () =>
+      onOpenRecorderWorkspace(() => {
+        setIsSettingsOpen(false);
+        setIsStreamingOpen(false);
+        setIsRecorderOpen(true);
+      }),
+  ]);
+  const workStartedAt = useMemo(
+    () =>
+      (transcribingId ?? generatingMfuId ?? diarizingId) ? Date.now() : null,
+    [transcribingId, generatingMfuId, diarizingId],
+  );
+  const elapsed = useElapsedSeconds(workStartedAt);
 
   const refreshExportFileType = useCallback(async () => {
     try {

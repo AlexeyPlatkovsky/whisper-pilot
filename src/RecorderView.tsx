@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   acceptRecorderPolish,
   clearRecorderRecording,
@@ -13,14 +6,15 @@ import {
   exportRecorderWav,
   generateRecorderPolish,
   listRecorderSessions,
+  onRecorderError,
+  onRecorderPartial,
+  onRecorderSegmentCommitted,
+  onRecorderSessionChanged,
   openRecorderSession,
   recoverRecorderSession,
   renameRecorderSession,
   revertRecorderPolish,
   stopRecorderSession,
-  updateRecorderSegment,
-  type LiveCaptureSnapshot,
-  type RecorderSegment,
   type RecorderSession,
   type RecorderSessionSummary,
   type RecorderStatus,
@@ -45,10 +39,13 @@ import {
 import { RecorderTranscriptPanel } from "./RecorderTranscriptPanel";
 import { copyContent, saveExport, type ExportFileType } from "./export";
 import { formatDuration, formatElapsedClock } from "./format";
-import { type StablePartial } from "./partialStability";
-import { useRecorderEventListeners } from "./useRecorderEventListeners";
+import { useElapsedSeconds } from "./useElapsedSeconds";
+import { useFollowTail } from "./useFollowTail";
+import { useIpcListeners } from "./useIpcListeners";
+import { useLiveCapture } from "./useLiveCapture";
+import { usePartialText } from "./usePartialText";
+import { useRecorderEdits } from "./useRecorderEdits";
 import { groupWindowsIntoParagraphs } from "./paragraphs";
-const AUTOSCROLL_RESUME_THRESHOLD_PX = 48;
 
 interface RecorderViewProps {
   exportFileType?: ExportFileType;
@@ -69,27 +66,18 @@ export function RecorderView({
   exportFileType = "plain_text",
   onRecorderStartPendingChange = () => {},
 }: RecorderViewProps) {
+  const [error, setError] = useState<string | null>(null);
   const [sessions, setSessions] = useState<RecorderSessionSummary[]>([]);
   const [sessionsHydrated, setSessionsHydrated] = useState(false);
   const [active, setActive] = useState<RecorderSession | null>(null);
-  const [snapshot, setSnapshot] = useState<LiveCaptureSnapshot | null>(null);
-  const [partial, setPartial] = useState("");
-  const [partialDisplay, setPartialDisplay] = useState<StablePartial>({
-    stable: "",
-    unstable: "",
-  });
-  const [error, setError] = useState<string | null>(null);
+  const snapshot = useLiveCapture((reason) => setError(String(reason)));
+  const { partial, showPartial, clearPartial } = usePartialText();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [dialog, setDialog] = useState<LibraryDialog | null>(null);
   const [polishingId, setPolishingId] = useState<number | null>(null);
   const [creatingDraft, setCreatingDraft] = useState(false);
   const [startPending, setStartPending] = useState(false);
-  const [segmentEdits, setSegmentEdits] = useState<Record<number, string>>({});
-  const [elapsed, setElapsed] = useState(0);
-  const partialCursor = useRef<{ sessionId: number | null; revision: number }>({
-    sessionId: null,
-    revision: -1,
-  });
+  const partialRevision = useRef(-1);
   const activeId = useRef<number | null>(null);
   const libraryRevision = useRef(0);
   const initialSelectionAttempted = useRef(false);
@@ -98,20 +86,24 @@ export function RecorderView({
   // still resolving. Keep the invalidation scoped to that id so a later open
   // for a different row remains valid.
   const deletedSessionIds = useRef(new Set<number>());
-  const openGenerations = useRef(new Map<number, number>());
   const activeStatus = useRef<RecorderStatus | null>(null);
-  const previousPartial = useRef("");
-  const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
-  const autoScrollEnabledRef = useRef(true);
   const startPendingRef = useRef(false);
-  const segmentEditVersions = useRef<Map<number, number>>(new Map());
-  const segmentSaveChains = useRef<Map<number, Promise<void>>>(new Map());
-
-  const resetPartial = useCallback(() => {
-    previousPartial.current = "";
-    setPartial("");
-    setPartialDisplay({ stable: "", unstable: "" });
-  }, []);
+  const { edits, edit, saveEdit, discardEdits, flushEdits } = useRecorderEdits({
+    onSaved: (sessionId, stored) =>
+      setActive((current) =>
+        current?.id === sessionId
+          ? {
+              ...current,
+              segments: current.segments.map((segment) =>
+                segment.id === stored.id ? stored : segment,
+              ),
+            }
+          : current,
+      ),
+    onError: (sessionId, reason) => {
+      if (activeId.current === sessionId) setError(String(reason));
+    },
+  });
 
   const upsertSession = useCallback((session: RecorderSessionSummary) => {
     if (deletedSessionIds.current.has(session.id)) return;
@@ -124,19 +116,16 @@ export function RecorderView({
 
   const displaySession = useCallback(
     (session: RecorderSession) => {
-      if (activeId.current !== session.id) {
-        autoScrollEnabledRef.current = true;
-        setSegmentEdits({});
-      }
+      if (activeId.current !== session.id) discardEdits();
       if (activeId.current !== session.id || session.status !== "recording") {
-        resetPartial();
-        partialCursor.current = { sessionId: session.id, revision: -1 };
+        clearPartial();
+        partialRevision.current = -1;
       }
       activeId.current = session.id;
       activeStatus.current = session.status;
       setActive(session);
     },
-    [resetPartial],
+    [clearPartial, discardEdits],
   );
 
   useEffect(() => {
@@ -161,69 +150,80 @@ export function RecorderView({
     };
   }, []);
 
-  useRecorderEventListeners({
-    activeId,
-    activeStatus,
-    openRequest,
-    deletedSessionIds,
-    previousPartial,
-    partialCursor,
-    setSnapshot,
-    upsertSession,
-    displaySession,
-    setActive,
-    resetPartial,
-    setPartialDisplay,
-    setPartial,
-    setError,
-  });
-
-  useEffect(() => {
-    const sessionId = snapshot?.session_id;
-    if (
-      snapshot?.source !== "recorder" ||
-      sessionId === null ||
-      sessionId === undefined
-    ) {
-      return;
-    }
-    let cancelled = false;
-    const request = ++openRequest.current;
-    const generation = (openGenerations.current.get(sessionId) ?? 0) + 1;
-    openGenerations.current.set(sessionId, generation);
-    void openRecorderSession(sessionId)
-      .then((session) => {
-        if (
-          !cancelled &&
-          request === openRequest.current &&
-          openGenerations.current.get(sessionId) === generation &&
-          !deletedSessionIds.current.has(sessionId) &&
-          session.id === sessionId
-        ) {
-          displaySession(session);
+  useIpcListeners(
+    () => [
+      () =>
+        onRecorderSessionChanged((session) => {
+          if (deletedSessionIds.current.has(session.id)) return;
           upsertSession(session);
-        }
-      })
-      .catch((reason) => {
-        if (
-          !cancelled &&
-          request === openRequest.current &&
-          openGenerations.current.get(sessionId) === generation &&
-          !deletedSessionIds.current.has(sessionId)
-        ) {
-          setError(String(reason));
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    displaySession,
-    snapshot?.generation,
-    snapshot?.session_id,
-    snapshot?.source,
-    upsertSession,
-  ]);
+          if (
+            activeId.current === session.id ||
+            session.status === "recording"
+          ) {
+            openRequest.current += 1;
+            displaySession(session);
+          }
+        }),
+      () =>
+        onRecorderSegmentCommitted((segment) => {
+          if (activeId.current !== segment.session_id) return;
+          setActive((current) => {
+            if (current?.id !== segment.session_id) return current;
+            const others = current.segments.filter(
+              ({ id }) => id !== segment.id,
+            );
+            return { ...current, segments: [...others, segment] };
+          });
+          clearPartial();
+        }),
+      () =>
+        onRecorderPartial(({ session_id, revision, text }) => {
+          if (
+            activeId.current !== session_id ||
+            activeStatus.current !== "recording" ||
+            revision <= partialRevision.current
+          )
+            return;
+          partialRevision.current = revision;
+          showPartial(text);
+        }),
+      () =>
+        onRecorderError(({ session_id, message }) => {
+          if (session_id === undefined || session_id === activeId.current)
+            setError(message);
+        }),
+    ],
+    (reason) => setError(String(reason)),
+  );
+
+  /** Null when it fails, or when another choice was made meanwhile. */
+  const openSession = useCallback(
+    async (id: number) => {
+      initialSelectionAttempted.current = true;
+      const request = ++openRequest.current;
+      const isWanted = () =>
+        request === openRequest.current && !deletedSessionIds.current.has(id);
+      try {
+        const session = await openRecorderSession(id);
+        if (!isWanted()) return null;
+        displaySession(session);
+        return session;
+      } catch (reason) {
+        if (isWanted()) setError(String(reason));
+        return null;
+      }
+    },
+    [displaySession],
+  );
+
+  const capturedId =
+    snapshot?.source === "recorder" ? snapshot.session_id : null;
+  useEffect(() => {
+    if (capturedId === null) return;
+    void openSession(capturedId).then(
+      (session) => session && upsertSession(session),
+    );
+  }, [capturedId, openSession, snapshot?.generation, upsertSession]);
 
   const ownsCapture =
     snapshot?.source === "recorder" &&
@@ -241,67 +241,19 @@ export function RecorderView({
     !recorderStartPending;
   const canStop = ownsCapture && snapshot?.phase === "capturing";
 
-  const handleTranscriptScroll = useCallback(
-    (event: React.UIEvent<HTMLDivElement>) => {
-      const container = event.currentTarget;
-      const distanceFromBottom = Math.max(
-        0,
-        container.scrollHeight - container.clientHeight - container.scrollTop,
-      );
-      autoScrollEnabledRef.current =
-        distanceFromBottom <= AUTOSCROLL_RESUME_THRESHOLD_PX;
-    },
-    [],
+  const { containerRef, onScroll } = useFollowTail(
+    active?.id ?? null,
+    ownsCapture,
+    [active?.segments, partial],
   );
 
-  useLayoutEffect(() => {
-    const container = transcriptScrollRef.current;
-    if (!ownsCapture || !autoScrollEnabledRef.current || !container) return;
-    container.scrollTop = container.scrollHeight;
-  }, [active?.segments, ownsCapture, partial]);
-
-  useEffect(() => {
-    if (!canStop) {
-      setElapsed(Math.floor((active?.duration_ms ?? 0) / 1_000));
-      return;
-    }
-    const startedAt = Date.now() - (active?.duration_ms ?? 0);
-    const update = () =>
-      setElapsed(Math.floor((Date.now() - startedAt) / 1_000));
-    update();
-    const timer = window.setInterval(update, 1_000);
-    return () => window.clearInterval(timer);
-  }, [active?.duration_ms, canStop]);
-
-  const openSession = useCallback(
-    async (id: number) => {
-      initialSelectionAttempted.current = true;
-      const request = ++openRequest.current;
-      const generation = (openGenerations.current.get(id) ?? 0) + 1;
-      openGenerations.current.set(id, generation);
-      setError(null);
-      try {
-        const session = await openRecorderSession(id);
-        if (
-          request === openRequest.current &&
-          openGenerations.current.get(id) === generation &&
-          !deletedSessionIds.current.has(id) &&
-          session.id === id
-        ) {
-          displaySession(session);
-        }
-      } catch (reason) {
-        if (
-          request === openRequest.current &&
-          openGenerations.current.get(id) === generation &&
-          !deletedSessionIds.current.has(id)
-        ) {
-          setError(String(reason));
-        }
-      }
-    },
-    [displaySession],
+  const recordedMs = active?.duration_ms ?? 0;
+  const startedAt = useMemo(
+    () => (canStop ? Date.now() - recordedMs : null),
+    [canStop, recordedMs],
   );
+  const recordingSeconds = useElapsedSeconds(startedAt);
+  const elapsed = canStop ? recordingSeconds : Math.floor(recordedMs / 1000);
 
   useEffect(() => {
     if (
@@ -325,7 +277,6 @@ export function RecorderView({
       onCreated: (draft) => {
         openRequest.current += 1;
         deletedSessionIds.current.delete(draft.id);
-        autoScrollEnabledRef.current = true;
         displaySession(draft);
         upsertSession(draft);
       },
@@ -341,9 +292,7 @@ export function RecorderView({
     onRecorderStartPendingChange(true);
     setError(null);
     // The backend refuses edits once the session is live.
-    if (segmentSaveChains.current.size > 0) {
-      await Promise.all(segmentSaveChains.current.values());
-    }
+    await flushEdits();
     await startRecorderCaptureAction({
       sessionId: active?.id,
       onStarted: (session) => {
@@ -373,16 +322,12 @@ export function RecorderView({
     try {
       await deleteRecorderSession(id);
       deletedSessionIds.current.add(id);
-      openGenerations.current.set(
-        id,
-        (openGenerations.current.get(id) ?? 0) + 1,
-      );
       setSessions((items) => items.filter((item) => item.id !== id));
       if (activeId.current === id) {
         activeId.current = null;
         activeStatus.current = null;
         setActive(null);
-        resetPartial();
+        clearPartial();
       }
     } catch (reason) {
       setError(String(reason));
@@ -394,58 +339,6 @@ export function RecorderView({
         } catch {
           // Keep the original actionable cleanup error visible.
         }
-      }
-    }
-  }
-
-  async function commitEdit(segment: RecorderSegment, text: string) {
-    if (!active) return;
-    const sessionId = active.id;
-    const revision = segmentEditVersions.current.get(segment.id) ?? 0;
-    const previous =
-      segmentSaveChains.current.get(segment.id) ?? Promise.resolve();
-    const request = previous
-      .catch(() => {})
-      .then(() => updateRecorderSegment(sessionId, segment.id, text));
-    const tail = request.then(
-      () => {},
-      () => {},
-    );
-    segmentSaveChains.current.set(segment.id, tail);
-    try {
-      const updated = await request;
-      setActive((current) =>
-        current && current.id === sessionId
-          ? {
-              ...current,
-              segments: current.segments.map((item) =>
-                item.id === segment.id ? updated : item,
-              ),
-            }
-          : current,
-      );
-      if (segmentEditVersions.current.get(segment.id) === revision) {
-        setSegmentEdits((current) => {
-          const next = { ...current };
-          delete next[segment.id];
-          return next;
-        });
-      }
-    } catch (reason) {
-      if (
-        activeId.current === sessionId &&
-        segmentEditVersions.current.get(segment.id) === revision
-      ) {
-        setSegmentEdits((current) => {
-          const next = { ...current };
-          delete next[segment.id];
-          return next;
-        });
-        setError(String(reason));
-      }
-    } finally {
-      if (segmentSaveChains.current.get(segment.id) === tail) {
-        segmentSaveChains.current.delete(segment.id);
       }
     }
   }
@@ -465,13 +358,13 @@ export function RecorderView({
       transcriptParagraphs
         .map((paragraph) =>
           paragraph
-            .map((segment) => (segmentEdits[segment.id] ?? segment.text).trim())
+            .map((segment) => (edits[segment.id] ?? segment.text).trim())
             .filter(Boolean)
             .join(" "),
         )
         .filter(Boolean)
         .join("\n\n"),
-    [segmentEdits, transcriptParagraphs],
+    [edits, transcriptParagraphs],
   );
   const exportDocument = {
     title: active?.title ?? "",
@@ -479,10 +372,10 @@ export function RecorderView({
     cues: (active?.segments ?? []).map((segment) => ({
       start_ms: (segment.start_sample / active!.sample_rate) * 1000,
       end_ms: (segment.end_sample / active!.sample_rate) * 1000,
-      text: segmentEdits[segment.id] ?? segment.text,
+      text: edits[segment.id] ?? segment.text,
     })),
   };
-  const hasPendingSegmentEdits = Object.keys(segmentEdits).length > 0;
+  const hasPendingSegmentEdits = Object.keys(edits).length > 0;
   const destructiveDisabled =
     active?.status === "recording" ||
     active?.status === "finalizing" ||
@@ -532,7 +425,7 @@ export function RecorderView({
       if (activeId.current !== sessionId) return;
       const updated = await acceptRecorderPolish(sessionId, candidate);
       if (activeId.current === sessionId) {
-        setSegmentEdits({});
+        discardEdits();
         displaySession(updated);
         upsertSession(updated);
       }
@@ -566,7 +459,7 @@ export function RecorderView({
     try {
       const cleared = await clearRecorderRecording(id);
       if (activeId.current === id) {
-        setSegmentEdits({});
+        discardEdits();
         displaySession(cleared);
       }
       upsertSession(cleared);
@@ -659,7 +552,10 @@ export function RecorderView({
                 ? widget
                 : persistedRecorderStatus(session.status, session.is_draft);
             }}
-            onOpen={(id) => void openSession(id)}
+            onOpen={(id) => {
+              setError(null);
+              void openSession(id);
+            }}
             onRename={(item) => setDialog({ kind: "rename", ...item })}
             onDelete={(item) => setDialog({ kind: "delete", ...item })}
             onSelectMeeting={onSelectMeeting}
@@ -671,7 +567,6 @@ export function RecorderView({
           active={active}
           transcriptParagraphs={transcriptParagraphs}
           partial={partial}
-          partialDisplay={partialDisplay}
           effectiveError={effectiveError}
           ownsCapture={ownsCapture}
           polishBusy={polishBusy}
@@ -680,18 +575,14 @@ export function RecorderView({
             !destructiveDisabled &&
             !startPending
           }
-          segmentEdits={segmentEdits}
-          transcriptScrollRef={transcriptScrollRef}
-          onScroll={handleTranscriptScroll}
+          edits={edits}
+          containerRef={containerRef}
+          onScroll={onScroll}
           onRestoreOriginal={() => void restoreOriginal()}
-          onCommitEdit={(segment, text) => void commitEdit(segment, text)}
-          onEditChange={(segmentId, text) => {
-            segmentEditVersions.current.set(
-              segmentId,
-              (segmentEditVersions.current.get(segmentId) ?? 0) + 1,
-            );
-            setSegmentEdits((current) => ({ ...current, [segmentId]: text }));
-          }}
+          onEdit={edit}
+          onSaveEdit={(segmentId, text) =>
+            active && saveEdit(active.id, segmentId, text)
+          }
           onRecover={() => void recover()}
           onRetryDelete={() => active && void remove(active.id)}
         />

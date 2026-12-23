@@ -9,20 +9,19 @@ type TranscriptParagraph = Array<RecorderSegment & { outcome_ok: boolean }>;
 interface RecorderTranscriptPanelProps {
   active: RecorderSession | null;
   transcriptParagraphs: TranscriptParagraph[];
-  partial: string;
-  partialDisplay: StablePartial;
+  partial: StablePartial;
   effectiveError: string | null;
   ownsCapture: boolean;
   polishBusy: boolean;
   /** False while the rows are provisional live text that Stop replaces. */
   editable: boolean;
   /** Texts typed but not saved yet, by segment id. */
-  segmentEdits: Record<number, string>;
-  transcriptScrollRef: RefObject<HTMLDivElement | null>;
+  edits: Record<number, string>;
+  containerRef: RefObject<HTMLDivElement | null>;
   onScroll: (event: UIEvent<HTMLDivElement>) => void;
   onRestoreOriginal: () => void;
-  onCommitEdit: (segment: RecorderSegment, text: string) => void;
-  onEditChange: (segmentId: number, text: string) => void;
+  onEdit: (segmentId: number, text: string) => void;
+  onSaveEdit: (segmentId: number, text: string) => void;
   onRecover: () => void;
   onRetryDelete: () => void;
 }
@@ -31,20 +30,20 @@ export function RecorderTranscriptPanel({
   active,
   transcriptParagraphs,
   partial,
-  partialDisplay,
   effectiveError,
   ownsCapture,
   polishBusy,
   editable,
-  segmentEdits,
-  transcriptScrollRef,
+  edits,
+  containerRef,
   onScroll,
   onRestoreOriginal,
-  onCommitEdit,
-  onEditChange,
+  onEdit,
+  onSaveEdit,
   onRecover,
   onRetryDelete,
 }: RecorderTranscriptPanelProps) {
+  const hasPartial = partial.stable !== "" || partial.unstable !== "";
   return (
     <section className="wp-workspace">
       <div className="wp-transcript-panel">
@@ -73,7 +72,7 @@ export function RecorderTranscriptPanel({
         </div>
         <div className="wp-separator" />
         <div
-          ref={transcriptScrollRef}
+          ref={containerRef}
           className="wp-transcript-content wp-transcript-content--inset recorder-transcript"
           aria-label="Recorder transcript"
           onScroll={onScroll}
@@ -90,7 +89,7 @@ export function RecorderTranscriptPanel({
             </div>
           ) : active.polished_text ? (
             <p className="streaming-transcript-text">{active.polished_text}</p>
-          ) : active.segments.length === 0 && !partial ? (
+          ) : active.segments.length === 0 && !hasPartial ? (
             <div className="wp-empty-state">
               <Icon name="messages-square" size={28} />
               <p>The transcript will appear here while you dictate.</p>
@@ -103,28 +102,28 @@ export function RecorderTranscriptPanel({
                     {paragraph.map((segment) => (
                       <Fragment key={segment.id}>
                         <EditableText
-                          text={segmentEdits[segment.id] ?? segment.text}
+                          text={edits[segment.id] ?? segment.text}
                           label={`Transcript segment ${segment.id}`}
                           title={`${Math.floor(segment.start_sample / active.sample_rate)}–${Math.ceil(segment.end_sample / active.sample_rate)}s (${segment.language})`}
                           editable={editable}
-                          onInput={(text) => onEditChange(segment.id, text)}
-                          onCommit={(text) => onCommitEdit(segment, text)}
+                          onInput={(text) => onEdit(segment.id, text)}
+                          onCommit={(text) => onSaveEdit(segment.id, text)}
                         />{" "}
                       </Fragment>
                     ))}
                   </p>
                 ))}
               </div>
-              {partial && (
+              {hasPartial && (
                 <p className="wp-streaming-partial" role="status">
-                  {partialDisplay.stable && (
+                  {partial.stable && (
                     <span className="wp-streaming-partial-stable">
-                      {partialDisplay.stable}{" "}
+                      {partial.stable}{" "}
                     </span>
                   )}
-                  {partialDisplay.unstable && (
+                  {partial.unstable && (
                     <em className="wp-streaming-partial-unstable">
-                      {partialDisplay.unstable}
+                      {partial.unstable}
                     </em>
                   )}
                 </p>

@@ -2,7 +2,7 @@
 // download/delete progress, and the active model selections. Kept out of
 // `AiModelsSection` so the row-rendering component stays presentation-only.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   deleteModel,
   downloadModel,
@@ -14,9 +14,19 @@ import {
   type ModelDownloadStage,
   type TaskModel,
 } from "./ipc";
+import { useElapsedSeconds } from "./useElapsedSeconds";
 import { useIpcListeners } from "./useIpcListeners";
 
-const NONE_DIARIZATION_MODEL = "none";
+export type ModelTask = "transcription" | "diarization" | "llm";
+
+/** The value of `active_model.<task>`; null while it is unknown or not set. */
+type Selection = Record<ModelTask, string | null>;
+
+const NOTHING_SELECTED: Selection = {
+  transcription: null,
+  diarization: null,
+  llm: null,
+};
 
 export type RowState =
   | { kind: "downloading"; fraction: number; stage: ModelDownloadStage }
@@ -29,18 +39,12 @@ export interface ModelLibrary {
   downloadModalId: string | null;
   confirmDeleteId: string | null;
   elapsed: number;
-  diarizationModel: string | null;
-  diarizationSelectError: string | null;
-  llmModel: string | null;
-  llmSelectError: string | null;
-  transcriptionModel: string;
-  transcriptionSelectError: string | null;
+  selection: Selection;
+  selectErrors: Partial<Record<ModelTask, string>>;
   setDownloadModalId: (id: string | null) => void;
   setConfirmDeleteId: (id: string | null) => void;
   handleDownload: (id: string) => Promise<void>;
-  handleSelectDiarizationModel: (value: string) => Promise<void>;
-  handleSelectLlmModel: (value: string) => Promise<void>;
-  handleSelectTranscriptionModel: (value: string) => Promise<void>;
+  handleSelect: (task: ModelTask, value: string) => Promise<void>;
   handleDelete: (id: string) => Promise<void>;
 }
 
@@ -50,27 +54,18 @@ export function useModelLibrary(): ModelLibrary {
   const [rowState, setRowState] = useState<Record<string, RowState>>({});
   const [downloadModalId, setDownloadModalId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [elapsed, setElapsed] = useState(0);
-  const [diarizationModel, setDiarizationModel] = useState<string | null>(null);
-  const [diarizationSelectError, setDiarizationSelectError] = useState<
-    string | null
-  >(null);
-  const [llmModel, setLlmModel] = useState<string | null>(null);
-  const [llmSelectError, setLlmSelectError] = useState<string | null>(null);
-  const [transcriptionModel, setTranscriptionModel] = useState("transcription");
-  const [transcriptionSelectError, setTranscriptionSelectError] = useState<
-    string | null
-  >(null);
+  const [selection, setSelection] = useState(NOTHING_SELECTED);
+  const [selectErrors, setSelectErrors] = useState<
+    Partial<Record<ModelTask, string>>
+  >({});
 
   const loadSelection = useCallback(async () => {
     const settings = await getSettings();
-    setDiarizationModel(
-      settings.active_model_diarization ?? NONE_DIARIZATION_MODEL,
-    );
-    setLlmModel(settings.active_model_llm ?? null);
-    setTranscriptionModel(
-      settings.active_model_transcription ?? "transcription",
-    );
+    setSelection({
+      transcription: settings.active_model_transcription ?? "transcription",
+      diarization: settings.active_model_diarization ?? "none",
+      llm: settings.active_model_llm ?? null,
+    });
   }, []);
   const reload = useCallback(async () => {
     setModels(await listTaskModels());
@@ -115,12 +110,11 @@ export function useModelLibrary(): ModelLibrary {
     }
   }, [downloadModalId, rowState]);
 
-  useEffect(() => {
-    if (!downloadModalId) return;
-    setElapsed(0);
-    const id = setInterval(() => setElapsed((e) => e + 1), 1000);
-    return () => clearInterval(id);
-  }, [downloadModalId]);
+  const openedAt = useMemo(
+    () => (downloadModalId ? Date.now() : null),
+    [downloadModalId],
+  );
+  const elapsed = useElapsedSeconds(openedAt);
 
   async function handleDownload(id: string) {
     setDownloadModalId(id);
@@ -132,39 +126,19 @@ export function useModelLibrary(): ModelLibrary {
     }
   }
 
-  async function handleSelectDiarizationModel(value: string) {
-    const previous = diarizationModel;
-    setDiarizationSelectError(null);
-    setDiarizationModel(value);
+  async function handleSelect(task: ModelTask, value: string) {
+    const previous = selection[task];
+    const select = (selected: string | null) =>
+      setSelection((current) => ({ ...current, [task]: selected }));
+    const report = (error?: string) =>
+      setSelectErrors((current) => ({ ...current, [task]: error }));
+    report();
+    select(value);
     try {
-      await setSetting("active_model.diarization", value);
-    } catch (e) {
-      setDiarizationModel(previous);
-      setDiarizationSelectError(String(e));
-    }
-  }
-
-  async function handleSelectLlmModel(value: string) {
-    const previous = llmModel;
-    setLlmSelectError(null);
-    setLlmModel(value);
-    try {
-      await setSetting("active_model.llm", value);
-    } catch (e) {
-      setLlmModel(previous);
-      setLlmSelectError(String(e));
-    }
-  }
-
-  async function handleSelectTranscriptionModel(value: string) {
-    const previous = transcriptionModel;
-    setTranscriptionSelectError(null);
-    setTranscriptionModel(value);
-    try {
-      await setSetting("active_model.transcription", value);
-    } catch (e) {
-      setTranscriptionModel(previous);
-      setTranscriptionSelectError(String(e));
+      await setSetting(`active_model.${task}`, value);
+    } catch (reason) {
+      select(previous);
+      report(String(reason));
     }
   }
 
@@ -186,18 +160,12 @@ export function useModelLibrary(): ModelLibrary {
     downloadModalId,
     confirmDeleteId,
     elapsed,
-    diarizationModel,
-    diarizationSelectError,
-    llmModel,
-    llmSelectError,
-    transcriptionModel,
-    transcriptionSelectError,
+    selection,
+    selectErrors,
     setDownloadModalId,
     setConfirmDeleteId,
     handleDownload,
-    handleSelectDiarizationModel,
-    handleSelectLlmModel,
-    handleSelectTranscriptionModel,
+    handleSelect,
     handleDelete,
   };
 }
