@@ -127,6 +127,8 @@ The header shows the state of the open Transcription:
   and speaker boundaries. Click or press Enter on one segment to activate its
   auto-sizing editor; blur returns it to reading mode and edits auto-save.
   Timestamps use `m:ss`.
+- The info bar of a Meeting names the languages heard so far, in the order in
+  which they appeared, and says **Auto-detect** until there are any.
 - The transcript panel's own header row (title + segment count, right-aligned
   actions) carries a **Diarize** icon button next to the Editable indicator —
   re-runs speaker identification alone on the current transcript, without
@@ -507,8 +509,8 @@ All choices persist across restarts.
   that phrase. The phrase that is heard is highlighted.
 - **Speaker bubbles (M2)** — 10 predefined shades cycled across speakers; a
   speaker's inline rename applies everywhere for that speaker.
-- **MFU panel** — edit in place (auto-saved); copy to clipboard; clear resets
-  to empty. Generation is manual and UI-blocking.
+- **MFU panel** — edit in place (auto-saved). Generation is manual and
+  UI-blocking.
 - **Rename** — Transcription, Meeting, and Recorder use the same modal,
   ≤120 chars, non-empty, Save/Cancel.
 - **Confirmations** — Delete and Clear use the same modal layout and action

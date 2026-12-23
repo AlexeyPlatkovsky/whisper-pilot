@@ -189,6 +189,7 @@ export function StreamingView({
       </LibraryHeader>
       <StreamingInfoBar
         sources={state.sources?.session_id === id ? state.sources : null}
+        windows={windows}
         durationLabel={
           windows.length === 0 ? "—" : formatClockTime(windows.at(-1)!.end_ms)
         }

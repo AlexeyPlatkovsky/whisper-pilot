@@ -21,7 +21,7 @@ contract: `.claude/skills/sdd-index-sync/SKILL.md`.
 | `idea.md`         | Problem, users, value, scope, non-goals, principles, success signals                                 | You need project intent or scope boundaries       |
 | `architecture.md` | Architecture map and routing to functional technical boundaries                                      | You need to locate the owning architecture area   |
 | `architecture/`   | Functional architecture: Transcription, Meeting, Recorder, local AI, platform, desktop/privacy/build | You need technical constraints for a feature area |
-| `design.md`       | Product/UX design: two-pane shell, header, status bar, transcript, MFU section, Settings, states     | You need UX flows or view states                  |
+| `design.md`       | Product/UX design: two-pane shell, header, info bar, transcript, MFU panel, Settings, states         | You need UX flows or view states                  |
 | `testing.md`      | Test strategy, levels, running scenarios, coverage, quality gates                                    | You need how quality is verified                  |
 | `roadmap.md`      | Version milestones v1.30–v1.50 and capability sequencing                                             | You need the release plan or priorities           |
 | `glossary.md`     | Domain vocabulary (Transcription, Meeting, Recorder, library, diarization, …)                        | You hit an unfamiliar term                        |

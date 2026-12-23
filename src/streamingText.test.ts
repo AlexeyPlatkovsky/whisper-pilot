@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { StreamingWindow } from "./ipc";
-import { upsertWindow } from "./streamingText";
+import { detectedLanguages, upsertWindow } from "./streamingText";
 
 function windowAt(index: number, text = `window ${index}`): StreamingWindow {
   return {
@@ -36,5 +36,25 @@ describe("upsertWindow", () => {
 
     expect(next.map((window) => window.window_index)).toEqual([0, 1, 2]);
     expect(next[1]?.text).toBe("corrected middle window");
+  });
+});
+
+describe("detectedLanguages", () => {
+  const heard = (language: string, outcome_ok = true) => ({
+    ...windowAt(0),
+    language,
+    outcome_ok,
+  });
+
+  it("names each language once and leaves out what was not recognized", () => {
+    expect(
+      detectedLanguages([
+        heard("auto"),
+        heard("ru"),
+        heard("tr", false),
+        heard("en"),
+        heard("ru"),
+      ]),
+    ).toEqual(["ru", "en"]);
   });
 });

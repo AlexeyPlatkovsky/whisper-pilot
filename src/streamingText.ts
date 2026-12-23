@@ -171,3 +171,11 @@ export function paragraphTranslatedText(
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** In the order in which they were first heard. */
+export function detectedLanguages(windows: StreamingWindow[]): string[] {
+  const languages = windows
+    .filter(({ outcome_ok, language }) => outcome_ok && language !== "auto")
+    .map(({ language }) => language);
+  return [...new Set(languages)];
+}
