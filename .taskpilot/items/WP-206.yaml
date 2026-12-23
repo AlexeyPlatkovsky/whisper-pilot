@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-206
+title: A race between capture and pump loses a block of system audio
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T13:43:01Z'
+updated_at: '2026-12-23T13:43:03Z'
+parent_id: WP-154
+description: 'Goal: a block was counted before the buffer lock was taken; a pump that drained in between reported it as lost and the decoder then skipped it. DoD: count under the lock.'

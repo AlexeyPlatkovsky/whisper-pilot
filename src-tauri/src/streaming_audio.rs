@@ -97,8 +97,8 @@ struct NativeSampleBuffer {
 #[cfg(target_os = "macos")]
 struct SharedNativeBuffer {
     buffer: Mutex<NativeSampleBuffer>,
-    /// Incremented before attempting the callback-side lock. Therefore a
-    /// contended callback block still becomes an explicit downstream gap.
+    /// Counts blocks that found the buffer locked too, so that each becomes an
+    /// explicit downstream gap.
     next_sample: AtomicU64,
     dropped_callback_blocks: AtomicU64,
 }
@@ -144,14 +144,23 @@ fn drain(buf: &SharedBuffer) -> CapturedAudioChunk {
 /// of blocking the callback thread.
 fn push_pcm_f32le(buf: &SharedBuffer, bytes: &[u8]) -> NativePushOutcome {
     let sample_count = bytes.len() / std::mem::size_of::<f32>();
-    let callback_start = buf
-        .next_sample
-        .fetch_add(sample_count as u64, Ordering::AcqRel);
+    // Counted under the lock when it is free: a drain in between would report
+    // the block as lost and the decoder would then skip it.
+    let count = || {
+        buf.next_sample
+            .fetch_add(sample_count as u64, Ordering::AcqRel)
+    };
     let mut guard = match buf.buffer.try_lock() {
         Ok(guard) => guard,
-        Err(TryLockError::WouldBlock) => return NativePushOutcome::Contended,
-        Err(TryLockError::Poisoned(_)) => return NativePushOutcome::DroppedNewest,
+        Err(error) => {
+            count();
+            return match error {
+                TryLockError::WouldBlock => NativePushOutcome::Contended,
+                TryLockError::Poisoned(_) => NativePushOutcome::DroppedNewest,
+            };
+        }
     };
+    let callback_start = count();
     if guard.samples.is_empty() {
         guard.start_sample = callback_start;
     }
