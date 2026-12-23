@@ -48,7 +48,7 @@ fn record_one_second(
     let mut writer = RecorderAudioWriter::create(&path, 48_000).unwrap();
     let mut pool = ReusableMicrophoneBufferPool::new(1, 512, 94).unwrap();
     let (samples_tx, samples_rx) = sync_channel(94);
-    for frames in std::iter::repeat(512).take(93).chain([384]) {
+    for frames in std::iter::repeat_n(512, 93).chain([384]) {
         samples_tx
             .send(pool.prepare_from(&[0.25_f32; 512][..frames]).unwrap())
             .unwrap();

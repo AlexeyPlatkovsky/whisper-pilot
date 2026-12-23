@@ -179,9 +179,7 @@ output frames. Overlapping input windows are produced lazily in batches of at
 most 32, including a zero-padded final partial window. This bounds temporary
 segmentation input to one inference batch instead of materializing every
 overlapping window for a long recording at once. The implementation pins
-`ort` v1.16.3 because its declared Rust
-1.70 minimum is compatible with this project's Rust 1.80 toolchain;
-the current `ort` 2.x line requires a newer compiler.
+`ort` v1.16.3, which matches the ONNX Runtime library that is already bundled.
 
 Route-A quality is measured rather than inferred. The ordered 0.95 → 0.75
 sweep over the two known-two-speaker reference recordings completed without a

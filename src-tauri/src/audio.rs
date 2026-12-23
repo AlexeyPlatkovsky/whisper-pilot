@@ -82,7 +82,7 @@ pub fn normalize_to_memory(input: &Path) -> Result<Vec<u8>> {
 /// Convert ffmpeg's canonical mono s16le output directly to normalized f32.
 /// Reject an incomplete final sample instead of silently dropping it.
 pub fn decode_pcm_s16le(data: &[u8]) -> Result<Vec<f32>> {
-    if data.len() % 2 != 0 {
+    if !data.len().is_multiple_of(2) {
         return Err(AppError::Audio(format!(
             "raw s16le audio is truncated ({} bytes)",
             data.len()

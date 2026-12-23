@@ -34,6 +34,7 @@ jobs:
           - rust-fmt
           - rust-clippy
           - rust-test
+          - dependency-audit
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -100,6 +101,10 @@ jobs:
         if: matrix.check == 'rust-test'
         uses: taiki-e/install-action@nextest
 
+      - name: Install cargo-audit
+        if: matrix.check == 'dependency-audit'
+        uses: taiki-e/install-action@cargo-audit
+
       - name: Run ${{ matrix.check }}
         run: |
           case "${{ matrix.check }}" in
@@ -151,6 +156,10 @@ jobs:
             rust-test)
               cargo nextest run --manifest-path src-tauri/Cargo.toml
               ;;
+            dependency-audit)
+              cargo audit --file src-tauri/Cargo.lock
+              npm audit --audit-level=high
+              ;;
           esac
 
   report:
@@ -180,6 +189,7 @@ jobs:
               'rust-fmt',
               'rust-clippy',
               'rust-test',
+              'dependency-audit',
             ];
 
             const runUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;

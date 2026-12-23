@@ -274,7 +274,7 @@ fn segmentation_window_count(
         return Ok(1);
     }
     let full_count = (sample_count - window_size) / window_shift + 1;
-    Ok(full_count + usize::from((sample_count - window_size) % window_shift != 0))
+    Ok(full_count + usize::from(!(sample_count - window_size).is_multiple_of(window_shift)))
 }
 
 /// Lazily materialize overlapping windows one bounded batch at a time. The

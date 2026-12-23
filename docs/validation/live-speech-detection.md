@@ -14,10 +14,10 @@ reference was checked by ear only in part, so the figures compare the methods.
 
 ## Result
 
-| Splitting | Whisper | GigaAM | Audio sent to the model |
-| --- | ---: | ---: | ---: |
-| Loudness thresholds | 60.8% | 30.5% | 517 s |
-| Silero, shipped loop | 28.9% | 23.2% | 241 s |
+| Splitting            | Whisper | GigaAM | Audio sent to the model |
+| -------------------- | ------: | -----: | ----------------------: |
+| Loudness thresholds  |   60.8% |  30.5% |                   517 s |
+| Silero, shipped loop |   28.9% |  23.2% |                   241 s |
 
 Most of the difference is text that Whisper invents for silence: it wrote 583 words where 436 were
 spoken, and 446 after the change. For comparison, whole-file Transcription of this recording gives

@@ -184,7 +184,7 @@ impl ReusableMicrophoneBufferPool {
         interleaved_samples: &[T],
         convert: impl Fn(T) -> f32,
     ) -> Result<PooledMicrophoneSamples, MicrophoneBufferPoolError> {
-        if interleaved_samples.len() % self.channels != 0 {
+        if !interleaved_samples.len().is_multiple_of(self.channels) {
             return Err(MicrophoneBufferPoolError::InvalidAudio(
                 MicrophoneAudioError(format!(
                     "microphone callback returned {} samples for {} channels",

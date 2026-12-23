@@ -209,7 +209,9 @@ the authority for end-to-end quality and total process RSS.
 
 - **Local:** the full `cargo test` + Vitest suites; the ignored pipeline test on
   demand.
-- **CI:** hermetic levels only (unit, component, typecheck, build/lint/format).
+- **CI:** hermetic levels only (unit, component, typecheck, build/lint/format),
+  plus `dependency-audit`, which fails on a known vulnerability in a Rust
+  dependency or a high one in an npm package.
   CI does not download models or run the ignored pipeline test.
 
 ## Quality Gates

@@ -92,7 +92,7 @@ impl ReusableMicrophoneChunkBuffer {
         interleaved_samples: &[T],
         convert: impl Fn(T) -> f32,
     ) -> Result<MicrophoneClockSpan, MicrophoneAudioError> {
-        if interleaved_samples.len() % self.channels != 0 {
+        if !interleaved_samples.len().is_multiple_of(self.channels) {
             return Err(MicrophoneAudioError(format!(
                 "microphone callback returned {} samples for {} channels",
                 interleaved_samples.len(),
@@ -153,7 +153,7 @@ impl MicrophoneChunkNormalizer {
         &mut self,
         interleaved_samples: &[f32],
     ) -> Result<CapturedAudioChunk, MicrophoneAudioError> {
-        if interleaved_samples.len() % self.channels != 0 {
+        if !interleaved_samples.len().is_multiple_of(self.channels) {
             return Err(MicrophoneAudioError(format!(
                 "microphone callback returned {} samples for {} channels",
                 interleaved_samples.len(),

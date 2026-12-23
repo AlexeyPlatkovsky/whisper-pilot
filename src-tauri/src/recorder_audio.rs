@@ -401,7 +401,7 @@ pub fn finalize_partial_caf(final_path: &Path) -> Result<PathBuf> {
     file.seek(SeekFrom::Start(0))?;
     let _ = inspect_caf(&mut file, true)?;
     let len = file.metadata()?.len();
-    if len < CAF_HEADER_LEN || (len - CAF_HEADER_LEN) % PCM_BYTES_PER_SAMPLE != 0 {
+    if len < CAF_HEADER_LEN || !(len - CAF_HEADER_LEN).is_multiple_of(PCM_BYTES_PER_SAMPLE) {
         return Err(AppError::Audio(
             "interrupted Recorder CAF is truncated".into(),
         ));

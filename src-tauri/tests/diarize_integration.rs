@@ -59,7 +59,7 @@ fn diarizes_real_two_speaker_audio_into_ordered_non_overlapping_turns() {
     };
 
     let mut samples = read_raw_f32(&voice_a);
-    samples.extend(std::iter::repeat(0.0).take(16_000)); // 1s silence gap
+    samples.extend(std::iter::repeat_n(0.0, 16_000)); // 1s silence gap
     samples.extend(read_raw_f32(&voice_b));
 
     // WP-62 owns only automatic threshold clustering. Fixed speaker-count

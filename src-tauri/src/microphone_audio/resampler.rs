@@ -193,7 +193,7 @@ impl BandlimitedChunkResampler {
 }
 
 fn div_ceil_u128(numerator: u128, denominator: u128) -> u128 {
-    numerator / denominator + u128::from(numerator % denominator != 0)
+    numerator / denominator + u128::from(!numerator.is_multiple_of(denominator))
 }
 
 fn append_after_delay(delay_remaining: &mut usize, raw: Vec<f32>, output: &mut Vec<f32>) {
