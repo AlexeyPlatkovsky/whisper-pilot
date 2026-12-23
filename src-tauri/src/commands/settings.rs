@@ -12,9 +12,20 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 /// Read all settings (theme, ui_language, active model), applying beta
 /// defaults for any key never set.
 #[tauri::command]
-pub(crate) fn get_settings(app: tauri::AppHandle) -> Result<Settings> {
+pub(crate) fn get_settings(app: tauri::AppHandle) -> Result<SettingsDto> {
     let dir = app_data_dir(&app)?;
-    Ok(settings::get_settings(&dir))
+    Ok(SettingsDto {
+        settings: settings::get_settings(&dir),
+        recovery_notice: settings::recovery_notice(),
+    })
+}
+
+#[derive(Serialize)]
+pub(crate) struct SettingsDto {
+    #[serde(flatten)]
+    settings: Settings,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_notice: Option<String>,
 }
 
 /// Update one known setting (theme, ui_language, or active_model.transcription)

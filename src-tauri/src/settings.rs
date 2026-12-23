@@ -49,22 +49,6 @@ fn settings_write_gate() -> &'static Mutex<()> {
     SETTINGS_WRITE_GATE.get_or_init(|| Mutex::new(()))
 }
 
-fn default_active_model_diarization() -> String {
-    NONE_DIARIZATION_MODEL.to_string()
-}
-
-fn default_export_file_type() -> String {
-    DEFAULT_EXPORT_FILE_TYPE.to_string()
-}
-
-fn default_true() -> bool {
-    true
-}
-
-fn default_recorder_shortcut() -> String {
-    crate::recorder_shortcut::DEFAULT_RECORDER_SHORTCUT.to_string()
-}
-
 /// Strict "true"/"false" only (WP-96 non-goal: no other truthy/falsy spelling).
 fn parse_bool_setting(key: &str, value: &str) -> Result<bool> {
     match value {
@@ -78,46 +62,41 @@ fn parse_bool_setting(key: &str, value: &str) -> Result<bool> {
 
 /// All persisted settings, always fully populated with defaults for unset keys.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub theme: String,
     pub ui_language: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub active_model_transcription: Option<String>,
-    #[serde(default = "default_active_model_diarization")]
     pub active_model_diarization: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub active_model_llm: Option<String>,
     /// `"plain_text"` or `"markdown"` (WP-15): governs how export-to-file and
     /// the header label's clipboard copy render a meeting's transcript and
     /// mfu.
-    #[serde(default = "default_export_file_type")]
     pub export_file_type: String,
     /// WP-88: JSON object mapping each configurable status key to an opaque
     /// `#RRGGBB` color; `None` before the setting is first saved (startup
     /// then uses the built-in mapping).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub status_colors: Option<String>,
     /// WP-96: whether the Meeting screen's MFU panel is shown. View-only —
     /// never gates Craft MFU or any other action. Defaults ON.
-    #[serde(default = "default_true")]
     pub mfu_panel_meeting: bool,
     /// WP-96: same as `mfu_panel_meeting`, for the Streaming screen. Kept
     /// independent so restoring one on launch never disturbs the other.
-    #[serde(default = "default_true")]
     pub mfu_panel_streaming: bool,
     /// Canonical user-facing accelerator. Platform registration is owned by
     /// Rust and retains the previous value if a replacement conflicts.
-    #[serde(default = "default_recorder_shortcut")]
     pub recorder_shortcut: String,
     /// When enabled the 120 px Recorder bubble floats above normal windows
     /// and joins every macOS Space, including fullscreen Spaces.
-    #[serde(default)]
     pub bubble_always_on_top: bool,
     /// Last bubble top-left in logical pixels. Both coordinates are optional
     /// so older settings files and interrupted first moves remain valid.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub bubble_x: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub bubble_y: Option<f64>,
 }
 
@@ -127,13 +106,13 @@ impl Default for Settings {
             theme: "system".to_string(),
             ui_language: "en".to_string(),
             active_model_transcription: None,
-            active_model_diarization: default_active_model_diarization(),
+            active_model_diarization: NONE_DIARIZATION_MODEL.to_string(),
             active_model_llm: None,
-            export_file_type: default_export_file_type(),
+            export_file_type: DEFAULT_EXPORT_FILE_TYPE.to_string(),
             status_colors: None,
-            mfu_panel_meeting: default_true(),
-            mfu_panel_streaming: default_true(),
-            recorder_shortcut: default_recorder_shortcut(),
+            mfu_panel_meeting: true,
+            mfu_panel_streaming: true,
+            recorder_shortcut: crate::recorder_shortcut::DEFAULT_RECORDER_SHORTCUT.to_string(),
             bubble_always_on_top: false,
             bubble_x: None,
             bubble_y: None,
@@ -152,13 +131,88 @@ fn settings_path(app_support_dir: &Path) -> PathBuf {
     app_support_dir.join(FILE_NAME)
 }
 
-/// Read all settings, falling back to defaults when no store file exists yet
-/// or the file cannot be parsed.
+/// What the user should know about their settings file in this app run.
+static RECOVERY_NOTICE: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn recovery_notice() -> Option<String> {
+    RECOVERY_NOTICE.lock().ok()?.clone()
+}
+
+/// Read all settings, with defaults when no store file exists yet or it cannot
+/// be read. An unreadable file is kept as a backup before anything replaces it.
 pub fn get_settings(app_support_dir: &Path) -> Settings {
-    let mut settings: Settings = std::fs::read_to_string(settings_path(app_support_dir))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    match load_settings(app_support_dir) {
+        Ok(Some(settings)) => settings,
+        Ok(None) => {
+            let _write_guard = settings_write_gate()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            settings_for_update(app_support_dir).unwrap_or_default()
+        }
+        Err(error) => {
+            log::error!("Settings could not be read; using the defaults: {error}");
+            Settings::default()
+        }
+    }
+}
+
+/// The settings a caller holding the write gate may change and write back. A
+/// file that exists but cannot be read is an error, or the write would replace
+/// every other setting with its default.
+fn settings_for_update(app_support_dir: &Path) -> Result<Settings> {
+    if let Some(settings) = load_settings(app_support_dir)? {
+        return Ok(settings);
+    }
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let backup = app_support_dir.join(format!("settings.broken-{seconds}.json"));
+    std::fs::rename(settings_path(app_support_dir), &backup)?;
+    let notice = format!(
+        "The settings file was damaged, so the settings were reset. The old file is kept as {}",
+        backup.display()
+    );
+    log::error!("{notice}");
+    if let Ok(mut slot) = RECOVERY_NOTICE.lock() {
+        *slot = Some(notice);
+    }
+    Ok(Settings::default())
+}
+
+/// `None` means that the file exists but does not hold a JSON object.
+fn load_settings(app_support_dir: &Path) -> Result<Option<Settings>> {
+    let text = match std::fs::read(settings_path(app_support_dir)) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Some(Settings::default()))
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let Ok(stored) = serde_json::from_slice::<serde_json::Map<_, _>>(&text) else {
+        return Ok(None);
+    };
+    Ok(Some(without_unknown_models(from_stored_fields(stored))))
+}
+
+/// A field this version cannot use falls back to its default alone.
+fn from_stored_fields(stored: serde_json::Map<String, serde_json::Value>) -> Settings {
+    let mut fields = serde_json::Map::new();
+    let mut settings = Settings::default();
+    for (key, value) in stored {
+        let mut candidate = fields.clone();
+        candidate.insert(key.clone(), value);
+        match Settings::deserialize(serde_json::Value::Object(candidate.clone())) {
+            Ok(parsed) => {
+                settings = parsed;
+                fields = candidate;
+            }
+            Err(error) => log::warn!("Setting {key} is unusable and was reset: {error}"),
+        }
+    }
+    settings
+}
+
+fn without_unknown_models(mut settings: Settings) -> Settings {
     if settings.active_model_llm.as_deref().is_some_and(|id| {
         !CATALOG
             .iter()
@@ -186,7 +240,7 @@ pub fn set_setting(app_support_dir: &Path, key: &str, value: &str) -> Result<Set
     let _write_guard = settings_write_gate()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut settings = get_settings(app_support_dir);
+    let mut settings = settings_for_update(app_support_dir)?;
 
     match key {
         KEY_THEME => {
@@ -312,7 +366,7 @@ pub fn set_bubble_position(app_support_dir: &Path, x: f64, y: f64) -> Result<Set
     let _write_guard = settings_write_gate()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut settings = get_settings(app_support_dir);
+    let mut settings = settings_for_update(app_support_dir)?;
     settings.bubble_x = Some(x);
     settings.bubble_y = Some(y);
     write_settings(app_support_dir, &settings)?;

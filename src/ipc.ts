@@ -152,6 +152,8 @@ export interface Settings {
   bubble_always_on_top?: boolean;
   bubble_x?: number;
   bubble_y?: number;
+  /** Set when a damaged settings file was replaced in this app run. */
+  recovery_notice?: string;
 }
 
 export function getSettings(): Promise<Settings> {

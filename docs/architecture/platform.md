@@ -12,7 +12,10 @@ WP-88 `status_colors` JSON mapping of each configurable status to an opaque
 `#RRGGBB` color, the WP-96 `mfu_panel_meeting`/`mfu_panel_streaming`
 booleans — one independent key per screen, each defaulting to `true`, gating
 only that screen's MFU panel visibility, never Craft MFU itself), applied
-immediately and across restarts. The React layer owns **theming** (light /
+immediately and across restarts. A field this version cannot use falls back to
+its default alone. A damaged file is renamed to `settings.broken-<time>.json`
+and the app says so once; a file that cannot be read is never overwritten. The
+React layer owns **theming** (light /
 dark / system, plus release themes) and **i18n** (English default, release
 languages); the OS scheme drives the _System_ theme.
 
