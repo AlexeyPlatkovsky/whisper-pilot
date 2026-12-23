@@ -1,9 +1,10 @@
-//! Recorder SQLite schema and additive migrations.
+//! The Recorder tables, and what brings those of an older version up to date.
 
-use crate::error::{AppError, Result};
+use crate::db::add_column;
+use crate::error::Result;
 use rusqlite::Connection;
 
-pub(super) const SCHEMA: &str = r#"
+const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS recorder_sessions (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     title           TEXT NOT NULL,
@@ -43,30 +44,19 @@ CREATE TABLE IF NOT EXISTS recorder_cleanup_tombstones (
 );
 "#;
 
-pub(super) fn migrate(connection: &Connection) -> Result<()> {
-    let mut statement = connection
-        .prepare("PRAGMA table_info(recorder_sessions)")
-        .map_err(store_error)?;
-    let columns = statement
-        .query_map([], |row| row.get::<_, String>(1))
-        .map_err(store_error)?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(store_error)?;
-    drop(statement);
-    for (column, sql) in [
-        ("asr_model_id", "ALTER TABLE recorder_sessions ADD COLUMN asr_model_id TEXT NOT NULL DEFAULT 'transcription'"),
-        ("asr_engine", "ALTER TABLE recorder_sessions ADD COLUMN asr_engine TEXT NOT NULL DEFAULT 'whisper'"),
-        ("asr_language", "ALTER TABLE recorder_sessions ADD COLUMN asr_language TEXT NOT NULL DEFAULT 'auto'"),
-        ("is_draft", "ALTER TABLE recorder_sessions ADD COLUMN is_draft INTEGER NOT NULL DEFAULT 0 CHECK (is_draft IN (0, 1))"),
-        ("refine_from_sample", "ALTER TABLE recorder_sessions ADD COLUMN refine_from_sample INTEGER"),
+pub(crate) fn migrate(connection: &Connection) -> Result<()> {
+    connection.execute_batch(SCHEMA)?;
+    for (column, definition) in [
+        ("asr_model_id", "TEXT NOT NULL DEFAULT 'transcription'"),
+        ("asr_engine", "TEXT NOT NULL DEFAULT 'whisper'"),
+        ("asr_language", "TEXT NOT NULL DEFAULT 'auto'"),
+        (
+            "is_draft",
+            "INTEGER NOT NULL DEFAULT 0 CHECK (is_draft IN (0, 1))",
+        ),
+        ("refine_from_sample", "INTEGER"),
     ] {
-        if !columns.iter().any(|existing| existing == column) {
-            connection.execute(sql, []).map_err(store_error)?;
-        }
+        add_column(connection, "recorder_sessions", column, definition)?;
     }
     Ok(())
-}
-
-fn store_error(error: rusqlite::Error) -> AppError {
-    AppError::Store(error.to_string())
 }

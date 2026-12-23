@@ -19,19 +19,17 @@ CREATE TABLE IF NOT EXISTS speaker_names (
 
 impl Store {
     pub fn speaker_names(&self, meeting_id: MeetingId) -> Result<SpeakerNames> {
-        let connection = self.connection()?;
-        let turns = speaker_turns(&connection, meeting_id)?;
-        names_for(&connection, meeting_id, &turns)
+        let turns = speaker_turns(&self.connection, meeting_id)?;
+        names_for(&self.connection, meeting_id, &turns)
     }
 
     /// An empty name returns the speaker to its number.
     pub fn name_speaker(&self, meeting_id: MeetingId, speaker_id: i64, name: &str) -> Result<()> {
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(store_error)?;
+        let transaction = db::write(&self.connection)?;
         let turns = speaker_turns(&transaction, meeting_id)?;
         if !turns.contains(&Some(speaker_id)) {
-            return Err(AppError::Store(format!(
-                "speaker {speaker_id} of transcription {meeting_id} was not found"
+            return Err(db::not_found(format_args!(
+                "speaker {speaker_id} of transcription {meeting_id}"
             )));
         }
         let mut names = names_for(&transaction, meeting_id, &turns)?;
@@ -45,9 +43,8 @@ impl Store {
                 "INSERT INTO speaker_names (meeting_id, turns, names) VALUES (?1, ?2, ?3)
                  ON CONFLICT(meeting_id) DO UPDATE SET turns = excluded.turns, names = excluded.names",
                 params![meeting_id, json(&turns)?, json(&names)?],
-            )
-            .map_err(store_error)?;
-        transaction.commit().map_err(store_error)
+            )?;
+        Ok(transaction.commit()?)
     }
 }
 
@@ -56,14 +53,12 @@ fn names_for(
     meeting_id: MeetingId,
     turns: &[Option<i64>],
 ) -> Result<SpeakerNames> {
-    let names: Option<String> = connection
-        .query_row(
-            "SELECT names FROM speaker_names WHERE meeting_id = ?1 AND turns = ?2",
-            params![meeting_id, json(&turns)?],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(store_error)?;
+    let names: Option<String> = db::row(
+        connection,
+        "SELECT names FROM speaker_names WHERE meeting_id = ?1 AND turns = ?2",
+        params![meeting_id, json(&turns)?],
+        |row| row.get(0),
+    )?;
     names.map_or_else(
         || Ok(SpeakerNames::new()),
         |names| serde_json::from_str(&names).map_err(|error| AppError::Store(error.to_string())),
@@ -72,14 +67,12 @@ fn names_for(
 
 /// Who speaks after whom. Consecutive segments of one speaker are one turn.
 fn speaker_turns(connection: &Connection, meeting_id: MeetingId) -> Result<Vec<Option<i64>>> {
-    let mut turns = connection
-        .prepare("SELECT speaker_id FROM segments WHERE meeting_id = ?1 ORDER BY ordinal")
-        .and_then(|mut statement| {
-            statement
-                .query_map(params![meeting_id], |row| row.get(0))?
-                .collect::<rusqlite::Result<Vec<Option<i64>>>>()
-        })
-        .map_err(store_error)?;
+    let mut turns = db::rows(
+        connection,
+        "SELECT speaker_id FROM segments WHERE meeting_id = ?1 ORDER BY ordinal",
+        params![meeting_id],
+        |row| row.get(0),
+    )?;
     turns.dedup();
     Ok(turns)
 }

@@ -26,23 +26,6 @@ fn seed_transcript(store: &StreamingStore, session_id: StreamingSessionId) {
 }
 
 #[test]
-fn opening_the_store_configures_wal_and_a_bounded_busy_wait() {
-    let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let store = StreamingStore::open(temp.path()).expect("open database");
-    let connection = store.connection().expect("lock database connection");
-
-    let journal_mode: String = connection
-        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
-        .expect("read journal mode");
-    let busy_timeout_ms: u64 = connection
-        .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
-        .expect("read busy timeout");
-
-    assert_eq!(journal_mode, "wal");
-    assert_eq!(busy_timeout_ms, SQLITE_BUSY_TIMEOUT.as_millis() as u64);
-}
-
-#[test]
 fn given_empty_directory_when_creating_session_then_it_persists_and_lists() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let store = StreamingStore::open(temp.path()).expect("open database");
@@ -117,8 +100,7 @@ fn given_saved_windows_when_reopened_then_session_and_windows_persist_in_order()
 fn recovers_mixed_streaming_mfu_schema_with_orphaned_legacy_rows() {
     // Decision table: streaming_notes-only migrates; mixed schemas preserve current rows, import valid legacy rows, and discard orphans.
     let legacy_only = tempfile::tempdir().expect("legacy-only app support");
-    let connection = Connection::open(crate::store::shared_database_path(legacy_only.path()))
-        .expect("open legacy db");
+    let connection = Connection::open(crate::db::path(legacy_only.path())).expect("open legacy db");
     connection
             .execute_batch(
                 "CREATE TABLE streaming_sessions (id INTEGER PRIMARY KEY, title TEXT NOT NULL, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, status TEXT NOT NULL);
@@ -158,7 +140,7 @@ fn recovers_mixed_streaming_mfu_schema_with_orphaned_legacy_rows() {
         })
     );
     drop(reopened_legacy);
-    let legacy_notes_exist = Connection::open(crate::store::shared_database_path(legacy_only.path()))
+    let legacy_notes_exist = Connection::open(crate::db::path(legacy_only.path()))
             .expect("reopen legacy db")
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'streaming_notes')",
@@ -169,8 +151,7 @@ fn recovers_mixed_streaming_mfu_schema_with_orphaned_legacy_rows() {
     assert!(!legacy_notes_exist);
 
     let mixed = tempfile::tempdir().expect("mixed-schema app support");
-    let connection =
-        Connection::open(crate::store::shared_database_path(mixed.path())).expect("open mixed db");
+    let connection = Connection::open(crate::db::path(mixed.path())).expect("open mixed db");
     connection
             .execute_batch(
                 "CREATE TABLE streaming_sessions (id INTEGER PRIMARY KEY, title TEXT NOT NULL, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, status TEXT NOT NULL);
@@ -242,7 +223,7 @@ fn recovers_mixed_streaming_mfu_schema_with_orphaned_legacy_rows() {
         })
     );
     drop(reopened_mixed);
-    let mixed_notes_exist = Connection::open(crate::store::shared_database_path(mixed.path()))
+    let mixed_notes_exist = Connection::open(crate::db::path(mixed.path()))
             .expect("reopen mixed db")
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'streaming_notes')",
@@ -714,7 +695,7 @@ fn deleting_a_session_cascades_its_translations() {
 #[test]
 fn opening_a_pre_migration_database_preserves_existing_data_and_adds_translations_table() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let db_path = crate::store::shared_database_path(temp.path());
+    let db_path = crate::db::path(temp.path());
     std::fs::create_dir_all(temp.path()).expect("create app-support dir");
 
     {
@@ -809,7 +790,7 @@ fn opening_a_pre_migration_database_preserves_existing_data_and_adds_translation
 #[test]
 fn migrating_a_pre_rename_paragraph_key_column_renames_it_to_window_index_and_preserves_data() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let db_path = crate::store::shared_database_path(temp.path());
+    let db_path = crate::db::path(temp.path());
     std::fs::create_dir_all(temp.path()).expect("create app-support dir");
 
     {
@@ -924,7 +905,7 @@ fn reopening_an_already_window_index_migrated_database_does_not_error() {
 #[test]
 fn opening_a_pre_migration_database_adds_translation_enabled_defaulted_to_false() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let db_path = crate::store::shared_database_path(temp.path());
+    let db_path = crate::db::path(temp.path());
     std::fs::create_dir_all(temp.path()).expect("create app-support dir");
 
     {
@@ -1101,7 +1082,7 @@ fn translation_target_language_is_scoped_to_and_persisted_with_its_session() {
 #[test]
 fn target_language_migration_uses_the_latest_existing_translation() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let db_path = crate::store::shared_database_path(temp.path());
+    let db_path = crate::db::path(temp.path());
     std::fs::create_dir_all(temp.path()).expect("create app-support dir");
     let connection = Connection::open(&db_path).expect("open legacy database");
     connection

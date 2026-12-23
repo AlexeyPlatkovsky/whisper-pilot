@@ -5,10 +5,8 @@ Transcription workflow, persistence, decoding, and speaker diarization.
 
 ## Model & Persistence (`store.rs`, legacy `Meeting` identifiers)
 
-The library is a local **SQLite** database (`whisperpilot.sqlite3` in the app
-support directory, via bundled `rusqlite`). WP-16 implements the idempotent
-schema and Rust CRUD store. WP-21/WP-22 expose create/list/open/rename/delete
-commands and hydrate the workspace from persisted transcriptions. A
+The library is a local **SQLite** database, described at the end of this
+section. A
 **Transcription** is one source file and its derived text. Transcriptions
 **reference the original file path** — audio is not copied — so a Transcription whose
 source has moved or been deleted is readable but cannot be re-transcribed (a
@@ -60,6 +58,22 @@ with the order of speaker turns they were given for, because diarization
 numbers speakers anew on every run. They survive text edits, a restart and a
 repeated run with the same turns; another diarization result, a new source or
 Clear does away with them. Export and Craft MFU use the names.
+
+### The shared database (`db.rs`)
+
+All three libraries live in `whisperpilot.sqlite3` in the app support directory
+(bundled `rusqlite`). `store.rs`, `streaming_store.rs` and `recorder_store.rs`
+own separate tables and open a connection of their own for each command or
+worker; `db.rs` holds what they share:
+
+- write-ahead logging, so that a screen can read while live capture saves;
+- a wait of up to 5 seconds for another writer;
+- `db::write`, which takes the write lock when the transaction begins. One that
+  reads first and asks for the lock later fails at once when another connection
+  has written in between;
+- the schema version in `PRAGMA user_version`. A file with an older one is
+  brought up to date in a single transaction; an up-to-date file is opened
+  without checking its tables.
 
 ## Audio Ingestion (`audio.rs`)
 

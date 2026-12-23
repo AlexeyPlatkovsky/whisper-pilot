@@ -138,7 +138,7 @@ fn drive_streaming_results(
         };
         let now = now_ms().unwrap_or(result.start_ms as i64);
         let persistence_error = store
-            .append_window_with_retry(session_id, &window, now)
+            .append_window(session_id, &window, now)
             .err()
             .map(|error| error.to_string());
         if let Some(detail) = persistence_error {

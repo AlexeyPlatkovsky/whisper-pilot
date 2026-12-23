@@ -159,12 +159,8 @@ Wired to Tauri IPC via `start_streaming_session`/`stop_streaming_session` in
 command/event layer that ties this module to `streaming_audio.rs` and
 `streaming_store.rs`.
 
-**Latency is not measured against real hardware.** The feasibility spike
-WP-68's own DoD requires — measuring real per-window decode latency across
-supported Mac hardware — needs a person running this with a downloaded
-model, which this environment cannot do. `WindowResult.decode_ms` exists so
-that measurement is possible once someone can run it; `WINDOW_SECONDS`
-itself is not yet the finalized, measured threshold.
+**Decode latency on other Mac models has not been measured.** WP-68 asked for
+it.
 
 ## Meeting Persistence (WP-68/WP-72, `streaming_store.rs`)
 
@@ -172,11 +168,9 @@ A legacy `StreamingSession` entity (Meeting UI) is separate from the legacy
 `Meeting` entity (Transcription UI; WP-68 D5): no
 backing file, a possibly-mixed per-window language rather than one per-file
 language, and no diarization — none of which fit the `meetings` table's
-shape. `streaming_store.rs` opens its own `Connection` to the same
-`whisperpilot.sqlite3` file `store.rs` uses (SQLite supports multiple
-connections to one file; `store::shared_database_path` is the one shared
-path constant) and owns two new tables, `streaming_sessions` and
-`streaming_segments`, parallel to but independent of `meetings`/`segments`.
+shape. Its tables, `streaming_sessions` and `streaming_segments`, are in the same
+file and independent of `meetings`/`segments`; see
+[the shared database](transcription.md#the-shared-database-dbrs).
 
 **Incremental save, not replace-wholesale.** Unlike `Store::replace_segments`
 (delete-all-then-reinsert, appropriate for a finished file decoded once),

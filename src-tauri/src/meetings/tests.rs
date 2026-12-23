@@ -349,7 +349,7 @@ fn saving_a_transcript_is_atomic_when_writing_its_finished_metadata_fails() {
     )
     .expect("save initial transcript");
 
-    let connection = rusqlite::Connection::open(crate::store::shared_database_path(temp.path()))
+    let connection = rusqlite::Connection::open(crate::db::path(temp.path()))
         .expect("open test database connection");
     connection
         .execute_batch(

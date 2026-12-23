@@ -1,9 +1,9 @@
 //! Recorder session creation, resumption, and failed-start restoration.
 
 use super::{
-    require_changed, store_error, NewRecorderSession, RecorderSession, RecorderSessionId,
-    RecorderStatus, RecorderStore,
+    NewRecorderSession, RecorderSession, RecorderSessionId, RecorderStatus, RecorderStore,
 };
+use crate::db;
 use crate::error::{AppError, Result};
 use crate::recorder_audio::{ms_to_samples, read_caf_metadata, RecorderAudioWriter};
 use rusqlite::params;
@@ -27,8 +27,7 @@ impl RecorderStore {
                 "Recorder sample rate must be greater than zero".into(),
             ));
         }
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(store_error)?;
+        let transaction = db::write(&self.connection)?;
         transaction
             .execute(
                 "INSERT INTO recorder_sessions
@@ -45,20 +44,15 @@ impl RecorderStore {
                     is_draft,
                     (!is_draft).then_some(0),
                 ],
-            )
-            .map_err(store_error)?;
+            )?;
         let id = transaction.last_insert_rowid();
         let audio_path = self.recordings_dir.join(format!("{id}.caf"));
-        transaction
-            .execute(
-                "UPDATE recorder_sessions SET audio_path = ?1 WHERE id = ?2",
-                params![audio_path.to_string_lossy(), id],
-            )
-            .map_err(store_error)?;
-        transaction.commit().map_err(store_error)?;
-        drop(connection);
-        self.get_session(id)?
-            .ok_or_else(|| AppError::Store("new Recorder session was not found".into()))
+        transaction.execute(
+            "UPDATE recorder_sessions SET audio_path = ?1 WHERE id = ?2",
+            params![audio_path.to_string_lossy(), id],
+        )?;
+        transaction.commit()?;
+        self.session(id)
     }
 
     pub fn activate_draft(
@@ -71,28 +65,23 @@ impl RecorderStore {
                 "Recorder sample rate must be greater than zero".into(),
             ));
         }
-        let changed = self
-            .connection()?
-            .execute(
-                "UPDATE recorder_sessions
-                 SET status = 'recording', is_draft = 0, sample_rate = ?1,
-                     duration_ms = 0, recovery_reason = NULL, refine_from_sample = 0
-                 WHERE id = ?2 AND is_draft = 1",
-                params![sample_rate, id],
-            )
-            .map_err(store_error)?;
-        require_changed(changed, "Recorder draft", id)?;
-        self.get_session(id)?
-            .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))
+        db::change(
+            &self.connection,
+            format_args!("Recorder draft {id}"),
+            "UPDATE recorder_sessions
+             SET status = 'recording', is_draft = 0, sample_rate = ?1,
+                 duration_ms = 0, recovery_reason = NULL, refine_from_sample = 0
+             WHERE id = ?2 AND is_draft = 1",
+            params![sample_rate, id],
+        )?;
+        self.session(id)
     }
 
     /// Re-open a completed recording for copy-on-write audio continuation.
     /// Existing transcript rows are final; the quality pass after Stop adds
     /// only the rows from the resume point on.
     pub fn resume_session(&self, id: RecorderSessionId) -> Result<RecorderSession> {
-        let session = self
-            .get_session(id)?
-            .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))?;
+        let session = self.session(id)?;
         if session.is_draft || session.status != RecorderStatus::Completed {
             return Err(AppError::Store(format!(
                 "Recorder session {id} is not a completed recording"
@@ -118,24 +107,19 @@ impl RecorderStore {
             metadata.frames.saturating_mul(1_000) / u64::from(rate),
             rate,
         );
-        let changed = self
-            .connection()?
-            .execute(
-                "UPDATE recorder_sessions
-                 SET status = 'recording', recovery_reason = NULL, refine_from_sample = ?2
-                 WHERE id = ?1 AND status = 'completed' AND is_draft = 0",
-                params![id, resume_sample],
-            )
-            .map_err(store_error)?;
-        require_changed(changed, "Recorder session", id)?;
-        self.get_session(id)?
-            .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))
+        db::change(
+            &self.connection,
+            format_args!("Recorder session {id}"),
+            "UPDATE recorder_sessions
+             SET status = 'recording', recovery_reason = NULL, refine_from_sample = ?2
+             WHERE id = ?1 AND status = 'completed' AND is_draft = 0",
+            params![id, resume_sample],
+        )?;
+        self.session(id)
     }
 
     pub fn restore_completed_after_failed_resume(&self, id: RecorderSessionId) -> Result<()> {
-        let session = self
-            .get_session(id)?
-            .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))?;
+        let session = self.session(id)?;
         let partial = RecorderAudioWriter::partial_path_for(&session.audio_path);
         if partial.exists() {
             if let Err(error) = std::fs::remove_file(&partial) {
@@ -146,33 +130,27 @@ impl RecorderStore {
                 return Err(AppError::Io(reason));
             }
         }
-        let changed = self
-            .connection()?
-            .execute(
-                "UPDATE recorder_sessions
-                 SET status = 'completed', recovery_reason = NULL, refine_from_sample = NULL
-                 WHERE id = ?1 AND status IN ('recording', 'finalizing') AND is_draft = 0",
-                params![id],
-            )
-            .map_err(store_error)?;
-        require_changed(changed, "Recorder session", id)
+        db::change(
+            &self.connection,
+            format_args!("Recorder session {id}"),
+            "UPDATE recorder_sessions
+             SET status = 'completed', recovery_reason = NULL, refine_from_sample = NULL
+             WHERE id = ?1 AND status IN ('recording', 'finalizing') AND is_draft = 0",
+            params![id],
+        )
     }
 
     pub fn restore_draft_after_failed_start(&self, id: RecorderSessionId) -> Result<()> {
-        let session = self
-            .get_session(id)?
-            .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))?;
-        let changed = self
-            .connection()?
-            .execute(
-                "UPDATE recorder_sessions
-                 SET status = 'completed', is_draft = 1, duration_ms = 0,
-                     recovery_reason = NULL, refine_from_sample = NULL
-                 WHERE id = ?1 AND status IN ('recording', 'finalizing')",
-                params![id],
-            )
-            .map_err(store_error)?;
-        require_changed(changed, "Recorder session", id)?;
+        let session = self.session(id)?;
+        db::change(
+            &self.connection,
+            format_args!("Recorder session {id}"),
+            "UPDATE recorder_sessions
+             SET status = 'completed', is_draft = 1, duration_ms = 0,
+                 recovery_reason = NULL, refine_from_sample = NULL
+             WHERE id = ?1 AND status IN ('recording', 'finalizing')",
+            params![id],
+        )?;
 
         // Restore the durable lifecycle first. Even if filesystem cleanup is
         // blocked, the row must never remain a phantom live capture that can

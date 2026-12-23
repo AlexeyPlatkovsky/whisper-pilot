@@ -1,22 +1,17 @@
 //! Recorder-only SQLite entities and recovery reconciliation.
+use crate::db;
 use crate::error::{AppError, Result};
 use crate::recorder_audio::{finalize_partial_caf, read_caf_metadata, RecorderAudioWriter};
-use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use rusqlite::{params, Connection, Row};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
-#[path = "recorder_store_schema.rs"]
-mod schema;
-use schema::{migrate, SCHEMA};
-#[path = "recorder_store_rows.rs"]
-mod rows;
-use rows::segment_from_row;
-#[path = "recorder_store/clear.rs"]
+
 mod clear;
-#[path = "recorder_store/recovery.rs"]
 mod recovery;
-#[path = "recorder_store/sessions.rs"]
+mod schema;
 mod sessions;
+pub(crate) use schema::migrate;
+
 fn clear_quarantine_path(path: &Path) -> PathBuf {
     let mut quarantine = path.as_os_str().to_os_string();
     quarantine.push(".clearing");
@@ -120,7 +115,7 @@ pub struct NewRecorderSegment {
 }
 
 pub struct RecorderStore {
-    connection: Mutex<Connection>,
+    connection: Connection,
     recordings_dir: PathBuf,
 }
 
@@ -135,54 +130,47 @@ impl RecorderStore {
     /// `.partial` as a launch interruption. Production performs reconciliation
     /// once during app setup, then uses this path for live commands/workers.
     pub(crate) fn open_runtime(app_support_dir: &Path) -> Result<Self> {
-        std::fs::create_dir_all(app_support_dir)?;
         let recordings_dir = app_support_dir.join("recordings");
         std::fs::create_dir_all(&recordings_dir)?;
-        let connection = Connection::open(crate::store::shared_database_path(app_support_dir))
-            .map_err(store_error)?;
-        connection
-            .execute_batch("PRAGMA foreign_keys = ON;")
-            .map_err(store_error)?;
-        connection.execute_batch(SCHEMA).map_err(store_error)?;
-        migrate(&connection)?;
         Ok(Self {
-            connection: Mutex::new(connection),
+            connection: db::open(app_support_dir)?,
             recordings_dir,
         })
     }
 
     pub fn get_session(&self, id: RecorderSessionId) -> Result<Option<RecorderSession>> {
-        self.connection()?
-            .query_row(SESSION_SELECT_BY_ID, params![id], session_from_row)
-            .optional()
-            .map_err(store_error)
+        db::row(
+            &self.connection,
+            SESSION_SELECT_BY_ID,
+            params![id],
+            session_from_row,
+        )
+    }
+
+    fn session(&self, id: RecorderSessionId) -> Result<RecorderSession> {
+        self.get_session(id)?
+            .ok_or_else(|| db::not_found(format_args!("Recorder session {id}")))
     }
 
     pub fn list_sessions(&self) -> Result<Vec<RecorderSession>> {
-        let connection = self.connection()?;
-        let mut statement = connection
-            .prepare(&format!(
+        db::rows(
+            &self.connection,
+            &format!(
                 "{} ORDER BY updated_at_ms DESC, id DESC",
                 SESSION_SELECT_BASE
-            ))
-            .map_err(store_error)?;
-        let sessions = statement
-            .query_map([], session_from_row)
-            .map_err(store_error)?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(store_error)?;
-        Ok(sessions)
+            ),
+            [],
+            session_from_row,
+        )
     }
 
     pub fn rename_session(&self, id: RecorderSessionId, title: &str) -> Result<()> {
-        let changed = self
-            .connection()?
-            .execute(
-                "UPDATE recorder_sessions SET title = ?1 WHERE id = ?2",
-                params![title, id],
-            )
-            .map_err(store_error)?;
-        require_changed(changed, "Recorder session", id)
+        db::change(
+            &self.connection,
+            format_args!("Recorder session {id}"),
+            "UPDATE recorder_sessions SET title = ?1 WHERE id = ?2",
+            params![title, id],
+        )
     }
 
     pub fn append_segment(
@@ -201,27 +189,20 @@ impl RecorderStore {
                 "Recorder segment ends before it starts".into(),
             ));
         }
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(store_error)?;
-        let sample_rate: u32 = transaction
-            .query_row(
-                "SELECT sample_rate FROM recorder_sessions WHERE id = ?1",
-                params![session_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(store_error)?
-            .ok_or_else(|| {
-                AppError::Store(format!("Recorder session {session_id} was not found"))
-            })?;
-        transaction
-            .execute(
-                "INSERT INTO recorder_segments
-                    (session_id, start_sample, end_sample, text, language)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![session_id, start_sample, end_sample, text, language],
-            )
-            .map_err(store_error)?;
+        let transaction = db::write(&self.connection)?;
+        let sample_rate: u32 = db::row(
+            &transaction,
+            "SELECT sample_rate FROM recorder_sessions WHERE id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )?
+        .ok_or_else(|| db::not_found(format_args!("Recorder session {session_id}")))?;
+        transaction.execute(
+            "INSERT INTO recorder_segments
+                (session_id, start_sample, end_sample, text, language)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![session_id, start_sample, end_sample, text, language],
+        )?;
         let id = transaction.last_insert_rowid();
         let duration_ms = end_sample.saturating_mul(1_000) / u64::from(sample_rate);
         transaction
@@ -230,9 +211,8 @@ impl RecorderStore {
                  SET duration_ms = MAX(duration_ms, ?1), updated_at_ms = MAX(updated_at_ms, created_at_ms + ?1)
                  WHERE id = ?2",
                 params![duration_ms, session_id],
-            )
-            .map_err(store_error)?;
-        transaction.commit().map_err(store_error)?;
+            )?;
+        transaction.commit()?;
         Ok(RecorderSegment {
             id,
             session_id,
@@ -244,19 +224,13 @@ impl RecorderStore {
     }
 
     pub fn list_segments(&self, session_id: RecorderSessionId) -> Result<Vec<RecorderSegment>> {
-        let connection = self.connection()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT id, session_id, start_sample, end_sample, text, language
-                 FROM recorder_segments WHERE session_id = ?1 ORDER BY start_sample, id",
-            )
-            .map_err(store_error)?;
-        let segments = statement
-            .query_map(params![session_id], segment_from_row)
-            .map_err(store_error)?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(store_error)?;
-        Ok(segments)
+        db::rows(
+            &self.connection,
+            "SELECT id, session_id, start_sample, end_sample, text, language
+             FROM recorder_segments WHERE session_id = ?1 ORDER BY start_sample, id",
+            params![session_id],
+            segment_from_row,
+        )
     }
 
     /// Replace the provisional live-decode rows starting at `from_sample` with
@@ -283,105 +257,81 @@ impl RecorderStore {
             }
         }
 
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(store_error)?;
-        let status = transaction
-            .query_row(
-                "SELECT status FROM recorder_sessions WHERE id = ?1",
-                params![session_id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(store_error)?
-            .ok_or_else(|| {
-                AppError::Store(format!("Recorder session {session_id} was not found"))
-            })?;
+        let transaction = db::write(&self.connection)?;
+        let status = db::row(
+            &transaction,
+            "SELECT status FROM recorder_sessions WHERE id = ?1",
+            params![session_id],
+            |row| row.get::<_, String>(0),
+        )?
+        .ok_or_else(|| db::not_found(format_args!("Recorder session {session_id}")))?;
         if status != "finalizing" {
             return Err(AppError::Store(format!(
                 "Recorder session {session_id} can only be refined while finalizing"
             )));
         }
 
-        transaction
-            .execute(
-                "DELETE FROM recorder_polished WHERE session_id = ?1",
-                params![session_id],
-            )
-            .map_err(store_error)?;
-        transaction
-            .execute(
-                "DELETE FROM recorder_segments WHERE session_id = ?1 AND start_sample >= ?2",
-                params![session_id, from_sample],
-            )
-            .map_err(store_error)?;
+        transaction.execute(
+            "DELETE FROM recorder_polished WHERE session_id = ?1",
+            params![session_id],
+        )?;
+        transaction.execute(
+            "DELETE FROM recorder_segments WHERE session_id = ?1 AND start_sample >= ?2",
+            params![session_id, from_sample],
+        )?;
         for segment in segments {
-            transaction
-                .execute(
-                    "INSERT INTO recorder_segments
-                        (session_id, start_sample, end_sample, text, language)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![
-                        session_id,
-                        segment.start_sample,
-                        segment.end_sample,
-                        segment.text,
-                        segment.language
-                    ],
-                )
-                .map_err(store_error)?;
+            transaction.execute(
+                "INSERT INTO recorder_segments
+                    (session_id, start_sample, end_sample, text, language)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    session_id,
+                    segment.start_sample,
+                    segment.end_sample,
+                    segment.text,
+                    segment.language
+                ],
+            )?;
         }
-        transaction
-            .execute(
-                "UPDATE recorder_sessions SET refine_from_sample = NULL WHERE id = ?1",
-                params![session_id],
-            )
-            .map_err(store_error)?;
-        transaction.commit().map_err(store_error)
+        transaction.execute(
+            "UPDATE recorder_sessions SET refine_from_sample = NULL WHERE id = ?1",
+            params![session_id],
+        )?;
+        Ok(transaction.commit()?)
     }
 
     pub fn upsert_polished(&self, session_id: RecorderSessionId, text: &str) -> Result<()> {
-        let changed = self
-            .connection()?
-            .execute(
-                "INSERT INTO recorder_polished (session_id, text)
-                 SELECT ?1, ?2
-                 WHERE EXISTS (
-                     SELECT 1 FROM recorder_sessions
-                     WHERE id = ?1 AND is_draft = 0
-                 ) AND EXISTS (
-                     SELECT 1 FROM recorder_segments WHERE session_id = ?1
-                 )
-                 ON CONFLICT(session_id) DO UPDATE SET text = excluded.text",
-                params![session_id, text],
-            )
-            .map_err(store_error)?;
-        require_changed(changed, "Recorder session", session_id)
+        db::change(
+            &self.connection,
+            format_args!("Recorder session {session_id}"),
+            "INSERT INTO recorder_polished (session_id, text)
+             SELECT ?1, ?2
+             WHERE EXISTS (
+                 SELECT 1 FROM recorder_sessions
+                 WHERE id = ?1 AND is_draft = 0
+             ) AND EXISTS (
+                 SELECT 1 FROM recorder_segments WHERE session_id = ?1
+             )
+             ON CONFLICT(session_id) DO UPDATE SET text = excluded.text",
+            params![session_id, text],
+        )
     }
 
     pub fn get_polished(&self, session_id: RecorderSessionId) -> Result<Option<String>> {
-        self.connection()?
-            .query_row(
-                "SELECT text FROM recorder_polished WHERE session_id = ?1",
-                params![session_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(store_error)
+        db::row(
+            &self.connection,
+            "SELECT text FROM recorder_polished WHERE session_id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )
     }
 
     pub fn delete_polished(&self, session_id: RecorderSessionId) -> Result<()> {
-        let exists = self.get_session(session_id)?.is_some();
-        if !exists {
-            return Err(AppError::Store(format!(
-                "Recorder session {session_id} was not found"
-            )));
-        }
-        self.connection()?
-            .execute(
-                "DELETE FROM recorder_polished WHERE session_id = ?1",
-                params![session_id],
-            )
-            .map_err(store_error)?;
+        self.session(session_id)?;
+        self.connection.execute(
+            "DELETE FROM recorder_polished WHERE session_id = ?1",
+            params![session_id],
+        )?;
         Ok(())
     }
 
@@ -395,26 +345,21 @@ impl RecorderStore {
         segment_id: i64,
         text: &str,
     ) -> Result<()> {
-        let changed = self
-            .connection()?
-            .execute(
-                "UPDATE recorder_segments SET text = ?1 WHERE id = ?2 AND session_id = ?3",
-                params![text, segment_id, session_id],
-            )
-            .map_err(store_error)?;
-        require_changed(changed, "Recorder segment", segment_id)
+        db::change(
+            &self.connection,
+            format_args!("Recorder segment {segment_id}"),
+            "UPDATE recorder_segments SET text = ?1 WHERE id = ?2 AND session_id = ?3",
+            params![text, segment_id, session_id],
+        )
     }
 
     pub fn mark_finalizing(&self, id: RecorderSessionId) -> Result<RecorderSession> {
         self.set_status(id, RecorderStatus::Finalizing, None)?;
-        self.get_session(id)?
-            .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))
+        self.session(id)
     }
 
     pub fn mark_completed(&self, id: RecorderSessionId) -> Result<RecorderSession> {
-        let session = self
-            .get_session(id)?
-            .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))?;
+        let session = self.session(id)?;
         let partial = RecorderAudioWriter::partial_path_for(&session.audio_path);
         if !session.audio_path.is_file() || partial.exists() {
             return Err(AppError::Store(
@@ -438,27 +383,22 @@ impl RecorderStore {
             )));
         }
         let duration_ms = metadata.frames.saturating_mul(1_000) / u64::from(metadata.sample_rate);
-        self.connection()?
-            .execute(
-                "UPDATE recorder_sessions
-                 SET status = 'completed', recovery_reason = NULL, duration_ms = ?1,
-                     refine_from_sample = NULL,
-                     updated_at_ms = MAX(updated_at_ms, created_at_ms + ?1)
-                 WHERE id = ?2",
-                params![duration_ms, id],
-            )
-            .map_err(store_error)?;
-        self.get_session(id)?
-            .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))
+        self.connection.execute(
+            "UPDATE recorder_sessions
+             SET status = 'completed', recovery_reason = NULL, duration_ms = ?1,
+                 refine_from_sample = NULL,
+                 updated_at_ms = MAX(updated_at_ms, created_at_ms + ?1)
+             WHERE id = ?2",
+            params![duration_ms, id],
+        )?;
+        self.session(id)
     }
 
     /// Promote the audio of an interrupted capture and move the session to
     /// Finalizing. The caller rebuilds the text from `refine_from_sample` and
     /// then marks it completed; a crash in between makes it recoverable again.
     pub fn begin_recovery(&self, id: RecorderSessionId) -> Result<RecorderSession> {
-        let session = self
-            .get_session(id)?
-            .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))?;
+        let session = self.session(id)?;
         if session.status != RecorderStatus::Recoverable {
             return Err(AppError::Store(format!(
                 "Recorder session {id} can only be recovered from Recoverable"
@@ -493,8 +433,7 @@ impl RecorderStore {
 
     pub fn mark_recoverable(&self, id: RecorderSessionId, reason: &str) -> Result<RecorderSession> {
         self.set_status(id, RecorderStatus::Recoverable, Some(reason))?;
-        self.get_session(id)?
-            .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))
+        self.session(id)
     }
 
     pub fn get_segment(
@@ -502,21 +441,17 @@ impl RecorderStore {
         session_id: RecorderSessionId,
         segment_id: i64,
     ) -> Result<Option<RecorderSegment>> {
-        self.connection()?
-            .query_row(
-                "SELECT id, session_id, start_sample, end_sample, text, language
-                 FROM recorder_segments WHERE session_id = ?1 AND id = ?2",
-                params![session_id, segment_id],
-                segment_from_row,
-            )
-            .optional()
-            .map_err(store_error)
+        db::row(
+            &self.connection,
+            "SELECT id, session_id, start_sample, end_sample, text, language
+             FROM recorder_segments WHERE session_id = ?1 AND id = ?2",
+            params![session_id, segment_id],
+            segment_from_row,
+        )
     }
 
     pub fn delete_session(&self, id: RecorderSessionId) -> Result<()> {
-        let session = self
-            .get_session(id)?
-            .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))?;
+        let session = self.session(id)?;
         if matches!(
             session.status,
             RecorderStatus::Recording | RecorderStatus::Finalizing
@@ -566,23 +501,21 @@ impl RecorderStore {
         }
 
         let deletion = (|| -> Result<()> {
-            let mut connection = self.connection()?;
-            let transaction = connection
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(store_error)?;
+            let transaction = db::write(&self.connection)?;
             for (_, quarantine) in &quarantined {
                 transaction
                     .execute(
                         "INSERT OR IGNORE INTO recorder_cleanup_tombstones (quarantine_path) VALUES (?1)",
                         params![quarantine.to_string_lossy()],
-                    )
-                    .map_err(store_error)?;
+                    )?;
             }
-            let changed = transaction
-                .execute("DELETE FROM recorder_sessions WHERE id = ?1", params![id])
-                .map_err(store_error)?;
-            require_changed(changed, "Recorder session", id)?;
-            transaction.commit().map_err(store_error)
+            db::change(
+                &transaction,
+                format_args!("Recorder session {id}"),
+                "DELETE FROM recorder_sessions WHERE id = ?1",
+                params![id],
+            )?;
+            Ok(transaction.commit()?)
         })();
         if let Err(error) = deletion {
             let restore = restore_quarantined_audio(&quarantined);
@@ -602,15 +535,10 @@ impl RecorderStore {
                 );
                 continue;
             }
-            if let Err(error) = self.connection().and_then(|connection| {
-                connection
-                    .execute(
-                        "DELETE FROM recorder_cleanup_tombstones WHERE quarantine_path = ?1",
-                        params![quarantine.to_string_lossy()],
-                    )
-                    .map_err(store_error)
-                    .map(|_| ())
-            }) {
+            if let Err(error) = self.connection.execute(
+                "DELETE FROM recorder_cleanup_tombstones WHERE quarantine_path = ?1",
+                params![quarantine.to_string_lossy()],
+            ) {
                 log::warn!(
                     "Recorder delete removed {} but could not clear its recovery tombstone: {error}",
                     quarantine.display()
@@ -622,9 +550,7 @@ impl RecorderStore {
 
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn discard_failed_start(&self, id: RecorderSessionId) -> Result<()> {
-        let session = self
-            .get_session(id)?
-            .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))?;
+        let session = self.session(id)?;
         if !matches!(
             session.status,
             RecorderStatus::Recording | RecorderStatus::Finalizing
@@ -639,11 +565,12 @@ impl RecorderStore {
                 std::fs::remove_file(path)?;
             }
         }
-        let changed = self
-            .connection()?
-            .execute("DELETE FROM recorder_sessions WHERE id = ?1", params![id])
-            .map_err(store_error)?;
-        require_changed(changed, "Recorder session", id)
+        db::change(
+            &self.connection,
+            format_args!("Recorder session {id}"),
+            "DELETE FROM recorder_sessions WHERE id = ?1",
+            params![id],
+        )
     }
 
     fn set_status(
@@ -652,20 +579,12 @@ impl RecorderStore {
         status: RecorderStatus,
         reason: Option<&str>,
     ) -> Result<()> {
-        let changed = self
-            .connection()?
-            .execute(
-                "UPDATE recorder_sessions SET status = ?1, recovery_reason = ?2 WHERE id = ?3",
-                params![status.as_str(), reason, id],
-            )
-            .map_err(store_error)?;
-        require_changed(changed, "Recorder session", id)
-    }
-
-    fn connection(&self) -> Result<MutexGuard<'_, Connection>> {
-        self.connection
-            .lock()
-            .map_err(|_| AppError::Store("Recorder database lock is poisoned".into()))
+        db::change(
+            &self.connection,
+            format_args!("Recorder session {id}"),
+            "UPDATE recorder_sessions SET status = ?1, recovery_reason = ?2 WHERE id = ?3",
+            params![status.as_str(), reason, id],
+        )
     }
 }
 
@@ -694,16 +613,15 @@ fn session_from_row(row: &Row<'_>) -> rusqlite::Result<RecorderSession> {
     })
 }
 
-fn require_changed(changed: usize, entity: &str, id: i64) -> Result<()> {
-    if changed == 0 {
-        Err(AppError::Store(format!("{entity} {id} was not found")))
-    } else {
-        Ok(())
-    }
-}
-
-fn store_error(error: rusqlite::Error) -> AppError {
-    AppError::Store(error.to_string())
+fn segment_from_row(row: &Row<'_>) -> rusqlite::Result<RecorderSegment> {
+    Ok(RecorderSegment {
+        id: row.get(0)?,
+        session_id: row.get(1)?,
+        start_sample: row.get(2)?,
+        end_sample: row.get(3)?,
+        text: row.get(4)?,
+        language: row.get(5)?,
+    })
 }
 
 #[cfg(test)]

@@ -1,9 +1,9 @@
 //! Startup reconciliation for interrupted Recorder mutations.
 
 use super::{
-    clear_quarantine_path, read_caf_metadata, store_error, RecorderAudioWriter, RecorderStatus,
-    RecorderStore,
+    clear_quarantine_path, read_caf_metadata, RecorderAudioWriter, RecorderStatus, RecorderStore,
 };
+use crate::db;
 use crate::error::Result;
 use rusqlite::params;
 use std::path::{Path, PathBuf};
@@ -52,18 +52,12 @@ impl RecorderStore {
     /// Complete only deletion cleanup explicitly recorded in SQLite. A filename
     /// scan would risk treating a user-created file as Recorder-owned.
     fn remove_committed_delete_quarantines(&self) -> Result<()> {
-        let quarantines = {
-            let connection = self.connection()?;
-            let mut statement = connection
-                .prepare("SELECT quarantine_path FROM recorder_cleanup_tombstones")
-                .map_err(store_error)?;
-            let paths = statement
-                .query_map([], |row| row.get::<_, String>(0))
-                .map_err(store_error)?
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(store_error)?;
-            paths
-        };
+        let quarantines = db::rows(
+            &self.connection,
+            "SELECT quarantine_path FROM recorder_cleanup_tombstones",
+            [],
+            |row| row.get::<_, String>(0),
+        )?;
         for recorded_path in quarantines {
             let path = PathBuf::from(&recorded_path);
             if !is_managed_quarantine(&self.recordings_dir, &path) {
@@ -89,15 +83,10 @@ impl RecorderStore {
                     continue;
                 }
             }
-            if let Err(error) = self.connection().and_then(|connection| {
-                connection
-                    .execute(
-                        "DELETE FROM recorder_cleanup_tombstones WHERE quarantine_path = ?1",
-                        params![recorded_path],
-                    )
-                    .map_err(store_error)
-                    .map(|_| ())
-            }) {
+            if let Err(error) = self.connection.execute(
+                "DELETE FROM recorder_cleanup_tombstones WHERE quarantine_path = ?1",
+                params![recorded_path],
+            ) {
                 log::warn!(
                     "Recorder committed-delete cleanup finished at {} but could not clear its tombstone: {error}",
                     path.display()

@@ -119,7 +119,7 @@ fn given_saved_data_when_reopened_then_meeting_segments_mfu_and_newest_summary_p
 fn recovers_mixed_mfu_schema_with_orphaned_legacy_rows() {
     // Decision table: notes-only migrates; mixed schemas preserve current rows, import valid legacy rows, and discard orphans.
     let legacy_only = tempfile::tempdir().expect("legacy-only app support");
-    let connection = Connection::open(database_path(legacy_only.path())).expect("open legacy db");
+    let connection = Connection::open(crate::db::path(legacy_only.path())).expect("open legacy db");
     connection
             .execute_batch(
                 "CREATE TABLE meetings (id INTEGER PRIMARY KEY, title TEXT NOT NULL, source_path TEXT, source_name TEXT, created_at_ms INTEGER NOT NULL, duration_ms INTEGER, language TEXT NOT NULL, status TEXT NOT NULL);
@@ -158,7 +158,7 @@ fn recovers_mixed_mfu_schema_with_orphaned_legacy_rows() {
         })
     );
     drop(reopened_legacy);
-    let legacy_notes_exist = Connection::open(database_path(legacy_only.path()))
+    let legacy_notes_exist = Connection::open(crate::db::path(legacy_only.path()))
         .expect("reopen legacy db")
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notes')",
@@ -169,7 +169,7 @@ fn recovers_mixed_mfu_schema_with_orphaned_legacy_rows() {
     assert!(!legacy_notes_exist);
 
     let mixed = tempfile::tempdir().expect("mixed-schema app support");
-    let connection = Connection::open(database_path(mixed.path())).expect("open mixed db");
+    let connection = Connection::open(crate::db::path(mixed.path())).expect("open mixed db");
     connection
             .execute_batch(
                 "CREATE TABLE meetings (id INTEGER PRIMARY KEY, title TEXT NOT NULL, source_path TEXT, source_name TEXT, created_at_ms INTEGER NOT NULL, duration_ms INTEGER, language TEXT NOT NULL, status TEXT NOT NULL);
@@ -241,7 +241,7 @@ fn recovers_mixed_mfu_schema_with_orphaned_legacy_rows() {
         })
     );
     drop(reopened_mixed);
-    let mixed_notes_exist = Connection::open(database_path(mixed.path()))
+    let mixed_notes_exist = Connection::open(crate::db::path(mixed.path()))
         .expect("reopen mixed db")
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notes')",

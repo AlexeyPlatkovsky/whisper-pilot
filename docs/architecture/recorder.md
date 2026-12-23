@@ -89,11 +89,9 @@ Whisper retains its existing Metal context. Qwen 1.7B uses the existing
 in-process `llama.cpp` backend plus MTMD, with a verified text GGUF and required
 audio projector GGUF. Text LLM and GGUF-ASR caches share the one process-global
 `llama.cpp` backend but own independent models and inference contexts. Transcription
-feeds the GGUF runtime bounded 30-second decode windows. Every window after
-the first advances the logical timeline by 29 seconds and includes one second
-of preceding audio plus up to 240 characters of confirmed transcript context.
-Because Qwen has no model timestamps, the pipeline preserves ambiguous repeated
-phrases instead of risking deletion. Meeting and Recorder reuse the live
+feeds the GGUF runtime windows of up to 30 seconds that end in a pause
+(`recording_windows.rs`) and do not overlap, each with up to 240 characters of
+the text before it. Meeting and Recorder reuse the live
 natural-utterance decoder with a 20-second hard cap. Qwen output has no model
 timestamps, so the surrounding pipeline assigns stable window spans rather
 than presenting them as word timing.

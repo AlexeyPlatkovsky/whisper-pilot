@@ -5,6 +5,7 @@ pub mod asr;
 pub mod audio;
 pub mod bubble_window;
 mod commands;
+mod db;
 pub mod diarize;
 pub mod diarize_process;
 pub mod error;

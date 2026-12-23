@@ -158,7 +158,7 @@ fn a_meeting_recorded_with_the_removed_cloud_engine_opens_and_resumes_locally() 
         )
         .expect("append window");
     store.mark_stopped(id, 300).expect("stop");
-    rusqlite::Connection::open(crate::store::shared_database_path(temp.path()))
+    rusqlite::Connection::open(crate::db::path(temp.path()))
         .expect("open legacy database")
         .execute_batch(&format!(
             "CREATE TABLE streaming_session_configuration (
