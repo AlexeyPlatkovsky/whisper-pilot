@@ -6,6 +6,7 @@
 
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "macos")]
 pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(500);
 /// A Bluetooth headset may need seconds to switch to its microphone profile.
 const FIRST_CALLBACK_LIMIT: Duration = Duration::from_secs(10);

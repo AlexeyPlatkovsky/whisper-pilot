@@ -152,7 +152,7 @@ pub(crate) fn update_recorder_segment(
 #[tauri::command]
 pub(crate) async fn recover_recorder_session(
     app: tauri::AppHandle,
-    #[cfg(target_os = "macos")] state: tauri::State<'_, crate::state::AppState>,
+    state: tauri::State<'_, crate::state::AppState>,
     id: RecorderSessionId,
 ) -> Result<RecorderSessionDto> {
     ensure_recorder_session_is_not_live(&app, id)?;
@@ -160,6 +160,7 @@ pub(crate) async fn recover_recorder_session(
     return super::quality_pass::recover_recorder_impl(app, &state, id).await;
     #[cfg(not(target_os = "macos"))]
     {
+        let _ = state;
         let app_support_dir = app_data_dir(&app)?;
         let store = RecorderStore::open_runtime(&app_support_dir)?;
         store.begin_recovery(id)?;

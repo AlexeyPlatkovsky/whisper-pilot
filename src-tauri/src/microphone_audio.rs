@@ -12,6 +12,7 @@ mod resampler;
 mod stall;
 
 pub use resampler::BandlimitedChunkResampler;
+#[cfg(target_os = "macos")]
 pub(crate) use resampler::RESAMPLER_INPUT_CHUNK_FRAMES;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
