@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeWordDiff } from "./diff";
+import { computeWordDiff, mergeSpans } from "./diff";
 
 describe("computeWordDiff", () => {
   // S-14, EP: identical-text partition
@@ -76,5 +76,61 @@ describe("computeWordDiff", () => {
   it("preserves whitespace runs verbatim when reconstructing either side", () => {
     const spans = computeWordDiff("a  b", "a  b");
     expect(spans.map((s) => s.text).join("")).toBe("a  b");
+  });
+
+  it("rebuilds both texts from the spans whatever changed", () => {
+    const words = ["a", "b", "c", "d", "\n"];
+    let seed = 7;
+    const random = (limit: number) => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed % limit;
+    };
+    const text = () =>
+      Array.from({ length: random(12) }, () => words[random(5)]).join(" ");
+    for (let round = 0; round < 500; round++) {
+      const before = text();
+      const after = text();
+      const spans = computeWordDiff(before, after);
+      const side = (skip: string) =>
+        spans
+          .filter((span) => span.type !== skip)
+          .map((span) => span.text)
+          .join("");
+      expect(side("add")).toBe(before);
+      expect(side("del")).toBe(after);
+    }
+  });
+
+  it("compares an hour-long transcript without freezing the window", () => {
+    const words = Array.from({ length: 10_000 }, (_, index) => `w${index}`);
+    const updated = words.filter((_, index) => index % 20 !== 0);
+    const started = performance.now();
+
+    const spans = computeWordDiff(words.join(" "), updated.join(" "));
+
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(spans.filter((span) => /^w/.test(span.text)).length).toBe(10_000);
+  });
+
+  it("falls back to a full replacement when the texts have little in common", () => {
+    const text = (prefix: string) =>
+      Array.from({ length: 4_000 }, (_, index) => `${prefix}${index}`).join(
+        "\n",
+      );
+    const spans = computeWordDiff(text("a"), text("b"));
+
+    const removed = spans.filter((span) => span.type === "del");
+    expect(removed.map((span) => span.text).join("")).toBe(text("a"));
+  });
+
+  it("merges neighbouring spans of one kind", () => {
+    const merged = mergeSpans(computeWordDiff("one two three", "one 2 three"));
+
+    expect(merged).toEqual([
+      { type: "same", text: "one " },
+      { type: "del", text: "two" },
+      { type: "add", text: "2" },
+      { type: "same", text: " three" },
+    ]);
   });
 });

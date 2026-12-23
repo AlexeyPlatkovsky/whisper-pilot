@@ -63,12 +63,16 @@ word-aligns the candidate with the original and restores every span where Latin
 words were replaced by Cyrillic ones only.
 The backend rejects empty, language-dropping, excessively shortened or
 expanded candidates and candidates that omit protected numbers or technical
-terms, so an unsafe rewrite never reaches the review UI. Unlike Craft/MFU,
+terms, so an unsafe rewrite never reaches the review UI. A transcript longer
+than 1,500 characters is cleaned in parts that end at a line or sentence border
+(`llm/long_text.rs`), because the answer is about as long as its source and the
+output budget is 1,024 tokens. A rejected part keeps its raw text; the job fails
+only when no part could be cleaned. Unlike Craft/MFU,
 Prettify's result is **not persisted on generation** —
 `generate_streaming_prettify` only returns a validated candidate for review.
 The frontend diffs it client-side against the original transcript
-(`src/diff.ts`'s `computeWordDiff`, a self-contained LCS word-diff — no new
-dependency) and renders it as `<del>`/`<ins>` spans with Accept/Cancel
+(`src/diff.ts`'s `computeWordDiff`, a self-contained Myers word-diff whose cost
+grows with the number of changes — no new dependency) and renders it as `<del>`/`<ins>` spans with Accept/Cancel
 controls. `accept_streaming_prettify` persists accepted text to its own
 `streaming_prettified` table (`streaming_store.rs`, same `session_id`-keyed
 upsert/cascade-delete shape as `streaming_mfu`); the `Revert Prettify`

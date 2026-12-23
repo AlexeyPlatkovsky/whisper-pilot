@@ -17,6 +17,7 @@ use std::path::Path;
 
 mod inference;
 mod language_guard;
+mod long_text;
 mod native_logs;
 mod policy;
 mod runtime;

@@ -205,8 +205,8 @@ pub(crate) fn run_inference_with_model(
 pub(super) fn finished_output(output: String, finished: bool) -> Result<String> {
     if !finished {
         return Err(AppError::Llm(
-            "the text is too long: the local model hit its output limit, so the partial \
-             result was discarded"
+            "the local model did not finish within its output limit, so the partial result \
+             was discarded"
                 .into(),
         ));
     }

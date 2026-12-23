@@ -1,4 +1,5 @@
 use super::language_guard::restore_translated_words;
+use super::long_text::split_text;
 use super::*;
 
 #[derive(Debug, Deserialize)]
@@ -297,21 +298,57 @@ pub fn prettify_transcript(
 pub fn prettify_transcript_with_model_resolver(
     runtime: &LlmRuntime,
     transcript: &str,
-    resolve_model: impl FnOnce() -> Result<std::path::PathBuf>,
+    resolve_model: impl Fn() -> Result<std::path::PathBuf>,
 ) -> Result<String> {
     prettify_transcript_with_inference(transcript, |prompt| {
-        runtime.infer_with_model_resolver(LlmJobKind::Prettify, prompt, resolve_model)
+        runtime.infer_with_model_resolver(LlmJobKind::Prettify, prompt, &resolve_model)
     })
 }
 
+/// The cleaned text is about as long as its source, so a part must stay well
+/// below `MAX_NEW_TOKENS`. Cyrillic takes up to one token per two characters.
+const PRETTIFY_PART_CHARS: usize = 1_500;
+
+/// Clean a transcript of any length part by part. A part whose suggestion fails
+/// keeps its raw text; the call fails only when no part could be cleaned.
 pub(super) fn prettify_transcript_with_inference(
     transcript: &str,
-    inference: impl FnOnce(&str) -> Result<String>,
+    mut inference: impl FnMut(&str) -> Result<String>,
+) -> Result<String> {
+    let mut output = String::with_capacity(transcript.len());
+    let mut any_cleaned = false;
+    let mut first_error = None;
+    for part in split_text(transcript, PRETTIFY_PART_CHARS) {
+        let text = part.trim_end();
+        match prettify_part(text, &mut inference) {
+            Ok(cleaned) => {
+                any_cleaned = true;
+                output.push_str(&cleaned);
+            }
+            Err(error) => {
+                log::warn!("Prettify kept one part of the transcript as it was: {error}");
+                first_error.get_or_insert(error);
+                output.push_str(text);
+            }
+        }
+        output.push_str(&part[text.len()..]);
+    }
+    match first_error {
+        Some(error) if !any_cleaned => Err(error),
+        _ => Ok(output.trim().to_string()),
+    }
+}
+
+fn prettify_part(
+    transcript: &str,
+    inference: &mut impl FnMut(&str) -> Result<String>,
 ) -> Result<String> {
     let prompt = build_prettify_prompt(transcript);
-    ensure_prompt_fits_context_budget(&prompt)?;
-    let raw_output = inference(&prompt)?;
-    let cleaned = clean_prettify_output(&raw_output);
+    checked_candidate(transcript, &inference(&prompt)?)
+}
+
+pub(super) fn checked_candidate(transcript: &str, raw_output: &str) -> Result<String> {
+    let cleaned = clean_prettify_output(raw_output);
     let cleaned = restore_translated_words(transcript, &cleaned);
     validate_prettify_candidate(transcript, &cleaned)
 }

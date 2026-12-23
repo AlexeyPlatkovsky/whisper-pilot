@@ -49,7 +49,7 @@ pub enum AppError {
     #[error("meeting audio capture failed: {0}")]
     Capture(String),
 
-    #[error("MFU generation failed: {0}")]
+    #[error("local AI request failed: {0}")]
     Llm(String),
 
     #[error("a translation is already in progress; retry shortly")]

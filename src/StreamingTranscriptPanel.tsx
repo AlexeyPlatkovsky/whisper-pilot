@@ -1,13 +1,14 @@
 import { Icon } from "./Icon";
-import type {
-  ChangeEvent,
-  Dispatch,
-  MutableRefObject,
-  SetStateAction,
-  UIEvent,
+import {
+  useMemo,
+  type ChangeEvent,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  type UIEvent,
 } from "react";
 import { ToggleSwitch } from "./ToggleSwitch";
-import { computeWordDiff } from "./diff";
+import { computeWordDiff, mergeSpans } from "./diff";
 import {
   formatClockTime,
   plainTranscript,
@@ -241,28 +242,7 @@ export function StreamingTranscriptPanel({
           </div>
         ) : pendingPrettify ? (
           <div className="streaming-transcript-text">
-            {computeWordDiff(
-              pendingPrettify.original,
-              pendingPrettify.cleaned,
-            ).map((span, i) => {
-              // <del>/<ins> so a screen reader announces the change,
-              // not just strikethrough/color a sighted user sees.
-              if (span.type === "del") {
-                return (
-                  <del key={i} className="diff-del">
-                    {span.text}
-                  </del>
-                );
-              }
-              if (span.type === "add") {
-                return (
-                  <ins key={i} className="diff-add">
-                    {span.text}
-                  </ins>
-                );
-              }
-              return <span key={i}>{span.text}</span>;
-            })}
+            <PrettifyDiff {...pendingPrettify} />
           </div>
         ) : prettifiedText !== null ? (
           <div className="streaming-transcript-text">{prettifiedText}</div>
@@ -447,4 +427,37 @@ export function StreamingTranscriptPanel({
       </div>
     </div>
   );
+}
+
+function PrettifyDiff({
+  original,
+  cleaned,
+}: {
+  original: string;
+  cleaned: string;
+}) {
+  // The panel re-renders every second while the timer runs.
+  const spans = useMemo(
+    () => mergeSpans(computeWordDiff(original, cleaned)),
+    [original, cleaned],
+  );
+  // <del>/<ins> so a screen reader announces the change, not just the
+  // strikethrough and color a sighted user sees.
+  return spans.map((span, index) => {
+    if (span.type === "del") {
+      return (
+        <del key={index} className="diff-del">
+          {span.text}
+        </del>
+      );
+    }
+    if (span.type === "add") {
+      return (
+        <ins key={index} className="diff-add">
+          {span.text}
+        </ins>
+      );
+    }
+    return <span key={index}>{span.text}</span>;
+  });
 }

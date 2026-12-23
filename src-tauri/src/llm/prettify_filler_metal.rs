@@ -1,4 +1,4 @@
-use super::policy::build_prettify_prompt;
+use super::policy::{build_prettify_prompt, checked_candidate, prettify_transcript_with_inference};
 use super::{strip_internal_reasoning, LlmJobKind, LlmRuntime};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -268,4 +268,60 @@ fn qwen_fast_compares_current_and_literal_few_shot_prompts() {
         !candidate.meets_filler_gate(),
         "candidate now meets the filler gate; run the separate ASR gate before adoption"
     );
+}
+
+// Run with: WHISPERPILOT_TEST_LLM_MODEL=/path/to/Qwen3.5-4B-Q4_K_M.gguf cargo test
+// --manifest-path src-tauri/Cargo.toml --lib long_text_on_metal -- --ignored --nocapture
+// WHISPERPILOT_TEST_LONG_TEXT may name a private transcript; only counts are printed.
+#[test]
+#[ignore = "requires a downloaded Qwen3.5 Fast GGUF and real macOS Metal"]
+fn prettify_covers_a_long_text_on_metal() {
+    let model = std::env::var(MODEL_ENV).expect("path to the downloaded GGUF");
+    let text = long_text();
+    let mut calls = 0;
+    let mut rejected = Vec::new();
+    let runtime = LlmRuntime::default();
+
+    let started = std::time::Instant::now();
+    let cleaned = prettify_transcript_with_inference(&text, |prompt| {
+        calls += 1;
+        let raw = runtime.infer(Path::new(&model), LlmJobKind::Prettify, prompt)?;
+        let (_, source) = prompt.split_once("Transcript:\n").expect("source label");
+        let source = source.split("\n\n").next().unwrap_or_default();
+        if let Err(error) = checked_candidate(source, &raw) {
+            // The reason may quote the transcript after its first quote mark.
+            rejected.push(
+                error
+                    .to_string()
+                    .split('\'')
+                    .next()
+                    .unwrap_or("")
+                    .to_string(),
+            );
+        }
+        Ok(raw)
+    })
+    .expect("a long text is cleaned");
+
+    let words = |text: &str| text.split_whitespace().count();
+    eprintln!(
+        "prettify: {} parts, rejected {rejected:?}, {} -> {} words in {:.1} s",
+        calls,
+        words(&text),
+        words(&cleaned),
+        started.elapsed().as_secs_f32()
+    );
+    assert!(calls > 1);
+    assert!(words(&cleaned) * 10 > words(&text) * 8, "text went missing");
+}
+
+fn long_text() -> String {
+    match std::env::var_os("WHISPERPILOT_TEST_LONG_TEXT") {
+        Some(path) => std::fs::read_to_string(path).expect("read the long text"),
+        None => cases()
+            .iter()
+            .map(|case| case.original.as_str())
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
 }

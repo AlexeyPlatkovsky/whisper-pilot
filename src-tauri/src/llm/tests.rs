@@ -947,3 +947,66 @@ fn prettify_returns_english_words_the_model_translated() {
     .expect("a repaired suggestion passes validation");
     assert_eq!(cleaned, original);
 }
+
+/// Eight sentences of about 300 characters: two or more Prettify parts.
+fn long_transcript() -> String {
+    (1..=8)
+        .map(|number| {
+            format!(
+                "Sentence {number} um says {}.",
+                "word ".repeat(55).trim_end()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn prettify_source(prompt: &str) -> &str {
+    let (_, after) = prompt
+        .split_once("Transcript:\n")
+        .expect("transcript label");
+    after.split_once("\n\n").expect("end of the transcript").0
+}
+
+#[test]
+fn a_long_transcript_is_prettified_in_parts_and_joined_in_order() {
+    let transcript = long_transcript();
+    let mut calls = 0;
+
+    let cleaned = super::policy::prettify_transcript_with_inference(&transcript, |prompt| {
+        calls += 1;
+        Ok(prettify_source(prompt).replace(" um", ""))
+    })
+    .expect("every part passes validation");
+
+    assert!(calls > 1, "the text must not go to the model in one piece");
+    assert_eq!(cleaned, transcript.replace(" um", ""));
+}
+
+#[test]
+fn a_rejected_part_keeps_its_raw_text() {
+    let transcript = long_transcript();
+    let mut calls = 0;
+
+    let cleaned = super::policy::prettify_transcript_with_inference(&transcript, |prompt| {
+        calls += 1;
+        if calls == 1 {
+            return Ok("Too short.".into());
+        }
+        Ok(prettify_source(prompt).replace(" um", ""))
+    })
+    .expect("the other parts were cleaned");
+
+    assert!(cleaned.starts_with("Sentence 1 um says"));
+    assert!(cleaned.contains("Sentence 8 says"));
+}
+
+#[test]
+fn prettify_fails_when_no_part_could_be_cleaned() {
+    let error = super::policy::prettify_transcript_with_inference(&long_transcript(), |_| {
+        Err(AppError::Llm("no LLM model selected in Settings".into()))
+    })
+    .unwrap_err();
+
+    assert!(error.to_string().contains("no LLM model selected"));
+}
