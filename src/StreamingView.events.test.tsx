@@ -337,6 +337,7 @@ describe("StreamingView — events", () => {
     render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
     await user.click(await screen.findByRole("button", { name: "Start" }));
     await waitFor(() => expect(endedHandler).not.toBeNull());
+    vi.mocked(ipc.listStreamingSessions).mockClear();
     vi.mocked(ipc.listStreamingSessions).mockRejectedValueOnce(
       new Error("ended list unavailable"),
     );
@@ -344,7 +345,7 @@ describe("StreamingView — events", () => {
     act(() => endedHandler?.({ session_id: 2 }));
 
     await waitFor(() =>
-      expect(ipc.listStreamingSessions).toHaveBeenCalledTimes(2),
+      expect(ipc.listStreamingSessions).toHaveBeenCalledOnce(),
     );
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });

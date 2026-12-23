@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-204
+title: The messages and the list after a failed or cancelled start
+priority: low
+type: task
+status: done
+created_at: '2026-12-23T13:37:07Z'
+updated_at: '2026-12-23T13:37:10Z'
+parent_id: WP-154
+description: 'Goal: Stop during Starting showed the red error that the start was cancelled, and a start or a capture that failed left the meeting list without the new meeting or with an old state. DoD: tests.'

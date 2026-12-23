@@ -37,6 +37,7 @@ import {
   type LlmWorkKind,
   type StreamingScreenAction,
 } from "./streamingScreen";
+import { isCancelledStart } from "./liveCaptureState";
 import { plainTranscript } from "./streamingText";
 import { useIpcListeners } from "./useIpcListeners";
 import { useStreamingEdits } from "./useStreamingEdits";
@@ -127,9 +128,12 @@ export function useStreamingScreen({
   useIpcListeners(
     () => [
       () =>
-        onLiveCaptureState((snapshot) =>
-          dispatch({ type: "capture", snapshot, now: Date.now() }),
-        ),
+        onLiveCaptureState((snapshot) => {
+          dispatch({ type: "capture", snapshot, now: Date.now() });
+          // A failed capture has no other sign that its meeting has changed.
+          if (snapshot.phase === "error")
+            void refreshSessions().catch(() => undefined);
+        }),
     ],
     (reason) =>
       showError(
@@ -241,7 +245,9 @@ export function useStreamingScreen({
       }
       await refreshSessions();
     } catch (reason) {
-      showError(reason);
+      if (!isCancelledStart(reason)) showError(reason);
+      // Rust may have created the meeting before it failed.
+      await refreshSessions().catch(() => undefined);
     } finally {
       dispatch({ type: "pending", pending: null });
     }

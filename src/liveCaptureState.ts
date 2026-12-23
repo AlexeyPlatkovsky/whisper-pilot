@@ -27,3 +27,8 @@ export function isLiveCaptureActive(snapshot: LiveCaptureSnapshot | null) {
     snapshot?.phase === "stopping"
   );
 }
+
+/** Stop during a start ends the start with this error. The user asked for it. */
+export function isCancelledStart(reason: unknown): boolean {
+  return String(reason).includes("the start was cancelled");
+}
