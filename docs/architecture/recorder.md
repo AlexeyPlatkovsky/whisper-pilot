@@ -25,7 +25,9 @@ final CAF into a `.copying` scratch file, renames the complete copy to
 `.partial`, appends at the same native sample rate, and atomically replaces the
 final CAF only after Stop. Launch removes a leftover `.copying` file. Existing segments remain
 visible while recording; new window timestamps start at the prior audio
-duration, and the final quality pass retranscribes the combined master. A
+duration, and the final quality pass retranscribes only the added audio, so
+earlier rows keep the user's edits. Segment edits are refused while the session
+is live, because its new rows are provisional. A
 potentially large CAF copy runs on the blocking worker pool rather than a Tauri
 async command executor, so continuing a long note does not stall unrelated IPC.
 A different current microphone sample rate is rejected before capture instead
@@ -94,9 +96,9 @@ a partial deletion keeps that safe selection until the bundle is complete.
 An observable `finalizing` session state sits between capture and completion.
 It retains live-source ownership while meaningful tail audio is transcribed,
 the `.caf.partial` file is flushed, synced and closed, the file is atomically
-renamed to `.caf`, and the saved native-rate audio is decoded once more with
-the selected model's quality path. That second pass atomically replaces the
-provisional live segments; if it fails, the live transcript remains usable and
+renamed to `.caf`, and the saved native-rate audio of this capture is decoded
+once more with the selected model's quality path. That second pass atomically
+replaces the provisional live segments; if it fails, the live transcript remains usable and
 the finalized audio still completes. The database row then becomes completed. The writer checkpoints
 with at most one second of PCM not yet durable. Startup reconciliation preserves
 and exposes mismatched database/filesystem states rather than deleting them. See

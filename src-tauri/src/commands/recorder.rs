@@ -119,6 +119,8 @@ struct RecorderFinalizationChannels {
     audio_finalized_rx: Receiver<Result<PathBuf>>,
     decoder_finished_rx: Receiver<Option<String>>,
     terminal_failure_rx: Receiver<String>,
+    /// First sample of the audio this capture added; 0 for a new recording.
+    resume_sample: u64,
 }
 
 #[cfg(target_os = "macos")]
@@ -175,11 +177,8 @@ fn drive_recorder_results(
             );
             continue;
         }
-        let start_sample = result
-            .start_ms
-            .saturating_mul(u64::from(session.sample_rate))
-            / 1_000;
-        let end_sample = result.end_ms.saturating_mul(u64::from(session.sample_rate)) / 1_000;
+        let start_sample = ms_to_samples(result.start_ms, u64::from(session.sample_rate));
+        let end_sample = ms_to_samples(result.end_ms, u64::from(session.sample_rate));
         let update = RecorderTranscriptUpdate::Committed {
             start_sample,
             end_sample,
@@ -230,9 +229,13 @@ fn drive_recorder_results(
 
     if terminal_error.is_none() {
         if let Some(path) = finalized_path.as_deref() {
-            if let Err(error) =
-                refine_recorder_transcript(&app_support_dir, &session, &quality_model, path)
-            {
+            if let Err(error) = refine_recorder_transcript(
+                &app_support_dir,
+                &session,
+                &quality_model,
+                path,
+                finalization.resume_sample,
+            ) {
                 // The live transcript and finalized native-rate audio remain
                 // valid. Refinement is best-effort and must not turn a usable
                 // recording into a recovery failure.
@@ -278,16 +281,21 @@ fn report_once(app: &tauri::AppHandle, id: i64, slot: &mut Option<String>, messa
     *slot = Some(message);
 }
 
+/// Decode the audio from `from_sample` on with the quality path and replace the
+/// transcript rows of that part. A continued recording keeps its earlier rows.
 #[cfg(target_os = "macos")]
 fn refine_recorder_transcript(
     app_support_dir: &Path,
     session: &RecorderSession,
     model: &RecorderDecoderModel,
     audio_path: &Path,
+    from_sample: u64,
 ) -> Result<()> {
     let audio = read_caf_audio(audio_path)?;
     let native_samples = audio
         .samples
+        .get(from_sample as usize..)
+        .unwrap_or_default()
         .iter()
         .map(|sample| f32::from(*sample) / 32_768.0)
         .collect::<Vec<_>>();
@@ -324,21 +332,26 @@ fn refine_recorder_transcript(
         .segments
         .into_iter()
         .map(|segment| RecorderTranscriptUpdate::Committed {
-            start_sample: segment
-                .start_ms
-                .saturating_mul(sample_rate)
-                .saturating_div(1_000)
+            start_sample: ms_to_samples(segment.start_ms, sample_rate)
+                .saturating_add(from_sample)
                 .min(frame_count),
-            end_sample: segment
-                .end_ms
-                .saturating_mul(sample_rate)
-                .saturating_div(1_000)
+            end_sample: ms_to_samples(segment.end_ms, sample_rate)
+                .saturating_add(from_sample)
                 .min(frame_count),
             text: segment.text,
             language: transcription.language.clone(),
         })
         .collect();
-    RecorderStore::open_runtime(app_support_dir)?.replace_transcript(session.id, updates)
+    RecorderStore::open_runtime(app_support_dir)?.replace_transcript(
+        session.id,
+        from_sample,
+        updates,
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn ms_to_samples(ms: u64, sample_rate: u64) -> u64 {
+    ms.saturating_mul(sample_rate) / 1_000
 }
 
 #[cfg(target_os = "macos")]
@@ -382,6 +395,9 @@ pub(super) fn spawn_recorder_pipeline(
     mut writer: RecorderAudioWriter,
 ) -> std::sync::mpsc::Sender<String> {
     let timeline_start_ms = writer.duration_ms();
+    // Rounded like the live rows, so every row this capture adds starts at or
+    // after it.
+    let resume_sample = ms_to_samples(timeline_start_ms, u64::from(session.sample_rate));
     let (asr_tx, asr_rx) = sync_channel(AUDIO_QUEUE_CAPACITY);
     let (results_tx, results_rx) = streaming_session::result_channel();
     let (tail_persisted_tx, tail_persisted_rx) = std::sync::mpsc::channel();
@@ -509,6 +525,7 @@ pub(super) fn spawn_recorder_pipeline(
                 audio_finalized_rx,
                 decoder_finished_rx,
                 terminal_failure_rx,
+                resume_sample,
             },
             quality_model,
         )

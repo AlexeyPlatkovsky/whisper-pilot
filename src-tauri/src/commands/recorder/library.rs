@@ -134,6 +134,8 @@ pub(crate) fn update_recorder_segment(
     segment_id: i64,
     text: String,
 ) -> Result<RecorderSegment> {
+    // Live rows are provisional: the quality pass replaces them after Stop.
+    ensure_recorder_session_is_not_live(&app, session_id)?;
     let store = RecorderStore::open_runtime(&app_data_dir(&app)?)?;
     store.update_segment_text(session_id, segment_id, &text)?;
     store

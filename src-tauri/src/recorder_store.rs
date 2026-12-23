@@ -264,12 +264,15 @@ impl RecorderStore {
         Ok(segments)
     }
 
-    /// Replace provisional live-decode rows with the authoritative full-audio
-    /// quality pass. Deletion and insertion share one transaction, so a crash
-    /// or invalid result can never leave a half-replaced transcript.
+    /// Replace the provisional live-decode rows starting at `from_sample` with
+    /// the authoritative quality pass. Earlier rows belong to a recording that
+    /// was already complete and may hold the user's edits, so they stay.
+    /// Deletion and insertion share one transaction, so a crash or invalid
+    /// result can never leave a half-replaced transcript.
     pub fn replace_transcript(
         &self,
         session_id: RecorderSessionId,
+        from_sample: u64,
         updates: Vec<RecorderTranscriptUpdate>,
     ) -> Result<()> {
         let mut committed = Vec::with_capacity(updates.len());
@@ -288,6 +291,11 @@ impl RecorderStore {
             if end_sample < start_sample {
                 return Err(AppError::Store(
                     "Recorder replacement segment ends before it starts".into(),
+                ));
+            }
+            if start_sample < from_sample {
+                return Err(AppError::Store(
+                    "Recorder replacement segment starts before the replaced part".into(),
                 ));
             }
             committed.push((start_sample, end_sample, text, language));
@@ -320,8 +328,8 @@ impl RecorderStore {
             .map_err(store_error)?;
         transaction
             .execute(
-                "DELETE FROM recorder_segments WHERE session_id = ?1",
-                params![session_id],
+                "DELETE FROM recorder_segments WHERE session_id = ?1 AND start_sample >= ?2",
+                params![session_id, from_sample],
             )
             .map_err(store_error)?;
         for (start_sample, end_sample, text, language) in committed {

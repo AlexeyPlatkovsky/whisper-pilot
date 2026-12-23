@@ -925,6 +925,7 @@ fn quality_pass_replaces_live_segments_atomically_and_clears_stale_polish() {
     store
         .replace_transcript(
             recorder.id,
+            0,
             vec![
                 RecorderTranscriptUpdate::Committed {
                     start_sample: 0,
@@ -947,6 +948,69 @@ fn quality_pass_replaces_live_segments_atomically_and_clears_stale_polish() {
     assert_eq!(segments[0].text, "Accurate first phrase");
     assert_eq!(segments[1].text, "Точная вторая фраза");
     assert_eq!(store.get_polished(recorder.id).unwrap(), None);
+}
+
+#[test]
+fn quality_pass_of_a_continuation_keeps_the_edited_earlier_rows() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "Continue", 10, 48_000);
+    let committed = |start_sample, end_sample, text: &str| RecorderTranscriptUpdate::Committed {
+        start_sample,
+        end_sample,
+        text: text.into(),
+        language: "en".into(),
+    };
+    let first = store
+        .apply_transcript_update(recorder.id, committed(0, 48_000, "Alexy"))
+        .unwrap()
+        .unwrap();
+    store
+        .update_segment_text(recorder.id, first.id, "Aleksei")
+        .unwrap();
+    store
+        .apply_transcript_update(recorder.id, committed(48_000, 72_000, "live preview"))
+        .unwrap();
+    store.mark_finalizing(recorder.id).unwrap();
+
+    store
+        .replace_transcript(
+            recorder.id,
+            48_000,
+            vec![committed(48_000, 72_000, "Final text")],
+        )
+        .unwrap();
+
+    let segments = store.list_segments(recorder.id).unwrap();
+    assert_eq!(
+        segments
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect::<Vec<_>>(),
+        ["Aleksei", "Final text"]
+    );
+    assert_eq!(segments[0].id, first.id);
+}
+
+#[test]
+fn quality_pass_rejects_rows_that_reach_into_the_kept_part() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "Continue", 10, 48_000);
+    store.mark_finalizing(recorder.id).unwrap();
+
+    let result = store.replace_transcript(
+        recorder.id,
+        48_000,
+        vec![RecorderTranscriptUpdate::Committed {
+            start_sample: 47_999,
+            end_sample: 72_000,
+            text: "overlap".into(),
+            language: "en".into(),
+        }],
+    );
+
+    assert!(result.is_err());
 }
 
 #[test]

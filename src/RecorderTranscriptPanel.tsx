@@ -13,6 +13,8 @@ interface RecorderTranscriptPanelProps {
   effectiveError: string | null;
   ownsCapture: boolean;
   polishBusy: boolean;
+  /** False while the rows are provisional live text that Stop replaces. */
+  editable: boolean;
   editingSegmentId: number | null;
   transcriptScrollRef: RefObject<HTMLDivElement | null>;
   onScroll: (event: UIEvent<HTMLDivElement>) => void;
@@ -32,6 +34,7 @@ export function RecorderTranscriptPanel({
   effectiveError,
   ownsCapture,
   polishBusy,
+  editable,
   editingSegmentId,
   transcriptScrollRef,
   onScroll,
@@ -50,7 +53,8 @@ export function RecorderTranscriptPanel({
             <h2 className="wp-transcript-title">Transcript</h2>
             {active && (
               <span className="wp-transcript-meta">
-                {active.segments.length} segments · Editable
+                {active.segments.length} segments
+                {editable && !active.polished_text && " · Editable"}
               </span>
             )}
           </div>
@@ -97,7 +101,8 @@ export function RecorderTranscriptPanel({
                 {transcriptParagraphs.map((paragraph) => (
                   <p key={paragraph[0].id} className="streaming-paragraph">
                     {paragraph.map((segment) => {
-                      const isEditing = editingSegmentId === segment.id;
+                      const isEditing =
+                        editable && editingSegmentId === segment.id;
                       return (
                         <span key={segment.id}>
                           <span
@@ -113,6 +118,7 @@ export function RecorderTranscriptPanel({
                             onClick={() => {
                               const selection = window.getSelection();
                               if (
+                                editable &&
                                 !isEditing &&
                                 (!selection || selection.isCollapsed)
                               ) {
@@ -120,7 +126,11 @@ export function RecorderTranscriptPanel({
                               }
                             }}
                             onKeyDown={(event) => {
-                              if (!isEditing && event.key === "Enter") {
+                              if (
+                                editable &&
+                                !isEditing &&
+                                event.key === "Enter"
+                              ) {
                                 event.preventDefault();
                                 onEditingChange(segment.id);
                               }

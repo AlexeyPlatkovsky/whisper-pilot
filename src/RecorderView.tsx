@@ -353,6 +353,10 @@ export function RecorderView({
     setStartPending(true);
     onRecorderStartPendingChange(true);
     setError(null);
+    // The backend refuses edits once the session is live.
+    if (segmentSaveChains.current.size > 0) {
+      await Promise.all(segmentSaveChains.current.values());
+    }
     await startRecorderCaptureAction({
       sessionId: active?.id,
       onStarted: (session) => {
@@ -681,6 +685,7 @@ export function RecorderView({
           effectiveError={effectiveError}
           ownsCapture={ownsCapture}
           polishBusy={polishBusy}
+          editable={!destructiveDisabled && !startPending}
           editingSegmentId={editing?.id ?? null}
           transcriptScrollRef={transcriptScrollRef}
           onScroll={handleTranscriptScroll}

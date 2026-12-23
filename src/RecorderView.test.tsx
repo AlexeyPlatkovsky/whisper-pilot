@@ -1197,6 +1197,50 @@ describe("Recorder mode", () => {
     expect(segment).toHaveTextContent("Typed");
   });
 
+  it("keeps the transcript read-only while the recording is live", async () => {
+    vi.mocked(ipc.openRecorderSession).mockResolvedValue({
+      ...SESSION,
+      status: "recording",
+    });
+    vi.mocked(ipc.getLiveCaptureSnapshot).mockResolvedValue({
+      phase: "capturing",
+      session_id: 1,
+      source: "recorder",
+      generation: 1,
+      revision: 1,
+      error: null,
+    });
+    renderRecorder();
+    const segment = await screen.findByRole("textbox", {
+      name: "Transcript segment 101",
+    });
+
+    fireEvent.click(segment);
+    fireEvent.keyDown(segment, { key: "Enter" });
+
+    expect(segment).toHaveAttribute("aria-readonly", "true");
+    expect(screen.queryByText(/Editable/)).toBeNull();
+  });
+
+  it("saves a pending edit before continuing the recording", async () => {
+    const user = userEvent.setup();
+    const save = deferred<RecorderSegment>();
+    vi.mocked(ipc.updateRecorderSegment).mockReturnValue(save.promise);
+    renderRecorder();
+    const segment = await screen.findByRole("textbox", {
+      name: "Transcript segment 101",
+    });
+    await user.click(segment);
+    segment.textContent = "Corrected";
+    fireEvent.input(segment);
+
+    await user.click(screen.getByRole("button", { name: "Start" }));
+
+    expect(ipc.startRecorderSession).not.toHaveBeenCalled();
+    save.resolve({ ...FIRST_SEGMENT, text: "Corrected" });
+    await waitFor(() => expect(ipc.startRecorderSession).toHaveBeenCalled());
+  });
+
   it("edits, copies and exports the reopened recording", async () => {
     const savedRecording = {
       ...SESSION,

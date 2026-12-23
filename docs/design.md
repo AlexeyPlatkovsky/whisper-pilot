@@ -207,7 +207,8 @@ after the same preflight succeeds. Start remains pending across workspace
 navigation, so returning to Recorder cannot enqueue a duplicate preflight.
 Starting an already completed row continues that recording rather than creating
 a replacement: existing text stays visible, new phrases follow its timeline,
-and Stop produces one merged audio master and a combined final transcript. A
+and Stop produces one merged audio master. The final transcript keeps the
+earlier phrases, edits included, and adds the new part. A
 changed default device rate blocks continuation with an actionable prompt to
 restore the original input or create a new recording.
 **Stop** ends capture and enters **Finalizing**;
@@ -224,7 +225,9 @@ starts another engine.
 Committed phrases have stable identity but render as one editable,
 Meeting-style text flow, grouped into paragraphs rather than separate boxes.
 Their capture-window spans are persisted and available as hover metadata.
-Inline edits update the visible, copied, and exported paragraph flow immediately;
+The transcript is read-only while its session records or finalizes, because Stop
+replaces the live phrases with the final ones. Inline edits update the visible,
+copied, and exported paragraph flow immediately;
 per-segment saves are ordered so the newest edit wins, and backend-derived
 Prettify and Clear actions wait until the edit is durably saved.
 Consecutive live hypotheses promote their shared word prefix to normal text;
