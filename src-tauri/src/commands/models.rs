@@ -89,39 +89,26 @@ pub(crate) async fn delete_model(
         .then(|| state.model_claims.claim(ModelUser::Settings))
         .transpose()?;
 
-    let settings = settings::get_settings(&dir);
-    let reset_transcription_model = settings.active_model_transcription.as_deref() == Some(&id);
-    let reset_to_whisper = reset_transcription_model && id != crate::asr::DEFAULT_ASR_MODEL_ID;
-    let deletion_result = if reset_to_whisper {
-        delete_selected_asr_under_barrier(&dir, &id)
-    } else {
-        models::delete_model(&dir, &id)
-    };
-    deletion_result?;
+    delete_and_deselect(&dir, &id)?;
     // A deleted model must not stay usable until the next launch.
     if is_asr {
         state.unload_speech_model().await;
     }
-    if settings.active_model_diarization == id {
-        settings::set_setting(&dir, "active_model.diarization", "none")?;
-    }
     Ok(())
 }
 
-/// Keep the safe Whisper selection after any delete failure. A multi-asset
-/// bundle can fail after an earlier asset was already removed, so restoring
-/// Qwen here could persist a selection that can no longer be loaded.
-fn delete_selected_asr_under_barrier(dir: &std::path::Path, id: &str) -> Result<()> {
-    settings::set_setting(
-        dir,
-        "active_model.transcription",
-        crate::asr::DEFAULT_ASR_MODEL_ID,
-    )?;
-    models::delete_model(dir, id).map_err(|delete_error| {
-        AppError::Io(format!(
-            "ASR deletion failed and the affected selection remains Whisper until the complete bundle is downloaded again: {delete_error}"
-        ))
-    })
+/// Takes the selection back first: a model of several files can lose some of
+/// them before the deletion fails, and is not usable then.
+fn delete_and_deselect(dir: &std::path::Path, id: &str) -> Result<()> {
+    let settings = settings::get_settings(dir);
+    if settings.active_model_transcription.as_deref() == Some(id) {
+        let fallback = crate::asr::DEFAULT_ASR_MODEL_ID;
+        settings::set_setting(dir, "active_model.transcription", fallback)?;
+    }
+    if settings.active_model_diarization == id {
+        settings::set_setting(dir, "active_model.diarization", "none")?;
+    }
+    models::delete_model(dir, id)
 }
 
 /// Called only while the application's selected-model mutation barrier is
@@ -216,43 +203,44 @@ mod tests {
         assert_eq!(settings::get_settings(temp.path()).active_model_llm, None);
     }
 
-    #[test]
-    fn partial_asr_bundle_deletion_keeps_the_safe_whisper_selection() {
-        let temp = tempfile::tempdir().expect("temp dir");
-        let id = crate::asr::QWEN3_ASR_17_GGUF_MODEL_ID;
-        settings::set_setting(temp.path(), "active_model.transcription", id).expect("select Qwen");
-        let paths = models::asset_paths(temp.path(), id).expect("Qwen paths");
-        std::fs::create_dir_all(paths[0].parent().expect("model parent"))
-            .expect("create model dir");
-        std::fs::write(&paths[0], b"weights placeholder").expect("write first asset");
-        std::fs::create_dir_all(&paths[1]).expect("make second asset deletion fail");
+    /// Loses the first file; the second one cannot be removed.
+    fn fail_halfway(dir: &std::path::Path, id: &str) {
+        let paths = models::asset_paths(dir, id).expect("known model");
+        std::fs::create_dir_all(&paths[1]).expect("make the second deletion fail");
+        std::fs::write(&paths[0], b"placeholder").expect("write the first file");
 
-        delete_selected_asr_under_barrier(temp.path(), id)
-            .expect_err("second asset directory must fail remove_file");
+        delete_and_deselect(dir, id).expect_err("a directory is not removed");
 
-        assert!(!paths[0].exists(), "the first asset was already removed");
-        assert_eq!(
-            settings::get_settings(temp.path())
-                .active_model_transcription
-                .as_deref(),
-            Some(crate::asr::DEFAULT_ASR_MODEL_ID)
-        );
+        assert!(!paths[0].exists(), "the first file is gone already");
     }
 
     #[test]
-    fn deleting_qwen_17_resets_the_shared_selection_to_whisper() {
+    fn a_half_deleted_model_is_not_selected_any_more() {
         let temp = tempfile::tempdir().expect("temp dir");
-        let id = crate::asr::QWEN3_ASR_17_GGUF_MODEL_ID;
-        settings::set_setting(temp.path(), "active_model.transcription", id)
-            .expect("select Qwen for all modes");
+        let speech = crate::asr::QWEN3_ASR_17_GGUF_MODEL_ID;
+        let speakers = crate::diarize::DIARIZATION_MODEL_ID;
+        settings::set_setting(temp.path(), "active_model.transcription", speech).unwrap();
+        settings::set_setting(temp.path(), "active_model.diarization", speakers).unwrap();
 
-        delete_selected_asr_under_barrier(temp.path(), id)
-            .expect("delete absent bundle idempotently");
+        fail_halfway(temp.path(), speech);
+        fail_halfway(temp.path(), speakers);
 
         let current = settings::get_settings(temp.path());
         assert_eq!(
             current.active_model_transcription.as_deref(),
             Some(crate::asr::DEFAULT_ASR_MODEL_ID)
         );
+        assert!(!current.finds_speakers());
+    }
+
+    #[test]
+    fn deleting_a_model_leaves_the_selection_of_others_alone() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let speakers = crate::diarize::DIARIZATION_MODEL_ID;
+        settings::set_setting(temp.path(), "active_model.diarization", speakers).unwrap();
+
+        delete_and_deselect(temp.path(), crate::asr::QWEN3_ASR_17_GGUF_MODEL_ID).unwrap();
+
+        assert!(settings::get_settings(temp.path()).finds_speakers());
     }
 }

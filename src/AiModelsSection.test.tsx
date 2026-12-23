@@ -222,6 +222,8 @@ describe("AiModelsSection", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /permission denied/i,
     );
+    // Some files may be gone all the same.
+    expect(ipc.listTaskModels).toHaveBeenCalledTimes(2);
   });
 
   it("shows a progress bar while downloading and Ready after success", async () => {

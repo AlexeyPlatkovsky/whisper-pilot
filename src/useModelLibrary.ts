@@ -146,11 +146,12 @@ export function useModelLibrary(): ModelLibrary {
     setConfirmDeleteId(null);
     try {
       await deleteModel(id);
-      // The backend takes back the selection of a deleted model.
-      await reload();
     } catch (e) {
       setRow(id, { kind: "error", message: String(e) });
     }
+    // The backend takes back the selection of a deleted model, also when only
+    // some of its files could be removed.
+    await reload().catch((reason) => setLoadError(String(reason)));
   }
 
   return {
