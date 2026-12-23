@@ -160,6 +160,31 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
+/* The phrase that the player is at. */
+.wp-editable-text.is-playing {
+  background: color-mix(in srgb, var(--status-progress) 22%, transparent);
+}
+
+.wp-play-from {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--wp-radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--wp-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.wp-play-from:hover {
+  color: var(--accent);
+}
+
 .wp-streaming-partial-stable {
   color: var(--text);
   font-style: normal;

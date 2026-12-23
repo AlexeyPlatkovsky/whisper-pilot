@@ -515,6 +515,9 @@ All choices persist across restarts.
   matches are highlighted; Enter and ⇧Enter walk through them, Escape closes the
   bar. Case, the letter `ё` and the kind of space do not matter, and a match may
   run over several phrases. The bar stays open when another item is opened.
+- **Playing a recording** — every paragraph of a completed recording starts with
+  its time; a click there plays from it, and an Option-click on a phrase plays from
+  that phrase. The phrase that is heard is highlighted.
 - **Speaker bubbles (M2)** — 10 predefined shades cycled across speakers; a
   speaker's inline rename applies everywhere for that speaker.
 - **MFU section** — edit in place (auto-saved); copy to clipboard; clear resets

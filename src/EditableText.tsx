@@ -7,6 +7,8 @@ export function EditableText({
   label,
   title,
   editable,
+  isPlaying = false,
+  onPlay,
   onInput,
   onCommit,
 }: {
@@ -14,6 +16,9 @@ export function EditableText({
   label: string;
   title?: string;
   editable: boolean;
+  isPlaying?: boolean;
+  /** On a click with the Option key. */
+  onPlay?: () => void;
   onInput?: (text: string) => void;
   onCommit: (text: string) => void;
 }) {
@@ -34,7 +39,7 @@ export function EditableText({
 
   return (
     <span
-      className="streaming-window wp-editable-text"
+      className={`streaming-window wp-editable-text${isPlaying ? " is-playing" : ""}`}
       role="textbox"
       aria-label={label}
       aria-readonly={!isEditing}
@@ -43,7 +48,8 @@ export function EditableText({
       suppressContentEditableWarning
       spellCheck
       title={title}
-      onClick={() => {
+      onClick={(event) => {
+        if (event.altKey && onPlay) return onPlay();
         const selection = window.getSelection();
         const isSelecting = selection !== null && !selection.isCollapsed;
         if (editable && !isEditing && !isSelecting) setOriginal(text);

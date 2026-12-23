@@ -45,6 +45,7 @@ import { useIpcListeners } from "./useIpcListeners";
 import { useLiveCapture } from "./useLiveCapture";
 import { usePartialText } from "./usePartialText";
 import { useRecorderEdits } from "./useRecorderEdits";
+import { useRecordingPlayback } from "./useRecordingPlayback";
 import { groupWindowsIntoParagraphs } from "./paragraphs";
 
 interface RecorderViewProps {
@@ -247,6 +248,7 @@ export function RecorderView({
     [active?.segments, partial],
   );
 
+  const playback = useRecordingPlayback(active);
   const recordedMs = active?.duration_ms ?? 0;
   const startedAt = useMemo(
     () => (canStop ? Date.now() - recordedMs : null),
@@ -535,7 +537,12 @@ export function RecorderView({
           disabled={changeDisabled || isTextBusy || active.is_draft}
         />
       </LibraryHeader>
-      <RecorderInfoBar active={active} onExportWav={() => void exportWav()} />
+      <RecorderInfoBar
+        active={active}
+        audioRef={playback.audioRef}
+        onPlayed={playback.onPlayed}
+        onExportWav={() => void exportWav()}
+      />
 
       <div className="wp-main">
         {sidebarOpen && (
@@ -578,6 +585,8 @@ export function RecorderView({
           edits={edits}
           containerRef={containerRef}
           onScroll={onScroll}
+          playingId={playback.playingId}
+          onPlayFrom={playback.playFrom}
           onRestoreOriginal={() => void restoreOriginal()}
           onEdit={edit}
           onSaveEdit={(segmentId, text) =>

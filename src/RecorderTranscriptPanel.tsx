@@ -4,6 +4,7 @@ import { EditableText } from "./EditableText";
 import { FindBar } from "./FindBar";
 import { Icon } from "./Icon";
 import type { StablePartial } from "./partialStability";
+import { formatClockTime } from "./streamingText";
 
 type TranscriptParagraph = Array<RecorderSegment & { outcome_ok: boolean }>;
 
@@ -18,6 +19,9 @@ interface RecorderTranscriptPanelProps {
   editable: boolean;
   /** Texts typed but not saved yet, by segment id. */
   edits: Record<number, string>;
+  /** The phrase that is heard right now. */
+  playingId: number | null;
+  onPlayFrom: (sample: number) => void;
   containerRef: RefObject<HTMLDivElement | null>;
   onScroll: (event: UIEvent<HTMLDivElement>) => void;
   onRestoreOriginal: () => void;
@@ -36,6 +40,8 @@ export function RecorderTranscriptPanel({
   polishBusy,
   editable,
   edits,
+  playingId,
+  onPlayFrom,
   containerRef,
   onScroll,
   onRestoreOriginal,
@@ -44,7 +50,10 @@ export function RecorderTranscriptPanel({
   onRecover,
   onRetryDelete,
 }: RecorderTranscriptPanelProps) {
+  const canPlay = active?.status === "completed" && !!active.audio_path;
   const hasPartial = partial.stable !== "" || partial.unstable !== "";
+  const startOf = (segment: RecorderSegment) =>
+    formatClockTime((segment.start_sample / active!.sample_rate) * 1000);
   return (
     <section className="wp-workspace">
       <div className="wp-transcript-panel">
@@ -101,6 +110,18 @@ export function RecorderTranscriptPanel({
               <div className="streaming-transcript-text">
                 {transcriptParagraphs.map((paragraph) => (
                   <p key={paragraph[0].id} className="streaming-paragraph">
+                    {canPlay && (
+                      <button
+                        type="button"
+                        className="wp-play-from"
+                        aria-label={`Play from ${startOf(paragraph[0])}`}
+                        title="Play from here. Option-click a phrase to play from it."
+                        onClick={() => onPlayFrom(paragraph[0].start_sample)}
+                      >
+                        <Icon name="play" size={10} />
+                        {startOf(paragraph[0])}
+                      </button>
+                    )}
                     {paragraph.map((segment) => (
                       <Fragment key={segment.id}>
                         <EditableText
@@ -108,6 +129,12 @@ export function RecorderTranscriptPanel({
                           label={`Transcript segment ${segment.id}`}
                           title={`${Math.floor(segment.start_sample / active.sample_rate)}–${Math.ceil(segment.end_sample / active.sample_rate)}s (${segment.language})`}
                           editable={editable}
+                          isPlaying={segment.id === playingId}
+                          onPlay={
+                            canPlay
+                              ? () => onPlayFrom(segment.start_sample)
+                              : undefined
+                          }
                           onInput={(text) => onEdit(segment.id, text)}
                           onCommit={(text) => onSaveEdit(segment.id, text)}
                         />{" "}

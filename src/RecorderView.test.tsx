@@ -538,7 +538,9 @@ describe("Recorder mode", () => {
       screen.getByRole("button", { name: "Return to Recorder" }),
     );
 
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    expect(
+      await screen.findByRole("button", { name: "Continue" }),
+    ).toBeDisabled();
     await act(async () => resolvePermission("authorized"));
     await waitFor(() =>
       expect(ipc.startRecorderSession).toHaveBeenCalledOnce(),
@@ -1151,6 +1153,58 @@ describe("Recorder mode", () => {
       "data-icon",
       "file-wav",
     );
+  });
+
+  it("plays the audio from a paragraph or a phrase and marks what is heard", async () => {
+    const second = {
+      ...SESSION.segments[0],
+      id: 2,
+      start_sample: 96_000,
+      end_sample: 192_000,
+      text: "Second phrase",
+    };
+    const recording = {
+      ...SESSION,
+      sample_rate: 48_000,
+      segments: [
+        {
+          ...SESSION.segments[0],
+          id: 1,
+          start_sample: 0,
+          end_sample: 96_000,
+          text: "First phrase",
+        },
+        second,
+      ],
+    };
+    vi.mocked(ipc.openRecorderSession).mockResolvedValue(recording);
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockReturnValue(
+      false,
+    );
+    const user = userEvent.setup();
+    renderRecorder();
+    const phrase = await screen.findByText("Second phrase");
+    const player =
+      screen.getByLabelText<HTMLAudioElement>("Recording playback");
+
+    await user.keyboard("{Alt>}");
+    await user.click(phrase);
+    await user.keyboard("{/Alt}");
+    expect(player.currentTime).toBe(2);
+    expect(phrase).toHaveAttribute("aria-readonly", "true");
+    fireEvent.timeUpdate(player);
+    expect(phrase).toHaveClass("is-playing");
+
+    await user.click(screen.getByRole("button", { name: "Play from 0:00" }));
+    fireEvent.timeUpdate(player);
+    expect(player.currentTime).toBe(0);
+    expect(phrase).not.toHaveClass("is-playing");
+    expect(screen.getByText("First phrase")).toHaveClass("is-playing");
+    expect(play).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
   });
 
   it("hides playback and WAV export when a completed recording has no audio path", async () => {
