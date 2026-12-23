@@ -82,6 +82,45 @@
   font-weight: 600;
 }
 
+.wp-find-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--wp-space-xs);
+  flex: 0 0 auto;
+  padding: 6px var(--wp-space-md);
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.wp-find-bar input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  font-size: var(--wp-font-size-sm);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--wp-radius-sm);
+  padding: 4px 8px;
+}
+
+.wp-find-count {
+  font-size: var(--wp-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Fixed colours: they lie under text of any colour in both themes. */
+::highlight(wp-find) {
+  color: #1a1a1a;
+  background-color: #ffe08a;
+}
+
+::highlight(wp-find-current) {
+  color: #1a1a1a;
+  background-color: #ff9f43;
+}
+
 .wp-transcript-content {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -600,4 +639,3 @@
   flex-direction: column;
   background: var(--bg);
 }
-

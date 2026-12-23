@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-189
+title: Search in the transcript and in the text of the library
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T12:55:33Z'
+updated_at: '2026-12-23T12:55:36Z'
+parent_id: WP-154
+description: 'Goal: there was no way to find a word in a transcript, and the library search looked at titles only. Cmd+F opens a find bar in all modes with highlights, a count and Next/Previous; the library search also finds items by their text and opens them at the first match. Both ignore case and the letter yo and match over phrase borders. DoD: tests for the matching rules on both sides, the bar, the walk through matches, another opened item and the library; docs.'

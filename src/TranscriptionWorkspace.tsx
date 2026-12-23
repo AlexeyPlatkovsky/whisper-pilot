@@ -1,9 +1,10 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useRef, type Dispatch, type SetStateAction } from "react";
 import type { Meeting, MeetingMfu, MeetingSummary, Segment } from "./ipc";
 import { MfuPanel } from "./MfuPanel";
 import { LibraryHeader } from "./LibraryHeader";
 import { LibrarySidebar } from "./LibrarySidebar";
 import type { LibraryDialog } from "./LibraryDialogs";
+import { FindBar } from "./FindBar";
 import { ToggleSwitch } from "./ToggleSwitch";
 import { Icon } from "./Icon";
 import { ActionIcon } from "./ActionIcon";
@@ -123,6 +124,7 @@ export function TranscriptionWorkspace({
   onToggleMfuPanel: handleToggleMfuPanel,
   editMfuField,
 }: TranscriptionWorkspaceProps) {
+  const transcriptRef = useRef<HTMLDivElement | null>(null);
   const isLocked = activeIsTranscribing || isGeneratingMfu || activeIsDiarizing;
   const ask = (
     kind: LibraryDialog["kind"],
@@ -311,8 +313,11 @@ export function TranscriptionWorkspace({
               </div>
             </div>
             <div className="wp-separator" />
-
-            <div className="wp-transcript-content">
+            <FindBar
+              container={transcriptRef}
+              itemId={activeMeeting?.id ?? null}
+            />
+            <div ref={transcriptRef} className="wp-transcript-content">
               {transcriptionModelReady === false && (
                 <div className="wp-notice wp-notice--error">
                   {t("modelMissing")}

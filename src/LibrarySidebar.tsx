@@ -1,7 +1,10 @@
 import { useState } from "react";
+import { requestFind } from "./findRequest";
 import { Icon } from "./Icon";
+import type { Library } from "./ipc";
 import { ModeToggle } from "./ModeToggle";
 import type { StatusView } from "./status";
+import { useLibraryTextSearch } from "./useLibraryTextSearch";
 
 export interface LibraryItem {
   id: number;
@@ -24,7 +27,7 @@ export function LibrarySidebar<Item extends LibraryItem>({
   onSelectStreaming = () => {},
   onSelectRecorder = () => {},
 }: {
-  mode: "meeting" | "streaming" | "recorder";
+  mode: Library;
   /** What the items are called, in the singular. */
   noun: string;
   items: Item[];
@@ -40,9 +43,16 @@ export function LibrarySidebar<Item extends LibraryItem>({
 }) {
   const [search, setSearch] = useState("");
   const query = search.trim().toLocaleLowerCase();
-  const found = items.filter((item) =>
-    item.title.toLocaleLowerCase().includes(query),
+  const foundByText = useLibraryTextSearch(mode, query);
+  const found = items.filter(
+    (item) =>
+      item.title.toLocaleLowerCase().includes(query) ||
+      foundByText.has(item.id),
   );
+  function open(id: number) {
+    onOpen(id);
+    if (foundByText.has(id)) requestFind(query);
+  }
   return (
     <aside className="wp-sidebar">
       <ModeToggle
@@ -80,7 +90,7 @@ export function LibrarySidebar<Item extends LibraryItem>({
               duration={durationOf(item)}
               status={statusOf(item)}
               selected={item.id === activeId}
-              onSelect={() => onOpen(item.id)}
+              onSelect={() => open(item.id)}
               onRename={() => onRename(item)}
               onDelete={() => onDelete(item)}
             />

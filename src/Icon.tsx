@@ -21,6 +21,7 @@ export type IconName =
   | "x"
   | "search"
   | "chevron-down"
+  | "chevron-up"
   | "folder"
   | "cpu"
   | "palette"
@@ -138,6 +139,7 @@ const PATHS: Record<IconName, ReactElement> = {
     </>
   ),
   "chevron-down": <path d="m6 9 6 6 6-6" />,
+  "chevron-up": <path d="m18 15-6-6-6 6" />,
   "rotate-ccw": (
     <>
       <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />

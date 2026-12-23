@@ -11,6 +11,7 @@ pub mod diarize_process;
 pub mod error;
 mod events;
 pub mod gigaam_asr;
+mod library_search;
 pub mod live_capture;
 pub mod llm;
 pub mod meetings;
@@ -96,6 +97,7 @@ pub fn run() {
             commands::meetings::update_mfu,
             commands::meetings::name_speaker,
             commands::meetings::list_transcript_phrases,
+            commands::meetings::search_library,
             commands::transcription::set_meeting_source,
             commands::transcription::transcribe_meeting,
             commands::transcription::diarize_meeting,

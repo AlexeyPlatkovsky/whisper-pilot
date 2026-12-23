@@ -75,3 +75,13 @@ pub(crate) fn name_speaker(
 pub(crate) fn update_mfu(app: tauri::AppHandle, mfu: MeetingMfu) -> Result<MeetingDto> {
     crate::meetings::update_mfu(&app_data_dir(&app)?, mfu)
 }
+
+/// The ids of the items of `library`, in any mode, whose text contains `query`.
+#[tauri::command(async)]
+pub(crate) fn search_library(
+    app: tauri::AppHandle,
+    library: crate::library_search::Library,
+    query: String,
+) -> Result<Vec<i64>> {
+    crate::library_search::find_items(&app_data_dir(&app)?, library, &query)
+}

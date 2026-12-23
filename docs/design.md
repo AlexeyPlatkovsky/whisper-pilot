@@ -55,6 +55,9 @@ The unit of work in the file workspace is a **Transcription** (one source file; 
   Transcribe).
 - Each row shows the transcription title (and secondary meta: source name / date).
   Click to open in the right pane.
+- **Search** filters the list by title from the first letter, and by the text of
+  the items from the third. An item found by its text opens with the find bar
+  showing the first match.
 - Per-row actions: **rename** and **delete**.
   - **Rename** — a modal with an input, **Save** and **Cancel**. Input max **120
     characters**; empty values are rejected (Save disabled). Pre-filled with the
@@ -505,6 +508,10 @@ All choices persist across restarts.
 - **Segment reading/editing** — segments are selectable text by default, including
   across adjacent speakers or Recorder phrases. Click or press Enter on one
   segment to activate its auto-sizing editor; edits auto-save on blur.
+- **Find in transcript** — ⌘F opens a bar above the text in every mode. All
+  matches are highlighted; Enter and ⇧Enter walk through them, Escape closes the
+  bar. Case, the letter `ё` and the kind of space do not matter, and a match may
+  run over several phrases. The bar stays open when another item is opened.
 - **Speaker bubbles (M2)** — 10 predefined shades cycled across speakers; a
   speaker's inline rename applies everywhere for that speaker.
 - **MFU section** — edit in place (auto-saved); copy to clipboard; clear resets
@@ -517,7 +524,7 @@ All choices persist across restarts.
   native button behavior.
 - **Menu bar** — the standard macOS menus plus the app's own commands, which do
   what the buttons on the screen do: Settings (⌘,), New (⌘N), Open Audio or Video
-  (⌘O; it switches to Transcription). A command that is not possible at the
+  (⌘O; it switches to Transcription), Find in Transcript (⌘F). A command that is not possible at the
   moment, or is chosen while Settings or a dialog is open, does nothing. The
   buttons name the shortcut in their hover text.
 - **Blocking feedback** — a running Transcribe or Create MFU blocks the UI; a

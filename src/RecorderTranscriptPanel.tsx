@@ -1,6 +1,7 @@
 import { Fragment, type RefObject, type UIEvent } from "react";
 import type { RecorderSegment, RecorderSession } from "./ipc";
 import { EditableText } from "./EditableText";
+import { FindBar } from "./FindBar";
 import { Icon } from "./Icon";
 import type { StablePartial } from "./partialStability";
 
@@ -71,6 +72,7 @@ export function RecorderTranscriptPanel({
           )}
         </div>
         <div className="wp-separator" />
+        <FindBar container={containerRef} itemId={active?.id ?? null} />
         <div
           ref={containerRef}
           className="wp-transcript-content wp-transcript-content--inset recorder-transcript"

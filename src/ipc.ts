@@ -66,6 +66,13 @@ export function listTranscriptPhrases(id: number): Promise<Segment[]> {
   return invoke<Segment[]>("list_transcript_phrases", { id });
 }
 
+/** What the backend calls the three modes. */
+export type Library = "meeting" | "streaming" | "recorder";
+
+/** The ids of the items whose text contains `query`. */
+export const searchLibrary = (library: Library, query: string) =>
+  invoke<number[]>("search_library", { library, query });
+
 export function renameMeeting(id: number, title: string): Promise<Meeting> {
   return invoke<Meeting>("rename_meeting", { id, title });
 }

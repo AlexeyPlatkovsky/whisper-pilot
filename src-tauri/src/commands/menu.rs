@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager};
 const NEW: &str = "new";
 const OPEN: &str = "open";
 const SETTINGS: &str = "settings";
+const FIND: &str = "find";
 
 pub(crate) fn setup(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::default(app)?;
@@ -26,10 +27,14 @@ pub(crate) fn setup(app: &AppHandle) -> tauri::Result<()> {
         let open = item(OPEN, "Open Audio or Video…", "Cmd+O")?;
         file.insert_items(&[&new, &open, &separator], 0)?;
     }
+    if let Some(edit) = submenu(&menu, |title, _| title == "Edit")? {
+        let separator = PredefinedMenuItem::separator(app)?;
+        edit.append_items(&[&separator, &item(FIND, "Find in Transcript…", "Cmd+F")?])?;
+    }
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         let command = event.id().as_ref();
-        if [NEW, OPEN, SETTINGS].contains(&command) {
+        if [NEW, OPEN, SETTINGS, FIND].contains(&command) {
             send_to_main(app, command);
         }
     });

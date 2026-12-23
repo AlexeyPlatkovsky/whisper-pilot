@@ -1,4 +1,5 @@
 import { EditableText } from "./EditableText";
+import { FindBar } from "./FindBar";
 import { Icon } from "./Icon";
 import {
   Fragment,
@@ -183,7 +184,7 @@ export function StreamingTranscriptPanel({
         </div>
       </div>
       <div className="wp-separator" />
-
+      <FindBar container={containerRef} itemId={screen.state.id} />
       <div
         ref={containerRef}
         className="wp-transcript-content wp-transcript-content--inset"
