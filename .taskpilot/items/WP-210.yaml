@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-210
+title: A model download hangs forever when the server goes silent
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T13:43:24Z'
+updated_at: '2026-12-23T13:43:26Z'
+parent_id: WP-154
+description: 'Goal: without a time limit a lost connection kept the download and the claim on its file until a restart, so no retry was possible. DoD: test with a silent local server, docs.'

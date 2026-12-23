@@ -501,3 +501,33 @@ async fn download_model_rejects_unknown_diarization_variant_id() {
 
     assert!(matches!(err, AppError::ModelCatalogNotFound(_)));
 }
+
+#[tokio::test]
+async fn a_server_that_goes_silent_ends_the_download_and_keeps_what_came() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/model.bin", server.local_addr().unwrap());
+    let _silent = tokio::spawn(async move {
+        let (mut connection, _) = server.accept().await.unwrap();
+        let _ = connection.read(&mut [0; 1024]).await;
+        connection
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhalf")
+            .await
+            .unwrap();
+        std::future::pending::<()>().await;
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("model.part");
+
+    let fetched = fetch_within(
+        Duration::from_millis(200),
+        &url,
+        dest.clone(),
+        Box::new(|_| {}),
+    );
+    let outcome = tokio::time::timeout(Duration::from_secs(10), fetched).await;
+
+    let error = outcome.expect("the download ends by itself").unwrap_err();
+    assert!(matches!(error, AppError::ModelDownload(_)));
+    assert_eq!(std::fs::read(dest).unwrap(), b"half");
+}

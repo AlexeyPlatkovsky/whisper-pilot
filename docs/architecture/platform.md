@@ -60,6 +60,7 @@ first balanced JSON object. Translation and polishing reject destructive length,
 language, number and identifier changes. The qualification evidence and exact
 hardware results are in `validation/phase-3-llm-qualification.md`.
 
+A server that stays silent for a minute ends the download with an error.
 Large downloads are restart-safe: a valid `.part` length is retained after a
 network failure, free space is checked against only the remaining bytes, HTTP
 Range resumes the transfer, and only a matching final SHA is atomically renamed

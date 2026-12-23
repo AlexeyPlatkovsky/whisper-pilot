@@ -7,6 +7,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use super::catalog::{asset_path, is_asset_downloaded, models_dir, ModelAsset};
 
@@ -147,7 +148,20 @@ where
     Ok(())
 }
 
+/// How long a server may stay silent. Without it a lost connection keeps the
+/// download, and the claim on its file, until the app is closed.
+const SILENCE_LIMIT: Duration = Duration::from_secs(60);
+
 async fn http_fetch(url: &'static str, dest: PathBuf, on_progress: ProgressCb) -> Result<()> {
+    fetch_within(SILENCE_LIMIT, url, dest, on_progress).await
+}
+
+pub(super) async fn fetch_within(
+    silence_limit: Duration,
+    url: &str,
+    dest: PathBuf,
+    on_progress: ProgressCb,
+) -> Result<()> {
     use futures_util::StreamExt;
     use reqwest::header::RANGE;
     use tokio::io::AsyncWriteExt;
@@ -156,7 +170,11 @@ async fn http_fetch(url: &'static str, dest: PathBuf, on_progress: ProgressCb) -
         .await
         .map(|metadata| metadata.len())
         .unwrap_or(0);
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .connect_timeout(silence_limit)
+        .read_timeout(silence_limit)
+        .build()
+        .map_err(|e| AppError::ModelDownload(e.to_string()))?;
     let mut request = client.get(url);
     if existing > 0 {
         request = request.header(RANGE, format!("bytes={existing}-"));
