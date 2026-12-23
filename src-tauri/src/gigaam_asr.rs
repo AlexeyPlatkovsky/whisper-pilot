@@ -5,9 +5,8 @@
 use crate::error::{AppError, Result};
 use crate::recording_windows;
 use crate::transcribe::{Segment, Transcription, UNDETECTED_LANGUAGE};
-use sherpa_rs::transducer::{TransducerConfig, TransducerRecognizer};
+use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
 use std::path::PathBuf;
-use std::sync::Mutex;
 
 const RATE: usize = crate::audio::SAMPLE_RATE as usize;
 /// The encoder attends over its whole input, so memory grows quadratically with
@@ -17,9 +16,8 @@ const MAX_WINDOW: usize = RATE * 20;
 const MIN_DECODABLE: usize = RATE / 10;
 const THREADS: i32 = 4;
 
-/// Loaded recognizer. sherpa-onnx decoding needs `&mut`, so calls take turns.
 pub struct GigaAmModel {
-    recognizer: Mutex<TransducerRecognizer>,
+    recognizer: OfflineRecognizer,
 }
 
 impl GigaAmModel {
@@ -32,26 +30,28 @@ impl GigaAmModel {
         };
         let utf8 = |path: &PathBuf| {
             path.to_str()
-                .map(str::to_owned)
+                .map(|path| Some(path.to_owned()))
                 .ok_or_else(|| AppError::ModelLoad("GigaAM model path is not valid UTF-8".into()))
         };
-        let recognizer = TransducerRecognizer::new(TransducerConfig {
+        let mut config = OfflineRecognizerConfig {
+            decoding_method: Some("greedy_search".into()),
+            ..Default::default()
+        };
+        config.feat_config.sample_rate = crate::audio::SAMPLE_RATE as i32;
+        config.feat_config.feature_dim = 64;
+        config.model_config.transducer = OfflineTransducerModelConfig {
             encoder: utf8(encoder)?,
             decoder: utf8(decoder)?,
             joiner: utf8(joiner)?,
-            tokens: utf8(tokens)?,
-            model_type: "nemo_transducer".into(),
-            decoding_method: "greedy_search".into(),
-            sample_rate: crate::audio::SAMPLE_RATE as i32,
-            feature_dim: 64,
-            num_threads: THREADS,
-            provider: Some("cpu".into()),
-            ..TransducerConfig::default()
-        })
-        .map_err(|error| AppError::ModelLoad(format!("GigaAM: {error}")))?;
-        Ok(Self {
-            recognizer: Mutex::new(recognizer),
-        })
+        };
+        config.model_config.tokens = utf8(tokens)?;
+        config.model_config.model_type = Some("nemo_transducer".into());
+        config.model_config.num_threads = THREADS;
+        config.model_config.provider = Some("cpu".into());
+        let recognizer = OfflineRecognizer::create(&config).ok_or_else(|| {
+            AppError::ModelLoad("GigaAM: sherpa-onnx could not load the model files".into())
+        })?;
+        Ok(Self { recognizer })
     }
 
     /// Decode one bounded window, as the live pipeline supplies them.
@@ -59,12 +59,13 @@ impl GigaAmModel {
         if samples.len() < MIN_DECODABLE {
             return Ok(window_transcription("", samples.len()));
         }
-        let text = self
-            .recognizer
-            .lock()
-            .map_err(|_| AppError::Transcribe("GigaAM decoder is unavailable".into()))?
-            .transcribe(crate::audio::SAMPLE_RATE, samples);
-        Ok(window_transcription(&text, samples.len()))
+        let stream = self.recognizer.create_stream();
+        stream.accept_waveform(crate::audio::SAMPLE_RATE as i32, samples);
+        self.recognizer.decode(&stream);
+        let result = stream
+            .get_result()
+            .ok_or_else(|| AppError::Transcribe("GigaAM returned no result".into()))?;
+        Ok(window_transcription(&result.text, samples.len()))
     }
 
     /// Decode a whole recording, window by window.
@@ -213,21 +214,9 @@ mod tests {
     /// `GIGAAM_TEST_AUDIO` is a speech recording longer than one window.
     #[test]
     fn real_gigaam_smoke_when_fixture_paths_are_available() {
-        let (Ok(dir), Ok(audio)) = (
-            std::env::var("GIGAAM_MODEL_DIR"),
-            std::env::var("GIGAAM_TEST_AUDIO"),
-        ) else {
-            eprintln!("SKIP: set GIGAAM_MODEL_DIR and GIGAAM_TEST_AUDIO for the real GigaAM gate");
+        let Some((model, samples)) = fixtures() else {
             return;
         };
-        let files = [
-            "encoder.int8.onnx",
-            "decoder.onnx",
-            "joiner.onnx",
-            "tokens.txt",
-        ];
-        let paths: Vec<PathBuf> = files.iter().map(|f| PathBuf::from(&dir).join(f)).collect();
-        let model = GigaAmModel::load(&paths).expect("load GigaAM");
 
         // Silence and degenerate lengths must come back empty, not crash.
         for samples in [0, 1, MIN_DECODABLE - 1, MIN_DECODABLE, RATE * 2] {
@@ -241,7 +230,6 @@ mod tests {
             );
         }
 
-        let samples = crate::audio::load_samples(std::path::Path::new(&audio)).expect("audio");
         assert!(
             samples.len() > MAX_WINDOW,
             "use a recording longer than one window"
@@ -257,5 +245,9 @@ mod tests {
             .windows(2)
             .all(|pair| pair[0].end_ms <= pair[1].start_ms));
         assert_ne!(result.language, UNDETECTED_LANGUAGE);
+        if let Ok(out) = std::env::var("GIGAAM_FILE_TRANSCRIPT_OUT") {
+            let text: Vec<_> = result.segments.into_iter().map(|s| s.text).collect();
+            std::fs::write(out, text.join(" ")).expect("write transcript");
+        }
     }
 }

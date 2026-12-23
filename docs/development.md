@@ -8,14 +8,12 @@ working on this repo is [`../AGENTS.md`](../AGENTS.md).
 ## Prerequisites
 
 - macOS on Apple Silicon (macOS 13+)
-- Rust 1.97.1 (the version CI pins; newer Cargo breaks `sherpa-rs-sys`), Node.js 20.19+ or 22.12+
+- Rust 1.97.1 (the version CI pins; 1.96 is the oldest that builds), Node.js 20.19+ or 22.12+
 - Optional: `ffmpeg` on PATH (`brew install ffmpeg`) for files macOS cannot read
-- libclang (bundled with Xcode Command Line Tools; already required for other
-  native deps) — `sherpa-rs`'s build script always runs `bindgen`, download or
-  not
-- Network access at `cargo build` time: `sherpa-rs`'s `download-binaries`
-  feature fetches prebuilt sherpa-onnx shared libraries for the host platform
-  during the build, not just at first run
+- libclang (bundled with Xcode Command Line Tools), which the whisper.cpp and
+  llama.cpp bindings use
+- Network access at the first `cargo build`: `sherpa-onnx-sys` downloads the
+  static sherpa-onnx libraries into `target/sherpa-onnx-prebuilt/`
 
 ## Setup
 
@@ -29,8 +27,7 @@ Vite serves the front end on port 1420; Tauri drives the Rust core in
 
 `npx tauri build` produces `WhisperPilot.app` and a DMG under
 `src-tauri/target/release/bundle/`. The build also generates
-`src-tauri/frameworks/` — a staging copy of the sherpa-onnx and ONNX Runtime
-dylibs that the bundler puts into `Contents/Frameworks`. It is generated and
+`src-tauri/frameworks/` — a staging copy of the llama.cpp dylibs that the bundler puts into `Contents/Frameworks`. It is generated and
 gitignored; do not edit or commit it. See
 [`architecture/desktop.md`](architecture/desktop.md#build-mfu) for why it exists.
 

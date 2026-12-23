@@ -55,7 +55,7 @@ requested mono `AudioBufferList` bytes as little-endian f32 and forwards them
 unchanged. `screencapturekit`'s mandatory `apple-metal`
 dependency links `libswift_Concurrency.dylib`, an OS-provided Swift
 runtime library that exists only in the dyld shared cache (no standalone
-file, unlike the sherpa-onnx/onnxruntime dylibs WP-60 bundles) — `build.rs`
+file, unlike the llama.cpp dylibs that are bundled) — `build.rs`
 adds a fixed `-Wl,-rpath,/usr/lib/swift` link arg so the binary resolves it
 without bundling, and `tests/packaging.rs`'s WP-60 regression test carries
 an explicit `OS_PROVIDED_DYLIBS` exemption (plus its own rpath assertion)

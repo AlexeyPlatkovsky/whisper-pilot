@@ -9,14 +9,16 @@
 ## Context
 
 GigaAM v4 (SberDevices, MIT) is a 0.24B-parameter Russian/English transducer published for
-`sherpa-onnx`, which the app already links for diarization. Its INT8 export is 247 MB against
+`sherpa-onnx`, which the app then already linked for diarization. Its INT8 export is 247 MB against
 874 MB for Whisper large-v3-turbo Q8.
 
 ## Decision
 
 Offer it as a third, optional transcription model for all three modes. Whisper remains the default.
 
-- It runs in-process through `sherpa-rs` on the CPU, leaving the GPU to the text LLM.
+- It runs in-process on the CPU, leaving the GPU to the text LLM, through the official
+  `sherpa-onnx` crate, which is linked statically together with its ONNX Runtime. The first binding,
+  `sherpa-rs`, was archived.
 - The catalog pins four files at revision `963201ca6ea635f0c37efa8b1d1ab62f9b47cdb1` of the
   `csukuangfj` Hugging Face export, each verified by SHA-256.
 - The binding returns text only, so segment times are the bounds of decode windows. Files are cut

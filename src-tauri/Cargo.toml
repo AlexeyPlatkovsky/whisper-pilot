@@ -1,6 +1,6 @@
 [package]
 name = "whisper-pilot"
-version = "1.36.1"
+version = "1.37.0"
 edition = "2021"
 rust-version = "1.96"
 
@@ -30,7 +30,9 @@ reqwest = { version = "0.12", default-features = false, features = ["stream", "r
 sha2 = "0.10"
 futures-util = "0.3"
 fs2 = "0.4"
-sherpa-rs = { version = "0.6.8", features = ["download-binaries"] }
+# Runs GigaAM. Linked statically together with its ONNX Runtime, so there is no
+# library to bundle.
+sherpa-onnx = "2.0.4"
 # Finds who speaks when (ADR-024). `cpu` is pure Rust and calls Accelerate.
 speakrs = { version = "0.8.1", default-features = false, features = ["cpu"] }
 # For the diarization worker: `_exit` when the app is gone, and its CPU time.

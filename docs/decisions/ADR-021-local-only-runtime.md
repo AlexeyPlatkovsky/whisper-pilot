@@ -40,7 +40,7 @@ user-initiated download of a model from the fixed catalog.
   the next settings write.
 - API keys saved by earlier versions stay in macOS Keychain under
   `com.whisperpilot.cloud-api-keys` until the user deletes them.
-- `cargo build` still downloads crates and the sherpa-onnx binaries; that is a
+- `cargo build` still downloads crates and the sherpa-onnx libraries; that is a
   build-time step, not app behavior.
 
 - The bundled `libllama-common` dylib contains llama.cpp's own download code. The

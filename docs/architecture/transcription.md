@@ -125,7 +125,7 @@ On macOS, `llama-cpp-2` is dynamically linked while Whisper remains static.
 Both engines embed incompatible ggml versions with the same exported symbol
 names; linking both statically can resolve Whisper's Metal calls to llama.cpp's
 ggml implementation and corrupt encoder output. The llama/ggml dylibs are
-staged into the app bundle alongside the sherpa-onnx native libraries.
+staged into the app bundle.
 
 The **Transcribe** run is a two-phase pipeline: transcription, then **diarization
 
@@ -213,7 +213,7 @@ The child's dylib search path is still set explicitly
 bundle's `Contents/Frameworks`) rather than inherited by accident from the
 launcher. Since WP-60 that is a second line of defence rather than the only
 one: the binary carries its own `LC_RPATH` entries, so parent and child both
-resolve `@rpath/libonnxruntime` and `@rpath/libsherpa-onnx-c-api` without help
+resolve llama.cpp's dylibs without help
 from the environment — which matters because a hardened-runtime build strips
 `DYLD_*` unless entitled. See §Build MFU for how the dylibs reach the bundle.
 

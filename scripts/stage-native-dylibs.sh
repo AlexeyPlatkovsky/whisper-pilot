@@ -20,8 +20,6 @@ staging_dir="$project_dir/src-tauri/frameworks"
 mkdir -p "$staging_dir"
 
 for name in \
-  libsherpa-onnx-c-api.dylib \
-  libonnxruntime.1.17.1.dylib \
   libggml-base.0.dylib \
   libggml-cpu.0.dylib \
   libggml-metal.0.dylib \

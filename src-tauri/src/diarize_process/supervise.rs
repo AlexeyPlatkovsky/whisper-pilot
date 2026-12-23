@@ -106,10 +106,9 @@ pub(crate) fn prepare_and_supervise(
     let mut command = Command::new(worker_exe);
     command.arg(WORKER_FLAG).arg(request_path);
 
-    // The binary's own LC_RPATH (WP-60) is what normally resolves
-    // @rpath/libonnxruntime and @rpath/libsherpa-onnx-c-api. Keep setting the
-    // fallback explicitly anyway, so the child does not depend on how the
-    // parent happened to be started, or on the layout it was launched from.
+    // The worker is the app binary, so it needs llama.cpp's dylibs to start.
+    // Its own LC_RPATH (WP-60) normally finds them. The fallback keeps it
+    // independent of how, and from where, the parent was started.
     let exe_dir = worker_exe.parent().unwrap_or_else(|| Path::new("."));
     command.env(
         "DYLD_FALLBACK_LIBRARY_PATH",

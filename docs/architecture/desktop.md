@@ -40,8 +40,8 @@ application logs.
 
 - Tauri v2 + React 19 + TypeScript; Vite dev server on port 1420.
 - `whisper-rs = { features = ["metal"] }`; `rusqlite = { features = ["bundled"] }`.
-- ffmpeg on PATH is optional (ADR-023). M2 adds sherpa-onnx (via the `sherpa-rs` crate, prebuilt
-  binaries fetched at build time); M3 adds llama.cpp — both Metal, local.
+- ffmpeg on PATH is optional (ADR-023). `speakrs` (speakers) is Rust,
+  `sherpa-onnx` (GigaAM) is linked statically with its ONNX Runtime, and llama.cpp runs on Metal.
 - Meeting (WP-70) adds `screencapturekit` for system-audio loopback, a
   macOS-only-target dependency like `whisper-rs`'s `metal` feature.
   ScreenCaptureKit is Apple-only. Building `screencapturekit` needs the full
@@ -53,13 +53,12 @@ application logs.
   whisper.cpp keeps a separate static ggml inside the binary. A statically
   linked `mtmd` would silently compute on whisper.cpp's older copy, so keep
   `llama-cpp-2` at 0.1.161 or later.
-- Native dylib packaging (WP-60/WP-86): sherpa-rs-sys and dynamically linked
-  llama-cpp place nine runtime libraries in the Cargo profile directory:
-  sherpa-onnx, ONNX Runtime, and seven llama/mtmd/ggml dylibs. The linker records them
+- Native dylib packaging (WP-60/WP-86): dynamically linked llama-cpp places seven
+  llama/mtmd/ggml dylibs in the Cargo profile directory. The linker records them
   as `@rpath/…`. `build.rs` links every binary with
   `@executable_path/../Frameworks` and `@executable_path` rpaths. After Cargo
   compilation and immediately before bundling, Tauri's `beforeBundleCommand`
-  runs `scripts/stage-native-dylibs.sh`; the script stages all nine dylibs into
+  runs `scripts/stage-native-dylibs.sh`; the script stages all seven dylibs into
   the generated `src-tauri/frameworks/` for
   `bundle.macOS.frameworks` to copy into `Contents/Frameworks`. Without both, a
   packaged build aborts at dyld before `main` while `cargo run` keeps working,
