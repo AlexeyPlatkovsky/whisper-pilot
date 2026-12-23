@@ -43,8 +43,10 @@ pipeline was exercised by an opt-in test.
 
 ## sherpa-onnx 2.0.4 instead of 1.12.9
 
-Date: 2026-12-23, same machine. The archived `sherpa-rs` was replaced by the official binding. All
-figures above come from the old engine. It ignored two settings that the model asks for: it applied
+Date: 2026-12-23, same machine. The archived `sherpa-rs` was replaced by the official binding. The
+other figures of the app in this document come from the old engine. Which version the standalone
+harness used for the public test sets is not recorded, and they were not measured again. The old
+engine ignored two settings that the model asks for: it applied
 pre-emphasis and a 512-point FFT, where the new one uses none and 400 points. About one word in
 twenty changes. Word error rate of whole-file decoding, three private recordings:
 
@@ -54,7 +56,8 @@ twenty changes. Word error rate of whole-file decoding, three private recordings
 | 18:48 | Whisper | 2698 | 12.5% | 13.4% |
 | 21:05 | Whisper | 2693 | 22.8% | 22.9% |
 
-The live pipeline moved from 23.6% to 24.3% on the first. Putting the pre-emphasis back in front of
+The live pipeline moved from 23.6% to 24.3% on the first (30.3% above was measured before the live
+speech detection changed). Putting the pre-emphasis back in front of
 the new engine helped the second recording and hurt the first and the third, so it was left out.
 Speed is the same; peak memory of the test fell from 1.37 GB to 0.74 GB.
 

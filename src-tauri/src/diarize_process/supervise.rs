@@ -37,8 +37,7 @@ pub enum ChildOutcome {
     Crashed { signal: i32 },
     /// The engine reported an ordinary error, or exited cleanly without a
     /// usable payload. `code` is `None` when no child ran at all — a setup
-    /// failure such as an unwritable cache dir — which is not the same as the
-    /// engine failing, and callers that retry should treat it differently.
+    /// failure such as an unwritable cache dir.
     Failed { code: Option<i32>, detail: String },
     /// Stopped making progress and was killed on the inactivity budget.
     TimedOut,
@@ -646,7 +645,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
 
         // SIGBUS arriving in the same window as the kill is the native fault,
-        // not our doing — and it is the outcome a fallback would retry on.
+        // not our doing.
         assert_eq!(
             outcome_after_kill(
                 Some(std::process::ExitStatus::from_raw(10)),
@@ -696,7 +695,7 @@ mod tests {
 
         assert_ne!(
             timed_out, crashed,
-            "WP-57 retries a crash but not a timeout, so these must not share a message"
+            "the user should be told which of the two happened"
         );
     }
 

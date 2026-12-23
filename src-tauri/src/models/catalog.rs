@@ -123,7 +123,8 @@ pub const CATALOG: &[ModelCatalogEntry] = &[
             file_name: "ggml-large-v3-turbo-q8_0.bin",
         }],
     },
-    // The files speakrs reads together; CC-BY-4.0, credited in the README.
+    // The files speakrs reads together, at the revision that 0.8.1 names;
+    // CC-BY-4.0, credited in the README.
     ModelCatalogEntry {
         id: "pyannote-wespeaker",
         task: "diarization",
@@ -131,55 +132,55 @@ pub const CATALOG: &[ModelCatalogEntry] = &[
         recommended: true,
         assets: &[
             ModelAsset {
-                url: "https://huggingface.co/avencera/speakrs-models/resolve/38591841aca2fc658a56acc850b19cc95ef7af7e/segmentation-3.0.safetensors",
+                url: "https://huggingface.co/avencera/speakrs-models/resolve/67f963b6a1d94fcd4678948237b3cc8bd69bf1d8/segmentation-3.0.safetensors",
                 sha256: "88e7883cf56f679170e162419efddf970f929915281ebce80e351c42b5a7115d",
                 size_bytes: 5_897_576,
                 file_name: "pyannote-wespeaker/segmentation-3.0.safetensors",
             },
             ModelAsset {
-                url: "https://huggingface.co/avencera/speakrs-models/resolve/38591841aca2fc658a56acc850b19cc95ef7af7e/wespeaker-multimask-tail.safetensors",
+                url: "https://huggingface.co/avencera/speakrs-models/resolve/67f963b6a1d94fcd4678948237b3cc8bd69bf1d8/wespeaker-multimask-tail.safetensors",
                 sha256: "b97b090ceebcf10924732ad4552a2d867d76d38dcc1409a13687a6ba71ff1ef3",
                 size_bytes: 26_527_656,
                 file_name: "pyannote-wespeaker/wespeaker-multimask-tail.safetensors",
             },
             ModelAsset {
-                url: "https://huggingface.co/avencera/speakrs-models/resolve/38591841aca2fc658a56acc850b19cc95ef7af7e/wespeaker-voxceleb-resnet34.min_num_samples.txt",
+                url: "https://huggingface.co/avencera/speakrs-models/resolve/67f963b6a1d94fcd4678948237b3cc8bd69bf1d8/wespeaker-voxceleb-resnet34.min_num_samples.txt",
                 sha256: "e4df891c484d7abb985dadf539fa1883a646dab6337af5cae4159c587b7050cc",
                 size_bytes: 4,
                 file_name: "pyannote-wespeaker/wespeaker-voxceleb-resnet34.min_num_samples.txt",
             },
             ModelAsset {
-                url: "https://huggingface.co/avencera/speakrs-models/resolve/38591841aca2fc658a56acc850b19cc95ef7af7e/plda_lda.npy",
+                url: "https://huggingface.co/avencera/speakrs-models/resolve/67f963b6a1d94fcd4678948237b3cc8bd69bf1d8/plda_lda.npy",
                 sha256: "e20c9b012bebd1aabda5a38a127e63a43cf35debdc502715fc143e2fb6bc3c4b",
                 size_bytes: 131_200,
                 file_name: "pyannote-wespeaker/plda_lda.npy",
             },
             ModelAsset {
-                url: "https://huggingface.co/avencera/speakrs-models/resolve/38591841aca2fc658a56acc850b19cc95ef7af7e/plda_tr.npy",
+                url: "https://huggingface.co/avencera/speakrs-models/resolve/67f963b6a1d94fcd4678948237b3cc8bd69bf1d8/plda_tr.npy",
                 sha256: "e700b68cb319de3fafb5fa093eb9222c23c447084741f8d3a533640d425510ee",
                 size_bytes: 131_200,
                 file_name: "pyannote-wespeaker/plda_tr.npy",
             },
             ModelAsset {
-                url: "https://huggingface.co/avencera/speakrs-models/resolve/38591841aca2fc658a56acc850b19cc95ef7af7e/plda_mu.npy",
+                url: "https://huggingface.co/avencera/speakrs-models/resolve/67f963b6a1d94fcd4678948237b3cc8bd69bf1d8/plda_mu.npy",
                 sha256: "d286d48acf99bbc1ed1502fed0a3e361ae5626ce1870c8be9f7397c5e47886c6",
                 size_bytes: 1_152,
                 file_name: "pyannote-wespeaker/plda_mu.npy",
             },
             ModelAsset {
-                url: "https://huggingface.co/avencera/speakrs-models/resolve/38591841aca2fc658a56acc850b19cc95ef7af7e/plda_psi.npy",
+                url: "https://huggingface.co/avencera/speakrs-models/resolve/67f963b6a1d94fcd4678948237b3cc8bd69bf1d8/plda_psi.npy",
                 sha256: "d7128c9ed2f28a9781971805131129f077c04f948e2df12e52dcdb99f2b4e5f5",
                 size_bytes: 1_152,
                 file_name: "pyannote-wespeaker/plda_psi.npy",
             },
             ModelAsset {
-                url: "https://huggingface.co/avencera/speakrs-models/resolve/38591841aca2fc658a56acc850b19cc95ef7af7e/plda_mean1.npy",
+                url: "https://huggingface.co/avencera/speakrs-models/resolve/67f963b6a1d94fcd4678948237b3cc8bd69bf1d8/plda_mean1.npy",
                 sha256: "e424c0c352182aa8e0f555dec1f3b30e29a20b9ed6b25d339f112af92e51e36f",
                 size_bytes: 2_176,
                 file_name: "pyannote-wespeaker/plda_mean1.npy",
             },
             ModelAsset {
-                url: "https://huggingface.co/avencera/speakrs-models/resolve/38591841aca2fc658a56acc850b19cc95ef7af7e/plda_mean2.npy",
+                url: "https://huggingface.co/avencera/speakrs-models/resolve/67f963b6a1d94fcd4678948237b3cc8bd69bf1d8/plda_mean2.npy",
                 sha256: "6f6fb708a2037197b5b84ffeaa8f140cb878088fbecd6ab042ad26a7691bd2cf",
                 size_bytes: 640,
                 file_name: "pyannote-wespeaker/plda_mean2.npy",

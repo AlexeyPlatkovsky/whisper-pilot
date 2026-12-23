@@ -103,9 +103,8 @@ fn ensure_non_empty_transcript(transcription: &transcribe::Transcription) -> Res
 
 /// Persist `transcription` immediately, then run `diarization` (when a
 /// model is active) and write the speaker ids as a second, separate save —
-/// load-bearing, since diarization's native code can abort the process past
-/// any Rust error path (see `docs/architecture.md`'s Speaker Diarization
-/// section). A diarization failure degrades to the already-persisted
+/// load-bearing, since it can take minutes, and quitting the app meanwhile
+/// must not lose the transcript. A diarization failure degrades to the already-persisted
 /// speaker-less segments as a warning, never failing the transcription.
 pub(crate) async fn persist_transcript_then_diarize(
     app_support_dir: PathBuf,

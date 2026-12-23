@@ -36,7 +36,7 @@ jobs:
         run: |
           if ! ls src-tauri/target/sherpa-onnx-prebuilt/*/lib/*.a >/dev/null 2>&1; then
             rm -rf src-tauri/target/sherpa-onnx-prebuilt
-            cargo clean --manifest-path src-tauri/Cargo.toml -p sherpa-onnx-sys
+            cargo clean --release --manifest-path src-tauri/Cargo.toml -p sherpa-onnx-sys
           fi
 
       - run: npm ci

@@ -228,7 +228,7 @@ mod tests {
         assert!(paths.iter().all(|path| path.parent() == Some(home)));
         assert!(entry.assets.iter().all(|asset| asset
             .url
-            .contains("/resolve/38591841aca2fc658a56acc850b19cc95ef7af7e/")));
+            .contains("/resolve/67f963b6a1d94fcd4678948237b3cc8bd69bf1d8/")));
 
         std::fs::create_dir_all(home).unwrap();
         for (path, asset) in paths.iter().zip(entry.assets) {

@@ -356,7 +356,7 @@ Opened from the header **gear**; a screen with these sections:
 Escape closes only the topmost Settings child dialog or sheet; it must not also
 close the Settings screen. Changes apply immediately and persist. A model that is not downloaded is flagged
 here and disables/degrades its task in the workspace (Transcribe needs the
-Whisper model; diarization degrades without its models).
+selected speech model; diarization degrades without its model).
 
 ## User Flows
 

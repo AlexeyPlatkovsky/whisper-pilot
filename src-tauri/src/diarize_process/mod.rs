@@ -1,5 +1,5 @@
 //! Process isolation for the native diarization engine — see ADR-013 and
-//! docs/architecture.md's Diarization Process Isolation section.
+//! docs/architecture/transcription.md, Diarization Process Isolation.
 //!
 //! The child is *this same binary* re-executed with a hidden argv mode
 //! (`worker::WORKER_FLAG`); each attempt is independent. Split by concern:

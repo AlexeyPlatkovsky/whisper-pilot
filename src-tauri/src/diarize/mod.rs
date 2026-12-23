@@ -83,6 +83,16 @@ mod tests {
     #[test]
     fn a_missing_file_of_the_model_is_named_as_a_missing_model() {
         let dir = tempfile::tempdir().unwrap();
+        let entry = models::CATALOG
+            .iter()
+            .find(|entry| entry.id == DIARIZATION_MODEL_ID)
+            .unwrap();
+        let paths = models::asset_paths(dir.path(), entry.id).unwrap();
+        std::fs::create_dir_all(paths[0].parent().unwrap()).unwrap();
+        for (path, asset) in paths.iter().zip(entry.assets).skip(1) {
+            let file = std::fs::File::create(path).unwrap();
+            file.set_len(asset.size_bytes).unwrap();
+        }
 
         let error = diarize_samples(dir.path(), &[0.0; 16_000]).unwrap_err();
 
