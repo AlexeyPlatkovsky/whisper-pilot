@@ -13,10 +13,16 @@ const RATE: usize = SAMPLE_RATE as usize;
 /// Provisional text is decoded again after this much new audio, which keeps it
 /// live without backlogging the local model.
 pub(super) const PARTIAL_STEP: usize = RATE * 2;
-/// Long enough to keep a trailing word when the session stops.
+/// The least audio that is decoded. A shorter last word is padded with silence.
 pub(super) const MIN_DECODABLE: usize = RATE / 2;
 /// Audio replayed ahead of the next window after a cut in the middle of speech.
 const REPLAYED: usize = RATE * 3 / 4;
+
+/// The end of a window that was cut in the middle of speech.
+pub(super) struct Replay {
+    samples: Vec<f32>,
+    end_sample: u64,
+}
 
 /// Nobody receives the results any more, so the loop ends.
 struct Closed;
@@ -42,7 +48,7 @@ pub fn run_windowed_decode_from(
         expected_sample: 0,
         partial_len: 0,
         context: String::new(),
-        replayed: Vec::new(),
+        replay: None,
     };
     pipeline.run(samples_rx);
 }
@@ -59,7 +65,7 @@ pub(super) struct Pipeline<S> {
     pub partial_len: usize,
     /// The end of the confirmed text, given to the model as a prompt.
     pub context: String,
-    pub replayed: Vec<f32>,
+    pub replay: Option<Replay>,
 }
 
 impl<S: SpeechDetector> Pipeline<S> {
@@ -68,6 +74,9 @@ impl<S: SpeechDetector> Pipeline<S> {
             if self.accept(chunk).is_err() {
                 return;
             }
+        }
+        if self.audio.has_word() {
+            self.audio.pad(MIN_DECODABLE);
         }
         let _ = self.flush();
     }
@@ -103,15 +112,19 @@ impl<S: SpeechDetector> Pipeline<S> {
         self.results_tx.send(result).map_err(|_| Closed)?;
         self.window_index += 1;
         self.partial_len = 0;
-        self.replayed.clear();
         let can_replay = self
             .decoder
             .as_ref()
             .is_ok_and(|decoder| decoder.uses_boundary_overlap());
-        if utterance.is_forced && can_replay {
-            let tail = utterance.samples.len() - REPLAYED;
-            self.replayed.extend_from_slice(&utterance.samples[tail..]);
-        }
+        let Utterance {
+            start_sample,
+            samples,
+            is_forced,
+        } = utterance;
+        self.replay = (is_forced && can_replay).then(|| Replay {
+            samples: samples[samples.len() - REPLAYED..].to_vec(),
+            end_sample: start_sample + samples.len() as u64,
+        });
         Ok(())
     }
 
@@ -166,7 +179,7 @@ impl<S: SpeechDetector> Pipeline<S> {
         self.expected_sample = end_sample;
         self.audio.restart(end_sample);
         self.partial_len = 0;
-        self.replayed.clear();
+        self.replay = None;
         Ok(())
     }
 
@@ -180,10 +193,16 @@ impl<S: SpeechDetector> Pipeline<S> {
             WindowResultKind::Partial => SessionDecodeProfile::FastPartial,
             _ => SessionDecodeProfile::Quality,
         };
-        let audio = if self.replayed.is_empty() {
+        // After a pause the audio does not continue the cut any more.
+        let replayed = self
+            .replay
+            .as_ref()
+            .filter(|replay| replay.end_sample == start_sample)
+            .map_or(&[][..], |replay| &replay.samples);
+        let audio = if replayed.is_empty() {
             Cow::Borrowed(samples)
         } else {
-            Cow::Owned([self.replayed.as_slice(), samples].concat())
+            Cow::Owned([replayed, samples].concat())
         };
         let context = (!self.context.is_empty()).then_some(self.context.as_str());
         let mut outcome = match self.decoder.as_mut() {
@@ -195,11 +214,11 @@ impl<S: SpeechDetector> Pipeline<S> {
             .as_ref()
             .is_ok_and(|decoder| decoder.has_reliable_segment_timestamps());
         if let (Ok(transcription), true, false) =
-            (outcome.as_mut(), has_timestamps, self.replayed.is_empty())
+            (outcome.as_mut(), has_timestamps, replayed.is_empty())
         {
             transcribe::remove_timestamped_audio_overlap(
                 transcription,
-                samples_to_ms(self.replayed.len() as u64),
+                samples_to_ms(replayed.len() as u64),
             );
         }
         let start_ms = self.position_ms(start_sample);

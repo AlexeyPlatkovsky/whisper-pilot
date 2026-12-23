@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-205
+title: Meeting loses a short last word and replays a cut after a pause
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T13:42:55Z'
+updated_at: '2026-12-23T13:42:58Z'
+parent_id: WP-154
+description: 'Goal: a last word shorter than about 250 ms before Stop was not decoded, and the end of a forced cut was put in front of audio that did not follow it. DoD: tests, docs.'

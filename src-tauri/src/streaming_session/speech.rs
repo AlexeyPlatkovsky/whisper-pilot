@@ -20,6 +20,9 @@ const LEAD_IN_FRAMES: usize = 8;
 const CUT_SEARCH_FRAMES: usize = RATE * 2 / FRAME;
 const CUT_FRAMES: usize = 3;
 
+/// The shortest speech that can be a word (about 100 ms).
+const WORD_FRAMES: usize = 3;
+
 const SPEECH: f32 = 0.5;
 /// Lower than [`SPEECH`], so that a word fading out is not a pause yet.
 const QUIET: f32 = 0.35;
@@ -66,6 +69,7 @@ fn load_vad() -> Result<WhisperVadContext> {
     let mut params = WhisperVadContextParams::new();
     params.set_n_threads(1);
     params.set_use_gpu(false);
+    crate::native_logs::relay_whisper();
     let vad = WhisperVadContext::new(&path.to_string_lossy(), params);
     let _ = std::fs::remove_file(&path);
     vad.map_err(|error| AppError::ModelLoad(format!("Silero VAD: {error}")))
@@ -133,6 +137,17 @@ impl<S: SpeechDetector> SpeechBuffer<S> {
 
     pub(super) fn has_speech(&self) -> bool {
         self.scores.iter().any(|score| *score >= SPEECH)
+    }
+
+    /// Enough speech for a short word, and more than a click.
+    pub(super) fn has_word(&self) -> bool {
+        let speech = self.scores.iter().filter(|score| **score >= SPEECH);
+        speech.count() >= WORD_FRAMES
+    }
+
+    /// Add silence up to `len` samples. No audio may follow.
+    pub(super) fn pad(&mut self, len: usize) {
+        self.samples.resize(self.samples.len().max(len), 0.0);
     }
 
     /// Drop everything; the next audio starts at `start_sample`.

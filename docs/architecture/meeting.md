@@ -95,8 +95,8 @@ The Meeting renderer treats the complete replaceable hypothesis as unstable
 and renders it italic at 80% opacity. No prefix becomes visually final before
 the backend commits the acoustic window. A committed window replaces the
 hypothesis with one normal-weight committed
-`streaming_window`. On Stop, a meaningful trailing suffix of at least 500 ms
-that contains speech is decoded and committed exactly once. One session decodes every result through a
+`streaming_window`. On Stop, a trailing suffix with at least 100 ms
+of speech is decoded and committed exactly once, padded with silence to 500 ms. One session decodes every result through a
 single `WhisperState` (WP-82): `run_windowed_decode_from` builds one
 `WhisperSessionDecoder` when the loop starts and reuses it via
 `transcribe::transcribe_with_state`, because each state owns a full GPU
@@ -120,7 +120,8 @@ Each window gets its own language detection, unlike Transcription's
 once-per-file detection (ADR-012), since a live session has no single fixed
 language the way a finished file does. After a forced hard boundary, the next
 decode prepends 750 ms of the previous audio while its persisted logical span
-still begins at the non-overlapping sample boundary. Whisper removes only full
+still begins at the non-overlapping sample boundary. When a pause follows the
+boundary, nothing is replayed. Whisper removes only full
 segments whose model timestamps prove they fall wholly inside those 750 ms; a
 boundary-crossing segment is preserved. Qwen exposes no reliable model
 timestamps, so ambiguous repeated text is always preserved and its explicit

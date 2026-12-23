@@ -41,7 +41,7 @@ fn run_windowed_decode<D: SessionDecoder + 'static>(
         expected_sample: 0,
         partial_len: 0,
         context: String::new(),
-        replayed: Vec::new(),
+        replay: None,
     };
     pipeline.run(samples_rx);
 }
@@ -467,6 +467,61 @@ fn disconnect_flushes_meaningful_trailing_audio_exactly_once() {
         vec![trailing_samples],
         "the trailing samples must reach Whisper exactly once"
     );
+}
+
+#[test]
+fn a_short_last_word_is_decoded_and_a_click_is_not() {
+    let decode_tail = |samples: usize| {
+        let decoded_lengths = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (samples_tx, samples_rx) = std::sync::mpsc::channel();
+        samples_tx
+            .send(captured_chunk(0, vec![0.05_f32; samples]))
+            .unwrap();
+        drop(samples_tx);
+        let (results_tx, results_rx) = result_channel();
+        let decoder = RecordingDecoder {
+            decoded_lengths: Arc::clone(&decoded_lengths),
+        };
+        run_windowed_decode(move || Ok(decoder), samples_rx, results_tx, 0);
+        let _results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
+        let lengths = decoded_lengths.lock().unwrap().clone();
+        lengths
+    };
+
+    // 160 ms of speech, then one frame of it.
+    assert_eq!(decode_tail(FRAME * 5), [SAMPLE_RATE as usize / 2]);
+    assert!(decode_tail(FRAME).is_empty());
+}
+
+#[test]
+fn a_cut_is_not_replayed_ahead_of_audio_that_follows_a_pause() {
+    let decoded = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (samples_tx, samples_rx) = std::sync::mpsc::channel();
+    let second = SAMPLE_RATE as usize;
+    let samples = [
+        vec![0.05_f32; MAX_UTTERANCE],
+        vec![0.0; second * 2],
+        vec![0.05; second],
+    ]
+    .concat();
+    let after_the_cut = second * 3;
+    samples_tx.send(captured_chunk(0, samples)).unwrap();
+    drop(samples_tx);
+    let (results_tx, results_rx) = result_channel();
+    let recorded = Arc::clone(&decoded);
+
+    run_windowed_decode(
+        move || Ok(BoundaryRecordingDecoder { decoded: recorded }),
+        samples_rx,
+        results_tx,
+        0,
+    );
+
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
+    let decoded = decoded.lock().unwrap();
+    assert_eq!((results.len(), decoded.len()), (2, 2));
+    assert!(decoded[1].0 < after_the_cut, "{}", decoded[1].0);
+    assert_eq!(decoded[1].1, 0.0, "it starts with the lead-in");
 }
 
 // WP-113 failure partition: a final buffer can be non-empty without
