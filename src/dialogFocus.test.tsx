@@ -19,6 +19,9 @@ describe("rename dialog", () => {
           deleteTarget={null}
           onDeleteCancel={vi.fn()}
           onDelete={vi.fn(async () => {})}
+          replacePending={null}
+          onReplaceCancel={vi.fn()}
+          onReplace={vi.fn()}
           clearPending={false}
           activeMeeting={null}
           onClearCancel={vi.fn()}

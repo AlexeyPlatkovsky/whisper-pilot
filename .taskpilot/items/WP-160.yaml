@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-160
+title: Replacing or removing the source erases the transcript without asking
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T11:02:56Z'
+updated_at: '2026-12-23T11:11:25Z'
+parent_id: WP-154
+description: 'Goal: x detaches the file and keeps transcript, MFU and speaker names; choosing another file or transcribing again asks first when a transcript exists. DoD: backend and UI tests; design doc matches.'

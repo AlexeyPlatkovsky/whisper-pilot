@@ -121,7 +121,7 @@ describe("App — file handling", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("removes the attached file chip and clears the transcript", async () => {
+  it("removes the attached file chip and keeps the transcript", async () => {
     vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
     const user = userEvent.setup();
     render(<App />);
@@ -130,11 +130,17 @@ describe("App — file handling", () => {
     await chooseAndTranscribe(user);
     await screen.findByText("Hello");
 
+    vi.mocked(ipc.setMeetingSource).mockResolvedValue({
+      ...transcribedMeeting([HELLO_SEGMENT]),
+      source_path: undefined,
+      source_name: undefined,
+    });
     await user.click(screen.getByRole("button", { name: "Remove file" }));
 
-    expect(ipc.setMeetingSource).toHaveBeenCalledWith(EMPTY_MEETING.id, null);
     expect(await screen.findByText("No file loaded")).toBeInTheDocument();
-    expect(screen.queryByText("Hello")).not.toBeInTheDocument();
+    expect(ipc.setMeetingSource).toHaveBeenCalledWith(EMPTY_MEETING.id, null);
+    expect(screen.getByText("Hello")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Transcribe" })).toBeDisabled();
   });
 
   it("saves the transcript when Save is clicked", async () => {

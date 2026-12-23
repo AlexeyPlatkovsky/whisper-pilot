@@ -15,6 +15,9 @@ export function MeetingDialogs({
   deleteTarget,
   onDeleteCancel,
   onDelete,
+  replacePending,
+  onReplaceCancel,
+  onReplace,
   clearPending,
   activeMeeting,
   onClearCancel,
@@ -31,6 +34,10 @@ export function MeetingDialogs({
   deleteTarget: MeetingSummary | null;
   onDeleteCancel: () => void;
   onDelete: () => Promise<void>;
+  /** `path` is the chosen file, or null to transcribe the same one again. */
+  replacePending: { path: string | null } | null;
+  onReplaceCancel: () => void;
+  onReplace: () => void;
   clearPending: boolean;
   activeMeeting: Meeting | null;
   onClearCancel: () => void;
@@ -98,6 +105,21 @@ export function MeetingDialogs({
           destructive
           onCancel={onDeleteCancel}
           onConfirm={onDelete}
+        />
+      )}
+      {replacePending && (
+        <ConfirmDialog
+          label="Replace transcript"
+          title={
+            replacePending.path
+              ? "Replace the source file?"
+              : "Transcribe again?"
+          }
+          description="The current transcript with your edits, speaker names and MFU will be permanently replaced."
+          confirmLabel={replacePending.path ? "Replace file" : "Transcribe"}
+          destructive
+          onCancel={onReplaceCancel}
+          onConfirm={onReplace}
         />
       )}
       {clearPending && activeMeeting && (

@@ -118,7 +118,7 @@ fn given_empty_meeting_when_source_attached_then_it_is_ready_with_a_derived_name
 }
 
 #[test]
-fn given_transcribed_meeting_when_source_replaced_or_cleared_then_transcript_is_discarded() {
+fn given_transcribed_meeting_when_source_replaced_then_transcript_is_discarded() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let created = create_empty_meeting(temp.path(), 1).expect("create meeting");
     set_meeting_source(temp.path(), created.id, Some("/a.m4a".to_string())).expect("attach source");
@@ -142,12 +142,54 @@ fn given_transcribed_meeting_when_source_replaced_or_cleared_then_transcript_is_
     // The detected language went with the discarded transcript.
     assert_eq!(replaced.language, "auto");
 
-    // Clearing the file returns the meeting to the empty state.
+    // Nothing was derived from the new file yet, so detaching it leaves an
+    // empty meeting.
     let cleared = set_meeting_source(temp.path(), created.id, None).expect("clear source");
     assert_eq!(cleared.status, "no_files");
     assert_eq!(cleared.source_path, None);
     assert_eq!(cleared.source_name, None);
     assert!(cleared.segments.is_empty());
+}
+
+#[test]
+fn detaching_the_source_keeps_the_transcript_and_its_mfu() {
+    let temp = tempfile::tempdir().expect("temporary app-support directory");
+    let id = create_empty_meeting(temp.path(), 1)
+        .expect("create meeting")
+        .id;
+    set_meeting_source(temp.path(), id, Some("/a.m4a".to_string())).expect("attach source");
+    save_transcript(
+        temp.path(),
+        id,
+        vec![dto(0, 2_000, "Saved", Some(1))],
+        Some(2_000),
+        "en".to_string(),
+    )
+    .expect("save transcript");
+    update_mfu(
+        temp.path(),
+        MeetingMfu {
+            meeting_id: id,
+            summary: "Summary".into(),
+            decisions: String::new(),
+            action_items: String::new(),
+            open_questions: String::new(),
+            participants: String::new(),
+        },
+    )
+    .expect("save mfu");
+
+    set_meeting_source(temp.path(), id, None).expect("detach source");
+
+    let reopened = open_meeting(temp.path(), id).expect("reopen");
+    assert_eq!(reopened.source_path, None);
+    assert_eq!(reopened.source_name, None);
+    assert!(!reopened.source_missing);
+    assert_eq!(reopened.status, "finished");
+    assert_eq!(reopened.duration_ms, Some(2_000));
+    assert_eq!(reopened.language, "en");
+    assert_eq!(reopened.segments.len(), 1);
+    assert!(reopened.mfu.is_some());
 }
 
 #[test]

@@ -18,6 +18,7 @@ import {
   transcribeResult,
   waitForAddFileEnabled,
   chooseAndTranscribe,
+  confirmReplace,
   resetAppMocks,
 } from "./test/appTestHarness";
 
@@ -607,10 +608,14 @@ describe("App — speaker rename", () => {
     await user.type(input, "Alice{Enter}");
     expect(screen.getAllByText("Alice")).toHaveLength(2);
 
-    // Remove the file, then load a new, unrelated transcript whose first
-    // segment happens to reuse speaker_id 3 - it must show the default
-    // label, not the previous transcript's "Alice" rename.
-    await user.click(screen.getByRole("button", { name: "Remove file" }));
+    // Load a new, unrelated transcript whose first segment happens to reuse
+    // speaker_id 3 - it must show the default label, not the previous
+    // transcript's "Alice" rename.
+    await user.click(screen.getByRole("button", { name: "Choose file" }));
+    await confirmReplace(user);
+    await waitFor(() =>
+      expect(screen.queryByText("Hi")).not.toBeInTheDocument(),
+    );
     vi.mocked(ipc.transcribeMeeting).mockResolvedValue(
       transcribeResult(
         transcribedMeeting([
@@ -726,6 +731,7 @@ describe("App — switching away while edits are being saved", () => {
     await activateHelloEditor(user);
     await user.type(screen.getByDisplayValue("Hello"), " there");
     await user.click(screen.getByRole("button", { name: "Transcribe" }));
+    await confirmReplace(user);
 
     await user.click(
       screen.getByRole("button", { name: "Open Second meeting" }),

@@ -18,7 +18,8 @@ computed fresh on every DTO build — `to_dto` in `meetings/dto.rs` checks
 always reflects the file's current state instead of a snapshot from whenever
 it was last attached or transcribed. The front end disables **Transcribe**
 and shows an explanatory detail when set; the transcript and MFU stay
-readable and editable either way.
+readable and editable either way. Detaching the file keeps the transcript too;
+attaching another one discards it, so the renderer asks first.
 
 Entities (indicative):
 

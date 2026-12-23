@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, vi } from "vitest";
 import * as ipc from "../ipc";
 import type { Meeting, Segment, TranscribeMeetingResult } from "../ipc";
@@ -127,6 +127,18 @@ export async function chooseAndTranscribe(user: {
   const transcribe = await screen.findByRole("button", { name: "Transcribe" });
   await waitFor(() => expect(transcribe).not.toBeDisabled());
   await user.click(transcribe);
+}
+
+/** Accept the question asked before an existing transcript is replaced. */
+export async function confirmReplace(user: {
+  click: (el: Element) => Promise<void>;
+}) {
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Replace transcript",
+  });
+  await user.click(
+    within(dialog).getByRole("button", { name: /^(Transcribe|Replace file)$/ }),
+  );
 }
 
 // listTaskModels has no factory default (every test sets its own

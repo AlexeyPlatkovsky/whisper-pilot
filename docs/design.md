@@ -384,9 +384,9 @@ All choices persist across restarts.
      tracked separately in WP-87 as an isolated-worker process.
    - If diarization is unavailable, the transcript still appears as plain segments
      with a detail; the run does not fail.
-   - Pressing **Transcribe** again on an item that already has a transcript
-     replaces the transcript and any MFU immediately, with no confirmation
-     guard.
+   - Pressing **Transcribe** again, or choosing another file, on an item that
+     already has a transcript asks first: it replaces the text, edits, speaker
+     names and MFU. The file chip's **×** only detaches the file and keeps them.
 
 ### Reopen / manage a Transcription (M2)
 

@@ -51,11 +51,11 @@ pub fn open_meeting(app_support_dir: &Path, id: MeetingId) -> Result<MeetingDto>
     to_dto(meeting, segments, mfu)
 }
 
-/// Attach a source file to a meeting, or clear it when `source_path` is `None`.
-/// Either way any prior transcript is discarded: attaching a file marks the
-/// meeting `ready` to transcribe, clearing it returns it to the empty
-/// `no_files` state. Selecting the file and running transcription are separate,
-/// explicit actions.
+/// Attach a source file to a meeting, or detach it when `source_path` is `None`.
+/// Attaching discards the transcript of the previous file and marks the meeting
+/// `ready`; the renderer asks first. Detaching keeps the transcript, which is
+/// still readable without its source. Selecting the file and running
+/// transcription are separate, explicit actions.
 pub fn set_meeting_source(
     app_support_dir: &Path,
     id: MeetingId,
@@ -66,10 +66,12 @@ pub fn set_meeting_source(
         .get_meeting(id)?
         .ok_or_else(|| AppError::Store(format!("transcription {id} was not found")))?;
 
-    // Changing the source invalidates the existing transcript and duration.
-    store.discard_transcript(id)?;
     match source_path {
         Some(path) => {
+            store.discard_transcript(id)?;
+            meeting.duration_ms = None;
+            // The detected language described the transcript that just went.
+            meeting.language = crate::transcribe::UNDETECTED_LANGUAGE.to_string();
             let name = Path::new(&path)
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
@@ -81,16 +83,13 @@ pub fn set_meeting_source(
         None => {
             meeting.source_path = None;
             meeting.source_name = None;
-            meeting.status = "no_files".to_string();
+            if store.list_segments(id)?.is_empty() {
+                meeting.status = "no_files".to_string();
+            }
         }
     }
-    meeting.duration_ms = None;
-    // The detected language described the transcript that just went away, so it
-    // is cleared alongside the duration rather than left describing nothing.
-    meeting.language = crate::transcribe::UNDETECTED_LANGUAGE.to_string();
     store.update_meeting(&meeting)?;
-
-    to_dto(meeting, Vec::new(), None)
+    open_meeting(app_support_dir, id)
 }
 
 /// Persist a freshly produced transcript against a meeting, marking it

@@ -91,6 +91,9 @@ export function App() {
   const [renameError, setRenameError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MeetingSummary | null>(null);
   const [clearPending, setClearPending] = useState(false);
+  const [replacePending, setReplacePending] = useState<{
+    path: string | null;
+  } | null>(null);
   const [diarizationWarning, setDiarizationWarning] = useState<string | null>(
     null,
   );
@@ -333,13 +336,39 @@ export function App() {
     try {
       const path = await openFileDialog();
       if (!path) return;
-      const meeting = await setMeetingSource(activeMeeting.id, path);
-      forgetSpeakerLabels(meeting.id);
-      applyActiveMeeting(meeting);
+      if (hasTranscript || mfu) setReplacePending({ path });
+      else await changeSource(path);
+    } catch (e) {
+      setStatus({ kind: "error", message: String(e) });
+    }
+  }
+
+  // Detaching (`null`) keeps the transcript; another file starts from scratch.
+  async function changeSource(path: string | null) {
+    if (!activeMeeting) return;
+    const id = activeMeeting.id;
+    try {
+      // The result replaces the editor, so a debounced edit must land first.
+      await flushMeetingWrites(id);
+      const meeting = await setMeetingSource(id, path);
+      if (path) forgetSpeakerLabels(id);
+      if (activeMeetingIdRef.current === id) applyActiveMeeting(meeting);
       upsertSummary(meeting);
     } catch (e) {
       setStatus({ kind: "error", message: String(e) });
     }
+  }
+
+  function handleTranscribeRequest() {
+    if (hasTranscript) setReplacePending({ path: null });
+    else void handleTranscribe();
+  }
+
+  function handleReplaceConfirmed() {
+    const path = replacePending?.path;
+    setReplacePending(null);
+    if (path) void changeSource(path);
+    else void handleTranscribe();
   }
 
   async function handleTranscribe() {
@@ -423,18 +452,6 @@ export function App() {
         setStatus({ kind: "error", message: String(e) });
     } finally {
       setDiarizingId(null);
-    }
-  }
-
-  async function handleRemoveFile() {
-    if (!activeMeeting || isDiarizing) return;
-    try {
-      const meeting = await setMeetingSource(activeMeeting.id, null);
-      forgetSpeakerLabels(meeting.id);
-      applyActiveMeeting(meeting);
-      upsertSummary(meeting);
-    } catch (e) {
-      setStatus({ kind: "error", message: String(e) });
     }
   }
 
@@ -646,7 +663,7 @@ export function App() {
         transcribingProgress={transcribingProgress}
         elapsed={elapsed}
         transcribingPhase={transcribingPhase}
-        onTranscribe={handleTranscribe}
+        onTranscribe={handleTranscribeRequest}
         isStreamingActive={isStreamingActive}
         transcriptionModelReady={transcriptionModelReady}
         onGenerateMfu={handleGenerateMfu}
@@ -660,7 +677,7 @@ export function App() {
         mfu={mfu}
         fileName={fileName}
         onChooseFile={handleChooseFile}
-        onRemoveFile={handleRemoveFile}
+        onRemoveFile={() => void changeSource(null)}
         durationLabel={durationLabel}
         setIsStreamingOpen={setIsStreamingOpen}
         setIsRecorderOpen={setIsRecorderOpen}
@@ -698,6 +715,9 @@ export function App() {
         deleteTarget={deleteTarget}
         onDeleteCancel={() => setDeleteTarget(null)}
         onDelete={handleDelete}
+        replacePending={replacePending}
+        onReplaceCancel={() => setReplacePending(null)}
+        onReplace={handleReplaceConfirmed}
         clearPending={clearPending}
         activeMeeting={activeMeeting}
         onClearCancel={() => setClearPending(false)}
