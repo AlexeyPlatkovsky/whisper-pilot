@@ -4,7 +4,7 @@ mod repetition;
 
 use crate::error::{AppError, Result};
 use crate::llm::SharedLlamaBackend;
-use crate::transcribe::{self, Segment, Transcription};
+use crate::transcribe::{self, Segment, Transcription, UNDETECTED_LANGUAGE};
 use encoding_rs::UTF_8;
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_batch::LlamaBatch;
@@ -238,7 +238,7 @@ fn protocol_output_to_transcription(output: &str, sample_count: usize) -> Transc
         .strip_prefix("language ")
         .and_then(|rest| rest.split_once("<asr_text>"))
         .map(|(language, text)| (normalize_language_code(language), text))
-        .unwrap_or_else(|| ("auto".to_string(), output));
+        .unwrap_or_else(|| (UNDETECTED_LANGUAGE.to_string(), output));
     let stop = ["<|im_end|>", "<|endoftext|>"]
         .iter()
         .filter_map(|token| text.find(token))
@@ -262,6 +262,8 @@ fn normalize_language_code(language: &str) -> String {
         "english" => "en".to_string(),
         "russian" => "ru".to_string(),
         "turkish" => "tr".to_string(),
+        // Qwen's word for audio without a language that it knows.
+        "none" | "" => UNDETECTED_LANGUAGE.to_string(),
         other => other.to_string(),
     }
 }
@@ -360,6 +362,14 @@ mod tests {
         assert_eq!(result.language, "ru");
         assert_eq!(result.segments[0].text, "Привет, world.");
         assert_eq!(result.segments[0].end_ms, 1_000);
+    }
+
+    #[test]
+    fn audio_without_a_known_language_has_no_language_named_none() {
+        let result = protocol_output_to_transcription("language None<asr_text>Ммм.", 16_000);
+
+        assert_eq!(result.language, crate::transcribe::UNDETECTED_LANGUAGE);
+        assert_eq!(result.segments[0].text, "Ммм.");
     }
 
     #[test]
