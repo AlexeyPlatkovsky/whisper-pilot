@@ -251,6 +251,20 @@ export function onModelDownloadProgress(
   );
 }
 
+/** A download ended, well or with an error. */
+export interface ModelsChanged {
+  id: string;
+  error: string | null;
+}
+
+export function onModelsChanged(
+  handler: (change: ModelsChanged) => void,
+): Promise<UnlistenFn> {
+  return listen<ModelsChanged>("models_changed", (event) =>
+    handler(event.payload),
+  );
+}
+
 export interface TranscriptionPhase {
   id: number;
   phase: "diarizing";

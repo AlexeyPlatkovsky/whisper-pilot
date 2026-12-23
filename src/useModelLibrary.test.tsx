@@ -9,6 +9,7 @@ vi.mock("./ipc", () => ({
   getSettings: vi.fn(),
   listTaskModels: vi.fn(),
   onModelDownloadProgress: vi.fn(),
+  onModelsChanged: vi.fn(async () => () => {}),
   setSetting: vi.fn(),
 }));
 
@@ -61,28 +62,35 @@ describe("useModelLibrary", () => {
     );
   });
 
-  it("automatically selects the first downloaded LLM when none is active", async () => {
-    vi.mocked(ipc.getSettings).mockResolvedValue({
-      theme: "system",
-      ui_language: "en",
-      active_model_diarization: "none",
-      export_file_type: "plain_text",
+  it("follows a download that was started before it was opened", async () => {
+    let progress: (update: ipc.ModelDownloadProgress) => void = () => {};
+    let change: (update: ipc.ModelsChanged) => void = () => {};
+    vi.mocked(ipc.onModelDownloadProgress).mockImplementation(async (h) => {
+      progress = h;
+      return () => {};
     });
-    vi.mocked(ipc.listTaskModels)
-      .mockResolvedValueOnce([LLM_MODEL])
-      .mockResolvedValueOnce([{ ...LLM_MODEL, downloaded: true }]);
+    vi.mocked(ipc.onModelsChanged).mockImplementation(async (h) => {
+      change = h;
+      return () => {};
+    });
     const { result } = renderHook(() => useModelLibrary());
+    await waitFor(() => expect(result.current.llmModel).toBe("current-llm"));
+    await waitFor(() => expect(ipc.onModelsChanged).toHaveBeenCalled());
 
-    await waitFor(() => expect(result.current.models).toEqual([LLM_MODEL]));
-    await act(async () => {
-      await result.current.handleDownload(LLM_MODEL.id);
-    });
-
-    expect(ipc.setSetting).toHaveBeenCalledWith(
-      "active_model.llm",
-      LLM_MODEL.id,
+    act(() =>
+      progress({ id: LLM_MODEL.id, fraction: 0.5, stage: "downloading" }),
     );
-    expect(result.current.llmModel).toBe(LLM_MODEL.id);
+    expect(result.current.rowState[LLM_MODEL.id]?.kind).toBe("downloading");
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([
+      { ...LLM_MODEL, downloaded: true },
+    ]);
+    act(() => change({ id: LLM_MODEL.id, error: null }));
+
+    await waitFor(() =>
+      expect(result.current.models?.[0]?.downloaded).toBe(true),
+    );
+    expect(result.current.rowState[LLM_MODEL.id]).toBeUndefined();
+    expect(ipc.downloadModel).not.toHaveBeenCalled();
   });
 
   it("tracks elapsed time while a model download remains active", async () => {

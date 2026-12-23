@@ -19,18 +19,49 @@ pub(crate) fn list_task_models(app: tauri::AppHandle) -> Result<Vec<TaskModel>> 
 /// Download the catalog entry `id`, verifying SHA-256 before marking it
 /// ready. Emits `model_download_progress { id, fraction, stage }` as bytes
 /// arrive and again when the fetched bytes move on to hash verification.
+/// `models_changed` tells every screen about the outcome: the one that asked
+/// may be closed by then.
 #[tauri::command]
 pub(crate) async fn download_model(app: tauri::AppHandle, id: String) -> Result<()> {
-    let dir = app_data_dir(&app)?;
+    let result = download_and_select(&app, &id).await;
+    announce_models(&app, &id, result.as_ref().err());
+    result
+}
+
+async fn download_and_select(app: &tauri::AppHandle, id: &str) -> Result<()> {
+    let dir = app_data_dir(app)?;
     let progress_app = app.clone();
-    let progress_id = id.clone();
-    models::download_model(&dir, &id, move |fraction, stage| {
+    let progress_id = id.to_string();
+    models::download_model(&dir, id, move |fraction, stage| {
         let _ = progress_app.emit(
             "model_download_progress",
             serde_json::json!({ "id": progress_id, "fraction": fraction, "stage": stage }),
         );
     })
-    .await
+    .await?;
+    select_first_llm(&dir, id)
+}
+
+/// The first language model is the one to use; later ones wait to be chosen.
+fn select_first_llm(dir: &std::path::Path, id: &str) -> Result<()> {
+    if is_llm(id) && settings::get_settings(dir).active_model_llm.is_none() {
+        settings::set_setting(dir, "active_model.llm", id)?;
+    }
+    Ok(())
+}
+
+fn is_llm(id: &str) -> bool {
+    models::CATALOG
+        .iter()
+        .any(|entry| entry.id == id && entry.task == "llm")
+}
+
+fn announce_models(app: &tauri::AppHandle, id: &str, error: Option<&AppError>) {
+    let error = error.map(ToString::to_string);
+    let _ = app.emit(
+        "models_changed",
+        serde_json::json!({ "id": id, "error": error }),
+    );
 }
 
 /// Delete catalog entry `id`'s downloaded file(s), returning it to
@@ -44,10 +75,7 @@ pub(crate) async fn delete_model(
     id: String,
 ) -> Result<()> {
     let dir = app_data_dir(&app)?;
-    let is_llm = models::CATALOG
-        .iter()
-        .any(|entry| entry.id == id && entry.task == "llm");
-    if is_llm {
+    if is_llm(&id) {
         let runtime = std::sync::Arc::clone(&state.llm_runtime);
         return tokio::task::spawn_blocking(move || {
             runtime.mutate_selected_model(|| delete_llm_model_under_barrier(&dir, &id))
@@ -158,6 +186,24 @@ mod tests {
             .find(|entry| entry.task == "llm")
             .expect("LLM catalog entry")
             .id
+    }
+
+    #[test]
+    fn only_the_first_downloaded_llm_selects_itself() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let selected = || settings::get_settings(temp.path()).active_model_llm;
+
+        select_first_llm(temp.path(), crate::asr::DEFAULT_ASR_MODEL_ID).unwrap();
+        assert_eq!(selected(), None);
+        select_first_llm(temp.path(), first_llm_id()).unwrap();
+        assert_eq!(selected().as_deref(), Some(first_llm_id()));
+        let second = models::CATALOG
+            .iter()
+            .rfind(|entry| entry.task == "llm")
+            .expect("another LLM");
+        assert_ne!(second.id, first_llm_id());
+        select_first_llm(temp.path(), second.id).unwrap();
+        assert_eq!(selected().as_deref(), Some(first_llm_id()));
     }
 
     #[test]

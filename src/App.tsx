@@ -8,7 +8,6 @@ import {
   getSettings,
   setSetting,
   listMeetings,
-  listTaskModels,
   nameSpeaker,
   openFileDialog,
   setMeetingSource,
@@ -37,6 +36,7 @@ import { TranscriptionWorkspace } from "./TranscriptionWorkspace";
 import { speakerLabel } from "./speakerColors";
 import { toSummary } from "./meetingUtils";
 import { resolveMeetingStatus, type MeetingStatusView } from "./meetingStatus";
+import { useModelAvailability } from "./useModelAvailability";
 import { useMeetingAutosave } from "./useMeetingAutosave";
 import { useMeetingSelection } from "./useMeetingSelection";
 import { useTranscriptionEvents } from "./useTranscriptionEvents";
@@ -61,10 +61,7 @@ export function App() {
     liveCaptureSnapshot === null || isLiveCaptureActive(liveCaptureSnapshot);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [elapsed, setElapsed] = useState(0);
-  const [transcriptionModelReady, setTranscriptionModelReady] = useState<
-    boolean | null
-  >(null);
-  const [llmModelReady, setLlmModelReady] = useState<boolean | null>(null);
+  const modelReady = useModelAvailability(isSettingsOpen);
   const [mfu, setMfu] = useState<MeetingMfu | null>(null);
   const [meetingSummaries, setMeetingSummaries] = useState<MeetingSummary[]>(
     [],
@@ -111,9 +108,6 @@ export function App() {
   const isGeneratingMfu = generatingMfuId !== null;
   const [diarizingId, setDiarizingId] = useState<number | null>(null);
   const isDiarizing = diarizingId !== null;
-  const [diarizationModelReady, setDiarizationModelReady] = useState<
-    boolean | null
-  >(null);
   const libraryRevisionRef = useRef(0);
   const speakerNames = activeMeeting?.speaker_names;
 
@@ -214,41 +208,6 @@ export function App() {
     const id = setInterval(() => setElapsed((e) => e + 1), 1000);
     return () => clearInterval(id);
   }, [transcribingId, generatingMfuId, diarizingId]);
-
-  const refreshModelAvailability = useCallback(async () => {
-    try {
-      const models = await listTaskModels();
-      const settings = await getSettings();
-      const transcriptionId =
-        settings.active_model_transcription ?? "transcription";
-      const transcription = models.find((m) => m.id === transcriptionId);
-      setTranscriptionModelReady(transcription?.downloaded ?? false);
-      const llmId = settings.active_model_llm;
-      if (llmId) {
-        const llm = models.find((m) => m.id === llmId);
-        setLlmModelReady(llm?.downloaded ?? false);
-      } else {
-        setLlmModelReady(false);
-      }
-      const diarizationVariant = settings.active_model_diarization;
-      if (diarizationVariant && diarizationVariant !== "none") {
-        const diarization = models.find(
-          (m) => m.id === `diarization-${diarizationVariant}`,
-        );
-        setDiarizationModelReady(diarization?.downloaded ?? false);
-      } else {
-        setDiarizationModelReady(false);
-      }
-    } catch {
-      setTranscriptionModelReady(false);
-      setLlmModelReady(false);
-      setDiarizationModelReady(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshModelAvailability();
-  }, [refreshModelAvailability]);
 
   const refreshExportFileType = useCallback(async () => {
     try {
@@ -611,7 +570,7 @@ export function App() {
     if (activeIsDiarizing) return resolveMeetingStatus(undefined, "diarizing");
     if (activeIsTranscribing)
       return resolveMeetingStatus(undefined, transcribingPhase);
-    if (transcriptionModelReady === false)
+    if (modelReady.transcription === false)
       return resolveMeetingStatus(undefined, "no-model");
     if (status.kind === "error")
       return resolveMeetingStatus(activeMeeting?.status, "error");
@@ -622,14 +581,13 @@ export function App() {
     activeIsDiarizing,
     activeIsTranscribing,
     transcribingPhase,
-    transcriptionModelReady,
+    modelReady.transcription,
     status,
     activeMeeting,
   ]);
 
   function closeSettings() {
     setIsSettingsOpen(false);
-    void refreshModelAvailability();
     void refreshExportFileType();
   }
 
@@ -677,10 +635,10 @@ export function App() {
         transcribingPhase={transcribingPhase}
         onTranscribe={handleTranscribeRequest}
         isStreamingActive={isStreamingActive}
-        transcriptionModelReady={transcriptionModelReady}
+        transcriptionModelReady={modelReady.transcription}
         onGenerateMfu={handleGenerateMfu}
         hasTranscript={hasTranscript}
-        llmModelReady={llmModelReady}
+        llmModelReady={modelReady.llm}
         exportText={exportText}
         status={status}
         onStatusError={(message) => setStatus({ kind: "error", message })}
@@ -707,7 +665,7 @@ export function App() {
         resolveSpeakerLabel={resolveSpeakerLabel}
         renameSpeaker={(id, name) => void renameSpeaker(id, name)}
         editSegment={editSegment}
-        diarizationModelReady={diarizationModelReady}
+        diarizationModelReady={modelReady.diarization}
         onDiarize={handleDiarize}
         mfuPanelVisible={mfuPanelVisible}
         onToggleMfuPanel={handleToggleMfuPanel}

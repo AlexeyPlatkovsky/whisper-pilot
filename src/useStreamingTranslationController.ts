@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  getSettings,
   listStreamingTranslations,
-  listTaskModels,
   setStreamingTranslationEnabled,
   setStreamingTranslationTargetLanguage,
   translateStreamingWindow,
   type StreamingTranslationTargetLanguage,
   type StreamingWindow,
 } from "./ipc";
+import { useModelAvailability } from "./useModelAvailability";
 import { windowText, type TranslationEntry } from "./streamingText";
 
 function precedingWindowsContext(
@@ -79,7 +78,7 @@ export function useStreamingTranslationController({
   useEffect(() => {
     windowsRef.current = windows;
   }, [windows]);
-  const [llmModelReady, setLlmModelReady] = useState(false);
+  const llmModelReady = useModelAvailability(settingsOpen).llm === true;
   const translationQueueRef = useRef<
     {
       sessionId: number;
@@ -102,33 +101,6 @@ export function useStreamingTranslationController({
   // enqueues a live model call before finding out whether a persisted
   // result already covers a window.
   const [persistedReady, setPersistedReady] = useState(false);
-  // WP-93: Live Translation's model-readiness gate, mirroring how App.tsx's
-  // Meeting screen resolves `llmModelReady` for Craft MFU (listTaskModels +
-  // getSettings().active_model_llm) — a failure of either call leaves the
-  // switch disabled rather than surfacing a blocking error.
-  useEffect(() => {
-    // A model can be downloaded or switched while Settings covers this view.
-    if (settingsOpen) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const [models, settings] = await Promise.all([
-          listTaskModels(),
-          getSettings(),
-        ]);
-        if (cancelled) return;
-        const llmId = settings.active_model_llm;
-        const model = llmId ? models.find((m) => m.id === llmId) : undefined;
-        setLlmModelReady(model?.downloaded ?? false);
-      } catch {
-        if (!cancelled) setLlmModelReady(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [settingsOpen]);
-
   // Queued windows belong to this mounted view. Without this the in-flight
   // call would keep draining the queue after the view is gone, and collide
   // with the next view's single-flight calls.

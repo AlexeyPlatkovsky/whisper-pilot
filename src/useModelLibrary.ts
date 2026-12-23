@@ -2,17 +2,19 @@
 // download/delete progress, and the active model selections. Kept out of
 // `AiModelsSection` so the row-rendering component stays presentation-only.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   deleteModel,
   downloadModel,
   getSettings,
   listTaskModels,
   onModelDownloadProgress,
+  onModelsChanged,
   setSetting,
   type ModelDownloadStage,
   type TaskModel,
 } from "./ipc";
+import { useIpcListeners } from "./useIpcListeners";
 
 const NONE_DIARIZATION_MODEL = "none";
 
@@ -60,55 +62,50 @@ export function useModelLibrary(): ModelLibrary {
     string | null
   >(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    listTaskModels()
-      .then((list) => {
-        if (!cancelled) setModels(list);
-      })
-      .catch((e) => {
-        if (!cancelled) setLoadError(String(e));
-      });
-    return () => {
-      cancelled = true;
-    };
+  const loadSelection = useCallback(async () => {
+    const settings = await getSettings();
+    setDiarizationModel(
+      settings.active_model_diarization ?? NONE_DIARIZATION_MODEL,
+    );
+    setLlmModel(settings.active_model_llm ?? null);
+    setTranscriptionModel(
+      settings.active_model_transcription ?? "transcription",
+    );
   }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    getSettings()
-      .then((s) => {
-        if (!cancelled) {
-          setDiarizationModel(
-            s.active_model_diarization ?? NONE_DIARIZATION_MODEL,
-          );
-          setLlmModel(s.active_model_llm ?? null);
-          setTranscriptionModel(
-            s.active_model_transcription ?? "transcription",
-          );
-        }
-      })
-      .catch(() => {
-        // Load failure here only disables the radio group's initial
-        // selection; listTaskModels's own load error already surfaces to
-        // the user above.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    const unlisten = onModelDownloadProgress(({ id, fraction, stage }) => {
-      setRowState((prev) => ({
-        ...prev,
-        [id]: { kind: "downloading", fraction, stage },
-      }));
+  const reload = useCallback(async () => {
+    setModels(await listTaskModels());
+    await loadSelection();
+  }, [loadSelection]);
+  const setRow = useCallback((id: string, row: RowState | null) => {
+    setRowState((previous) => {
+      const next = { ...previous };
+      if (row) next[id] = row;
+      else delete next[id];
+      return next;
     });
-    return () => {
-      void unlisten.then((f) => f()).catch(() => {});
-    };
   }, []);
+
+  useEffect(() => {
+    listTaskModels()
+      .then(setModels)
+      .catch((reason) => setLoadError(String(reason)));
+    // Without the settings only the selection is unknown.
+    loadSelection().catch(() => {});
+  }, [loadSelection]);
+
+  // A download goes on when Settings is closed, so its row follows the events
+  // and not the call that started it.
+  useIpcListeners(() => [
+    () =>
+      onModelDownloadProgress(({ id, fraction, stage }) =>
+        setRow(id, { kind: "downloading", fraction, stage }),
+      ),
+    () =>
+      onModelsChanged(({ id, error }) => {
+        setRow(id, error === null ? null : { kind: "error", message: error });
+        reload().catch((reason) => setLoadError(String(reason)));
+      }),
+  ]);
 
   // Modal auto-closes once the download it tracks is no longer in progress
   // (finished or failed) — the row status updates the same way either way.
@@ -127,29 +124,11 @@ export function useModelLibrary(): ModelLibrary {
 
   async function handleDownload(id: string) {
     setDownloadModalId(id);
-    setRowState((prev) => ({
-      ...prev,
-      [id]: { kind: "downloading", fraction: 0, stage: "downloading" },
-    }));
+    setRow(id, { kind: "downloading", fraction: 0, stage: "downloading" });
     try {
       await downloadModel(id);
-      setRowState((prev) => {
-        const next = { ...prev };
-        delete next[id];
-        return next;
-      });
-      const updated = await listTaskModels();
-      setModels(updated);
-
-      const downloadedModel = updated.find((m) => m.id === id);
-      if (downloadedModel?.task === "llm" && !llmModel) {
-        await handleSelectLlmModel(id);
-      }
-    } catch (e) {
-      setRowState((prev) => ({
-        ...prev,
-        [id]: { kind: "error", message: String(e) },
-      }));
+    } catch {
+      // The end of a download arrives as an event.
     }
   }
 
@@ -193,23 +172,10 @@ export function useModelLibrary(): ModelLibrary {
     setConfirmDeleteId(null);
     try {
       await deleteModel(id);
-      setModels(await listTaskModels());
-      // Deleting the active diarization variant reverts the backend
-      // setting to "none"; re-read it so the radio group's selection
-      // doesn't keep pointing at a model that no longer exists on disk.
-      const settings = await getSettings();
-      setDiarizationModel(
-        settings.active_model_diarization ?? NONE_DIARIZATION_MODEL,
-      );
-      setLlmModel(settings.active_model_llm ?? null);
-      setTranscriptionModel(
-        settings.active_model_transcription ?? "transcription",
-      );
+      // The backend takes back the selection of a deleted model.
+      await reload();
     } catch (e) {
-      setRowState((prev) => ({
-        ...prev,
-        [id]: { kind: "error", message: String(e) },
-      }));
+      setRow(id, { kind: "error", message: String(e) });
     }
   }
 

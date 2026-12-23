@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AiModelsSection } from "./AiModelsSection";
 import * as ipc from "./ipc";
@@ -10,6 +10,7 @@ vi.mock("./ipc", () => ({
   downloadModel: vi.fn(),
   deleteModel: vi.fn(),
   onModelDownloadProgress: vi.fn(async () => () => {}),
+  onModelsChanged: vi.fn(async () => () => {}),
   getSettings: vi.fn(),
   setSetting: vi.fn(),
 }));
@@ -74,6 +75,16 @@ function captureProgressHandler(): (p: ipc.ModelDownloadProgress) => void {
     return () => {};
   });
   return (p) => handler(p);
+}
+
+/** The backend announces how a download ended; the call itself may be gone. */
+function captureChangeHandler(): (change: ipc.ModelsChanged) => void {
+  let handler: (change: ipc.ModelsChanged) => void = () => {};
+  vi.mocked(ipc.onModelsChanged).mockImplementation(async (h) => {
+    handler = h;
+    return () => {};
+  });
+  return (change) => act(() => handler(change));
 }
 
 beforeEach(() => {
@@ -224,12 +235,8 @@ describe("AiModelsSection", () => {
       .mockResolvedValueOnce([TRANSCRIPTION_NOT_DOWNLOADED])
       .mockResolvedValueOnce([TRANSCRIPTION_DOWNLOADED]);
     const progressHandler = captureProgressHandler();
-    let resolveDownload: () => void = () => {};
-    vi.mocked(ipc.downloadModel).mockReturnValue(
-      new Promise<void>((resolve) => {
-        resolveDownload = resolve;
-      }),
-    );
+    const announce = captureChangeHandler();
+    vi.mocked(ipc.downloadModel).mockReturnValue(new Promise(() => {}));
     const user = userEvent.setup();
 
     render(<AiModelsSection />);
@@ -248,8 +255,9 @@ describe("AiModelsSection", () => {
       expect(screen.getByRole("progressbar")).toHaveAttribute("value", "0.5"),
     );
 
-    resolveDownload();
+    announce({ id: "transcription", error: null });
     expect(await screen.findByText("Ready")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   // The bytes landing is not the end of the job: the backend still hashes the
@@ -313,9 +321,8 @@ describe("AiModelsSection", () => {
     vi.mocked(ipc.listTaskModels).mockResolvedValue([
       TRANSCRIPTION_NOT_DOWNLOADED,
     ]);
-    vi.mocked(ipc.downloadModel).mockRejectedValue(
-      new Error("model download failed: connection reset"),
-    );
+    const announce = captureChangeHandler();
+    vi.mocked(ipc.downloadModel).mockRejectedValue(new Error("failed"));
     const user = userEvent.setup();
 
     render(<AiModelsSection />);
@@ -324,6 +331,8 @@ describe("AiModelsSection", () => {
         name: /download whisper large-v3-turbo/i,
       }),
     );
+
+    announce({ id: "transcription", error: "connection reset" });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /connection reset/i,

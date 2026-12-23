@@ -1,6 +1,6 @@
 import { mockCreateIpc } from "./test/ipcMock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App";
 import * as ipc from "./ipc";
@@ -50,6 +50,26 @@ describe("App — file handling", () => {
     await user.click(screen.getByRole("button", { name: "Transcribe" }));
     expect(await screen.findByText("Hello")).toBeInTheDocument();
     expect(ipc.transcribeMeeting).toHaveBeenCalledWith(EMPTY_MEETING.id);
+  });
+
+  it("notices a model whose download ended while Settings was closed", async () => {
+    let change: (update: ipc.ModelsChanged) => void = () => {};
+    vi.mocked(ipc.onModelsChanged).mockImplementationOnce(async (handler) => {
+      change = handler;
+      return () => {};
+    });
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([
+      TRANSCRIPTION_NOT_DOWNLOADED,
+    ]);
+    render(<App />);
+    const choose = await screen.findByRole("button", { name: "Choose file" });
+    await screen.findByText(/The Whisper model isn't downloaded/i);
+    expect(choose).toBeDisabled();
+
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    act(() => change({ id: "transcription", error: null }));
+
+    await waitFor(() => expect(choose).toBeEnabled());
   });
 
   it("shows a model-missing warning when the transcription model is not downloaded", async () => {
