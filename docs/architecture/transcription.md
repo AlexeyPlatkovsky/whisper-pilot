@@ -50,9 +50,13 @@ the current coalesced list, replaces the edited block's text, and rewrites
 _all_ segment rows for the Transcription to match it. This means editing any one
 coalesced block also collapses the other, untouched blocks in that Transcription to
 one row per display block from that point on — the fine-grained pre-edit
-ordinals are not preserved once an auto-save has happened. Speaker labels
-(the user-facing rename in `SpeakerLabelEditor`) remain session-only, not
-persisted; only segment text and MFU are in WP-17's scope.
+ordinals are not preserved once an auto-save has happened.
+
+Names given to speakers (`SpeakerLabelEditor`, `store/speakers.rs`) are stored
+with the order of speaker turns they were given for, because diarization
+numbers speakers anew on every run. They survive text edits, a restart and a
+repeated run with the same turns; another diarization result, a new source or
+Clear does away with them. Export and Craft MFU use the names.
 
 ## Audio Ingestion (`audio.rs`)
 

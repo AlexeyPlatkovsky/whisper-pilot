@@ -10,6 +10,7 @@ export const mockCreateIpc = () => ({
   listMeetings: vi.fn(),
   openMeeting: vi.fn(),
   renameMeeting: vi.fn(),
+  nameSpeaker: vi.fn(),
   updateSegment: vi.fn(),
   updateMfu: vi.fn(),
   generateMfu: vi.fn(),

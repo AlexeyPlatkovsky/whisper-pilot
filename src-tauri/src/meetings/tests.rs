@@ -754,3 +754,55 @@ fn an_mfu_is_dropped_only_when_the_transcript_it_summarised_changes() {
         set_meeting_source(temp.path(), id, Some("/b.m4a".to_string())).expect("replace source");
     assert!(replaced.mfu.is_none());
 }
+
+fn two_speakers(directory: &std::path::Path) -> MeetingId {
+    let id = create_empty_meeting(directory, 1).unwrap().id;
+    let segments = vec![dto(0, 1, "Hi", Some(0)), dto(1, 2, "Hello", Some(1))];
+    save_transcript(directory, id, segments, Some(2), "en".into()).unwrap();
+    id
+}
+
+#[test]
+fn speaker_names_outlive_text_edits_and_a_repeated_run_with_the_same_turns() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    let id = two_speakers(path);
+
+    let named = name_speaker(path, id, 1, " Anna ").unwrap();
+    assert_eq!(named.speaker_names, [(1, "Anna".to_string())].into());
+    let edited = update_segment(path, id, 0, "Hi all".into()).unwrap();
+    assert_eq!(edited.speaker_names, named.speaker_names);
+
+    // A new run first saves the text alone, then the speakers.
+    let plain = vec![dto(0, 1, "Hi", None), dto(1, 2, "Hello", None)];
+    let plain = save_transcript(path, id, plain, Some(2), "en".into()).unwrap();
+    assert!(plain.speaker_names.is_empty());
+    let segments = vec![dto(0, 1, "Hi!", Some(0)), dto(1, 2, "Hello!", Some(1))];
+    let repeated = save_transcript(path, id, segments, Some(2), "en".into()).unwrap();
+    assert_eq!(repeated.speaker_names, named.speaker_names);
+
+    assert!(name_speaker(path, id, 1, "")
+        .unwrap()
+        .speaker_names
+        .is_empty());
+}
+
+#[test]
+fn speaker_names_do_not_pass_to_other_speakers() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    let id = two_speakers(path);
+    assert!(name_speaker(path, id, 7, "Nobody").is_err());
+    assert!(name_speaker(path, id, 0, &"a".repeat(121)).is_err());
+    name_speaker(path, id, 0, "Anna").unwrap();
+
+    let other_turns = vec![dto(0, 1, "Hello", Some(1)), dto(1, 2, "Hi", Some(0))];
+    let rerun = save_transcript(path, id, other_turns, Some(2), "en".into()).unwrap();
+    assert!(rerun.speaker_names.is_empty());
+    name_speaker(path, id, 0, "Boris").unwrap();
+
+    set_meeting_source(path, id, Some("/another.m4a".into())).unwrap();
+    let segments = vec![dto(0, 1, "Hey", Some(1)), dto(1, 2, "Yo", Some(0))];
+    let replaced = save_transcript(path, id, segments, Some(2), "en".into()).unwrap();
+    assert!(replaced.speaker_names.is_empty());
+}

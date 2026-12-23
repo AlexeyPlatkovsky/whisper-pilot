@@ -29,6 +29,7 @@ fn sample_meeting_dto() -> MeetingDto {
         status: "transcribed".to_string(),
         segments: Vec::new(),
         mfu: None,
+        speaker_names: Default::default(),
         source_missing: false,
     }
 }

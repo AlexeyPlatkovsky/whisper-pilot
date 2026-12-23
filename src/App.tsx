@@ -9,6 +9,7 @@ import {
   setSetting,
   listMeetings,
   listTaskModels,
+  nameSpeaker,
   openFileDialog,
   setMeetingSource,
   transcribeMeeting,
@@ -38,7 +39,6 @@ import { toSummary } from "./meetingUtils";
 import { resolveMeetingStatus, type MeetingStatusView } from "./meetingStatus";
 import { useMeetingAutosave } from "./useMeetingAutosave";
 import { useMeetingSelection } from "./useMeetingSelection";
-import { useSpeakerLabels } from "./useSpeakerLabels";
 import { useTranscriptionEvents } from "./useTranscriptionEvents";
 import {
   renderForExport,
@@ -115,8 +115,7 @@ export function App() {
     boolean | null
   >(null);
   const libraryRevisionRef = useRef(0);
-  const { speakerLabels, renameSpeaker, forgetSpeakerLabels } =
-    useSpeakerLabels(activeMeeting);
+  const speakerNames = activeMeeting?.speaker_names;
 
   const {
     activeMeetingIdRef,
@@ -314,14 +313,29 @@ export function App() {
     };
   }, [applyActiveMeeting, meetingOpenGenerationRef, openSelectedMeeting]);
   function resolveSpeakerLabel(speakerId: number): string {
-    return speakerLabels[speakerId] ?? speakerLabel(speakerId);
+    return speakerNames?.[speakerId] ?? speakerLabel(speakerId);
+  }
+
+  async function renameSpeaker(speakerId: number, name: string) {
+    if (!activeMeeting) return;
+    const id = activeMeeting.id;
+    try {
+      const { speaker_names } = await nameSpeaker(id, speakerId, name);
+      // Only the names: the editor may hold text that is not saved yet.
+      setActiveMeeting((current) =>
+        current?.id === id ? { ...current, speaker_names } : current,
+      );
+    } catch (error) {
+      if (activeMeetingIdRef.current === id)
+        setStatus({ kind: "error", message: String(error) });
+    }
   }
 
   // The single rendering both export-to-file and the header copy button use,
   // so the two can never drift apart (WP-15).
   const exportText = useMemo(
     () => renderForExport(exportFileType, segments, mfu, resolveSpeakerLabel),
-    [exportFileType, segments, mfu, speakerLabels],
+    [exportFileType, segments, mfu, speakerNames],
   );
 
   const durationLabel = useMemo(() => {
@@ -351,7 +365,6 @@ export function App() {
       // The result replaces the editor, so a debounced edit must land first.
       await flushMeetingWrites(id);
       const meeting = await setMeetingSource(id, path);
-      if (path) forgetSpeakerLabels(id);
       if (activeMeetingIdRef.current === id) applyActiveMeeting(meeting);
       upsertSummary(meeting);
     } catch (e) {
@@ -560,7 +573,6 @@ export function App() {
     try {
       await flushMeetingWrites(id);
       const meeting = await clearMeeting(id);
-      forgetSpeakerLabels(id);
       if (activeMeetingIdRef.current === id) applyActiveMeeting(meeting);
       upsertSummary(meeting);
       setClearPending(false);
@@ -693,7 +705,7 @@ export function App() {
         editingSegmentIndex={editingSegmentIndex}
         setEditingSegmentIndex={setEditingSegmentIndex}
         resolveSpeakerLabel={resolveSpeakerLabel}
-        renameSpeaker={renameSpeaker}
+        renameSpeaker={(id, name) => void renameSpeaker(id, name)}
         editSegment={editSegment}
         diarizationModelReady={diarizationModelReady}
         onDiarize={handleDiarize}

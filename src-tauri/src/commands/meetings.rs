@@ -53,6 +53,17 @@ pub(crate) fn update_segment(
     crate::meetings::update_segment(&app_data_dir(&app)?, id, index, text)
 }
 
+/// Name a speaker of the current transcript.
+#[tauri::command]
+pub(crate) fn name_speaker(
+    app: tauri::AppHandle,
+    id: i64,
+    speaker_id: i64,
+    name: String,
+) -> Result<MeetingDto> {
+    crate::meetings::name_speaker(&app_data_dir(&app)?, id, speaker_id, &name)
+}
+
 /// Auto-save the meeting MFU fields as the user edits them.
 #[tauri::command]
 pub(crate) fn update_mfu(app: tauri::AppHandle, mfu: MeetingMfu) -> Result<MeetingDto> {

@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-177
+title: Keep speaker names and use them in the MFU
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T12:13:08Z'
+updated_at: '2026-12-23T12:13:11Z'
+parent_id: WP-154
+description: 'Goal: names given to speakers lived in the renderer only: a restart lost them and the MFU spoke of Speaker 1. Store them with the transcription, tied to the order of speaker turns, and name the speakers in the MFU prompt. DoD: store, facade and UI tests; docs/architecture/transcription.md updated; all checks pass.'

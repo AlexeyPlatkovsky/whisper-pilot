@@ -34,13 +34,16 @@ fn resolve_llm_model_path(app_support_dir: &std::path::Path) -> Result<PathBuf> 
     Ok(model_path)
 }
 
-/// Speaker ids count from 0, but the workspace shows "Speaker 1" first, and the
-/// MFU must name the same people.
-fn mfu_transcript(segments: &[store::StoredSegment]) -> String {
+/// Names the speakers as the workspace does: by the given name, or by number
+/// starting from 1.
+fn mfu_transcript(segments: &[store::StoredSegment], names: &store::SpeakerNames) -> String {
     segments
         .iter()
         .map(|segment| match segment.speaker_id {
-            Some(id) => format!("Speaker {}: {}", id + 1, segment.text),
+            Some(id) => match names.get(&id) {
+                Some(name) => format!("{name}: {}", segment.text),
+                None => format!("Speaker {}: {}", id + 1, segment.text),
+            },
             None => segment.text.clone(),
         })
         .collect::<Vec<_>>()
@@ -70,7 +73,7 @@ pub(crate) async fn generate_mfu(
         ));
     }
 
-    let transcript = mfu_transcript(&segments);
+    let transcript = mfu_transcript(&segments, &store.speaker_names(id)?);
 
     let app_support_dir_clone = app_support_dir.clone();
     let model_dir = app_support_dir.clone();
@@ -309,13 +312,16 @@ mod tests {
             speaker_id,
         };
 
-        let transcript = mfu_transcript(&[
-            segment(0, Some(0), "Hello."),
-            segment(1, Some(1), "Hi."),
-            segment(2, None, "Noise."),
-        ]);
+        let transcript = mfu_transcript(
+            &[
+                segment(0, Some(0), "Hello."),
+                segment(1, Some(1), "Hi."),
+                segment(2, None, "Noise."),
+            ],
+            &store::SpeakerNames::from([(1, "Anna".to_string())]),
+        );
 
-        assert_eq!(transcript, "Speaker 1: Hello.\nSpeaker 2: Hi.\nNoise.");
+        assert_eq!(transcript, "Speaker 1: Hello.\nAnna: Hi.\nNoise.");
     }
 
     // --- WP-92: model-resolution error path for translate_streaming_window ---

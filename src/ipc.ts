@@ -40,6 +40,8 @@ export interface Meeting {
   status: string;
   segments: Segment[];
   mfu?: MeetingMfu;
+  /** Names given to speakers, by speaker id; the others are numbered. */
+  speaker_names?: Record<number, string>;
   /** `true` when an attached source file is no longer readable at its saved
    * path (moved or deleted). `false` when there is no source at all. */
   source_missing: boolean;
@@ -77,6 +79,15 @@ export function updateSegment(
   text: string,
 ): Promise<Meeting> {
   return invoke<Meeting>("update_segment", { id, index, text });
+}
+
+/** Names a speaker of the current transcript. */
+export function nameSpeaker(
+  id: number,
+  speakerId: number,
+  name: string,
+): Promise<Meeting> {
+  return invoke<Meeting>("name_speaker", { id, speakerId, name });
 }
 
 /** Auto-save the meeting MFU fields as the user edits them. */

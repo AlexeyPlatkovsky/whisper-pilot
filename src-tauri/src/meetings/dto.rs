@@ -2,7 +2,7 @@
 //! speaker-coalescing transform that turns fine-grained stored rows into the
 //! per-speaker display blocks the workspace renders.
 
-use crate::store::{Meeting, MeetingId, MeetingMfu};
+use crate::store::{Meeting, MeetingId, MeetingMfu, SpeakerNames};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -40,6 +40,9 @@ pub struct MeetingDto {
     pub segments: Vec<SegmentDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mfu: Option<MeetingMfu>,
+    /// Names given to speakers, by speaker id; the others are numbered.
+    #[serde(default)]
+    pub speaker_names: SpeakerNames,
     /// `true` when this meeting has an attached source file that is no longer
     /// readable at `source_path` (moved or deleted since it was attached).
     /// `false` for a meeting with no source at all. The transcript and MFU
@@ -86,6 +89,7 @@ pub(crate) fn to_dto(
     meeting: Meeting,
     segments: Vec<crate::store::StoredSegment>,
     mfu: Option<MeetingMfu>,
+    speaker_names: SpeakerNames,
 ) -> crate::error::Result<MeetingDto> {
     let segments = segments
         .into_iter()
@@ -111,6 +115,7 @@ pub(crate) fn to_dto(
         status: meeting.status,
         segments: coalesce_by_speaker(segments),
         mfu,
+        speaker_names,
         source_missing,
     })
 }
@@ -142,6 +147,7 @@ mod tests {
             status: "finished".to_string(),
             segments: vec![dto(0, 1_000, "Saved transcript", Some(3))],
             mfu: None,
+            speaker_names: SpeakerNames::from([(3, "Anna".to_string())]),
             source_missing: false,
         };
 
@@ -245,6 +251,7 @@ mod tests {
             store.get_meeting(created.id).unwrap().unwrap(),
             Vec::new(),
             None,
+            SpeakerNames::new(),
         )
         .unwrap();
         assert!(!present.source_missing);
@@ -254,6 +261,7 @@ mod tests {
             store.get_meeting(created.id).unwrap().unwrap(),
             Vec::new(),
             None,
+            SpeakerNames::new(),
         )
         .unwrap();
         assert!(gone.source_missing);

@@ -145,6 +145,10 @@ export async function confirmReplace(user: {
 // resolved/rejected value); reset it so a persistent implementation or a
 // leftover "once" queue from one test can never leak into the next.
 export function resetAppMocks() {
+  vi.mocked(ipc.nameSpeaker).mockImplementation(
+    async (_id, speakerId, name) =>
+      ({ speaker_names: { [speakerId]: name } }) as unknown as ipc.Meeting,
+  );
   vi.clearAllMocks();
   vi.mocked(ipc.getLiveCaptureSnapshot).mockResolvedValue({
     phase: "idle",

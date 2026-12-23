@@ -640,34 +640,42 @@ describe("App — speaker names", () => {
   });
   const library = [meeting(1, "First meeting"), meeting(2, "Second meeting")];
 
-  it("survive switching to another meeting and back", async () => {
+  it("come with the meeting and are shown only there", async () => {
     vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
     vi.mocked(ipc.listMeetings).mockResolvedValue(library);
     vi.mocked(ipc.openMeeting).mockImplementation(async (id) => ({
       ...library[id - 1],
+      ...(id === 1 && { speaker_names: { 3: "Anna" } }),
     }));
+    render(<App />);
+    await screen.findByRole("button", { name: "Rename Anna" });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open Second meeting" }),
+    );
+
+    await screen.findByRole("button", { name: "Rename Speaker 4" });
+  });
+
+  it("keep the previous name and say why when saving fails", async () => {
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    vi.mocked(ipc.listMeetings).mockResolvedValue(library);
+    vi.mocked(ipc.openMeeting).mockResolvedValue(library[0]);
+    vi.mocked(ipc.nameSpeaker).mockRejectedValue(new Error("disk full"));
     const user = userEvent.setup();
     render(<App />);
+
     await user.click(
       await screen.findByRole("button", { name: "Rename Speaker 4" }),
     );
     await user.type(
       screen.getByRole("textbox", { name: "Rename Speaker 4" }),
-      "{Control>}a{/Control}Anna{Enter}",
-    );
-    await screen.findByRole("button", { name: "Rename Anna" });
-
-    await user.click(
-      screen.getByRole("button", { name: "Open Second meeting" }),
-    );
-    await screen.findByRole("button", { name: "Rename Speaker 4" });
-    await user.click(
-      screen.getByRole("button", { name: "Open First meeting" }),
+      " Anna{Enter}",
     );
 
-    expect(
-      await screen.findByRole("button", { name: "Rename Anna" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+    expect(ipc.nameSpeaker).toHaveBeenCalledWith(1, 3, "Speaker 4 Anna");
+    expect(screen.getByText("Speaker 4")).toBeInTheDocument();
   });
 });
 

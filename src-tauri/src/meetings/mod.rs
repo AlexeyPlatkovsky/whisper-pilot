@@ -4,7 +4,7 @@ pub(crate) mod dto;
 
 use crate::diarize::SpeakerTurn;
 use crate::error::{AppError, Result};
-use crate::store::{MeetingId, MeetingMfu, NewMeeting, NewSegment, Store};
+use crate::store::{Meeting, MeetingId, MeetingMfu, NewMeeting, NewSegment, Store};
 use std::path::Path;
 
 pub(crate) use dto::{coalesce_by_speaker, to_dto};
@@ -23,7 +23,7 @@ pub fn create_empty_meeting(app_support_dir: &Path, created_at_ms: i64) -> Resul
         language: crate::transcribe::UNDETECTED_LANGUAGE.to_string(),
         status: "no_files".to_string(),
     })?;
-    to_dto(meeting, Vec::new(), None)
+    load(&store, meeting.id)
 }
 
 pub fn list_meetings(app_support_dir: &Path) -> Result<Vec<MeetingSummaryDto>> {
@@ -42,13 +42,23 @@ pub fn list_meetings(app_support_dir: &Path) -> Result<Vec<MeetingSummaryDto>> {
 }
 
 pub fn open_meeting(app_support_dir: &Path, id: MeetingId) -> Result<MeetingDto> {
-    let store = Store::open(app_support_dir)?;
-    let meeting = store
+    load(&Store::open(app_support_dir)?, id)
+}
+
+fn load(store: &Store, id: MeetingId) -> Result<MeetingDto> {
+    let meeting = stored_meeting(store, id)?;
+    to_dto(
+        meeting,
+        store.list_segments(id)?,
+        store.get_mfu(id)?,
+        store.speaker_names(id)?,
+    )
+}
+
+fn stored_meeting(store: &Store, id: MeetingId) -> Result<Meeting> {
+    store
         .get_meeting(id)?
-        .ok_or_else(|| AppError::Store(format!("transcription {id} was not found")))?;
-    let segments = store.list_segments(id)?;
-    let mfu = store.get_mfu(id)?;
-    to_dto(meeting, segments, mfu)
+        .ok_or_else(|| AppError::Store(format!("transcription {id} was not found")))
 }
 
 /// Attach a source file to a meeting, or detach it when `source_path` is `None`.
@@ -62,9 +72,7 @@ pub fn set_meeting_source(
     source_path: Option<String>,
 ) -> Result<MeetingDto> {
     let store = Store::open(app_support_dir)?;
-    let mut meeting = store
-        .get_meeting(id)?
-        .ok_or_else(|| AppError::Store(format!("transcription {id} was not found")))?;
+    let mut meeting = stored_meeting(&store, id)?;
 
     match source_path {
         Some(path) => {
@@ -89,7 +97,7 @@ pub fn set_meeting_source(
         }
     }
     store.update_meeting(&meeting)?;
-    open_meeting(app_support_dir, id)
+    load(&store, id)
 }
 
 /// Persist a freshly produced transcript against a meeting, marking it
@@ -107,9 +115,7 @@ pub fn save_transcript(
     language: String,
 ) -> Result<MeetingDto> {
     let store = Store::open(app_support_dir)?;
-    let mut meeting = store
-        .get_meeting(id)?
-        .ok_or_else(|| AppError::Store(format!("transcription {id} was not found")))?;
+    let mut meeting = stored_meeting(&store, id)?;
 
     let rows: Vec<NewSegment> = segments
         .iter()
@@ -126,23 +132,16 @@ pub fn save_transcript(
     meeting.language = language;
     meeting.status = "finished".to_string();
     store.complete_transcript(&meeting, &rows)?;
-
-    let stored = store.list_segments(id)?;
-    let mfu = store.get_mfu(id)?;
-    to_dto(meeting, stored, mfu)
+    load(&store, id)
 }
 
 pub fn rename_meeting(app_support_dir: &Path, id: MeetingId, title: String) -> Result<MeetingDto> {
     let title = validate_title(title)?;
     let store = Store::open(app_support_dir)?;
-    let mut meeting = store
-        .get_meeting(id)?
-        .ok_or_else(|| AppError::Store(format!("transcription {id} was not found")))?;
+    let mut meeting = stored_meeting(&store, id)?;
     meeting.title = title;
     store.update_meeting(&meeting)?;
-    let segments = store.list_segments(id)?;
-    let mfu = store.get_mfu(id)?;
-    to_dto(meeting, segments, mfu)
+    load(&store, id)
 }
 
 pub fn delete_meeting(app_support_dir: &Path, id: MeetingId) -> Result<()> {
@@ -152,10 +151,7 @@ pub fn delete_meeting(app_support_dir: &Path, id: MeetingId) -> Result<()> {
 pub fn clear_meeting(app_support_dir: &Path, id: MeetingId) -> Result<MeetingDto> {
     let store = Store::open(app_support_dir)?;
     store.clear_meeting_content(id, crate::transcribe::UNDETECTED_LANGUAGE)?;
-    let meeting = store
-        .get_meeting(id)?
-        .ok_or_else(|| AppError::Store(format!("transcription {id} was not found")))?;
-    to_dto(meeting, Vec::new(), None)
+    load(&store, id)
 }
 
 /// Auto-save an edited segment's text. `index` addresses the meeting's
@@ -171,9 +167,7 @@ pub fn update_segment(
     text: String,
 ) -> Result<MeetingDto> {
     let store = Store::open(app_support_dir)?;
-    let meeting = store
-        .get_meeting(id)?
-        .ok_or_else(|| AppError::Store(format!("transcription {id} was not found")))?;
+    stored_meeting(&store, id)?;
 
     let stored = store.list_segments(id)?;
     let mut coalesced = coalesce_by_speaker(
@@ -204,22 +198,33 @@ pub fn update_segment(
         })
         .collect();
     store.replace_segments(id, &rows)?;
+    load(&store, id)
+}
 
-    let saved = store.list_segments(id)?;
-    let mfu = store.get_mfu(id)?;
-    to_dto(meeting, saved, mfu)
+/// Names a speaker of the current transcript; an empty name takes it back.
+pub fn name_speaker(
+    app_support_dir: &Path,
+    id: MeetingId,
+    speaker_id: i64,
+    name: &str,
+) -> Result<MeetingDto> {
+    let name = name.trim();
+    if name.chars().count() > 120 {
+        return Err(AppError::Store(
+            "speaker name must be 120 characters or fewer".into(),
+        ));
+    }
+    let store = Store::open(app_support_dir)?;
+    store.name_speaker(id, speaker_id, name)?;
+    load(&store, id)
 }
 
 /// Auto-save the meeting mfu fields as the user edits them.
 pub fn update_mfu(app_support_dir: &Path, mfu: MeetingMfu) -> Result<MeetingDto> {
     let store = Store::open(app_support_dir)?;
-    let meeting = store.get_meeting(mfu.meeting_id)?.ok_or_else(|| {
-        AppError::Store(format!("transcription {} was not found", mfu.meeting_id))
-    })?;
+    stored_meeting(&store, mfu.meeting_id)?;
     store.upsert_mfu(&mfu)?;
-    let segments = store.list_segments(mfu.meeting_id)?;
-    let saved_mfu = store.get_mfu(mfu.meeting_id)?;
-    to_dto(meeting, segments, saved_mfu)
+    load(&store, mfu.meeting_id)
 }
 
 /// Assign `turns` onto the meeting's already-persisted segments (by their
@@ -236,9 +241,7 @@ pub fn diarize_meeting_segments(
     turns: &[SpeakerTurn],
 ) -> Result<MeetingDto> {
     let store = Store::open(app_support_dir)?;
-    let meeting = store
-        .get_meeting(id)?
-        .ok_or_else(|| AppError::Store(format!("transcription {id} was not found")))?;
+    stored_meeting(&store, id)?;
 
     let stored = store.list_segments(id)?;
     let mut segments: Vec<crate::transcribe::Segment> = stored
@@ -264,10 +267,7 @@ pub fn diarize_meeting_segments(
         })
         .collect();
     store.replace_segments(id, &rows)?;
-
-    let saved = store.list_segments(id)?;
-    let mfu = store.get_mfu(id)?;
-    to_dto(meeting, saved, mfu)
+    load(&store, id)
 }
 
 fn validate_title(title: String) -> Result<String> {

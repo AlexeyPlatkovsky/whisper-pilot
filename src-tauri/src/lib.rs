@@ -87,6 +87,7 @@ pub fn run() {
             commands::meetings::clear_meeting,
             commands::meetings::update_segment,
             commands::meetings::update_mfu,
+            commands::meetings::name_speaker,
             commands::transcription::set_meeting_source,
             commands::transcription::transcribe_meeting,
             commands::transcription::diarize_meeting,

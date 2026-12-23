@@ -5,6 +5,9 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+mod speakers;
+pub use speakers::SpeakerNames;
+
 const DATABASE_FILE_NAME: &str = "whisperpilot.sqlite3";
 
 /// `streaming_store.rs` opens its own connection to this same file (SQLite
@@ -91,6 +94,9 @@ impl Store {
             .map_err(store_error)?;
         migrate_legacy_notes(&connection)?;
         connection.execute_batch(SCHEMA).map_err(store_error)?;
+        connection
+            .execute_batch(speakers::SCHEMA)
+            .map_err(store_error)?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -169,12 +175,7 @@ impl Store {
             )
             .map_err(store_error)?;
         require_changed(changed, "transcription", id)?;
-        transaction
-            .execute("DELETE FROM segments WHERE meeting_id = ?1", params![id])
-            .map_err(store_error)?;
-        transaction
-            .execute("DELETE FROM mfu WHERE meeting_id = ?1", params![id])
-            .map_err(store_error)?;
+        delete_transcript(&transaction, id)?;
         transaction.commit().map_err(store_error)
     }
 
@@ -208,18 +209,11 @@ impl Store {
         transaction.commit().map_err(store_error)
     }
 
-    /// Drop the transcript and the MFU that summarised it in one transaction.
+    /// Drop the transcript with its MFU and speaker names in one transaction.
     pub fn discard_transcript(&self, meeting_id: MeetingId) -> Result<()> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction().map_err(store_error)?;
-        for sql in [
-            "DELETE FROM segments WHERE meeting_id = ?1",
-            "DELETE FROM mfu WHERE meeting_id = ?1",
-        ] {
-            transaction
-                .execute(sql, params![meeting_id])
-                .map_err(store_error)?;
-        }
+        delete_transcript(&transaction, meeting_id)?;
         transaction.commit().map_err(store_error)
     }
 
@@ -387,6 +381,18 @@ fn validate_segments(segments: &[NewSegment]) -> Result<()> {
             "segment {} ends before it starts",
             segment.ordinal
         )));
+    }
+    Ok(())
+}
+
+fn delete_transcript(transaction: &rusqlite::Transaction<'_>, id: MeetingId) -> Result<()> {
+    for table in ["segments", "mfu", "speaker_names"] {
+        transaction
+            .execute(
+                &format!("DELETE FROM {table} WHERE meeting_id = ?1"),
+                params![id],
+            )
+            .map_err(store_error)?;
     }
     Ok(())
 }
