@@ -161,7 +161,7 @@ export function TranscriptionWorkspace({
             transcriptionModelReady !== true
           }
         >
-          <Icon name="play" size={17} />
+          <Icon name="captions" size={17} />
         </button>
         <span className="wp-sep" />
         <ActionIcon

@@ -133,7 +133,7 @@ export function StreamingView({
         onDelete={() => ask("delete")}
       >
         <ActionIcon
-          icon="play"
+          icon="record"
           label={
             id !== null && !isRunning && windows.length > 0 ? "Resume" : "Start"
           }

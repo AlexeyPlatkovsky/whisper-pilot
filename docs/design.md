@@ -104,7 +104,9 @@ Row 2 — the active transcription's header:
 - There is no in-header model switcher; model selection lives in
   Settings → AI models only. If **no model is available**, the status bar
   shows a warning.
-- **Transcribe** — icon button with hover text. **Disabled** when no file is
+- **Transcribe** — icon button with hover text. Its icon shows captions; Start of
+  a live capture in Meeting and Recorder shows a record sign, and ▶ always means
+  playing audio. **Disabled** when no file is
   attached. Transcription runs to completion; safe cancellation is
   deferred to the isolated-worker design tracked by WP-87.
 - **Create MFU** — icon button with hover text. **Disabled** until a
@@ -200,7 +202,8 @@ Single line reflecting the transcription item's current state:
 Recorder uses the same shell, left library, and fixed top action vocabulary as
 Transcription and Meeting. The left column provides mode switching, search, open,
 new recording, rename, and confirmed deletion. The header keeps sidebar, new,
-Settings, title, status, **Start**, **Stop**, Prettify, Copy, Export, and
+Settings, title, status, **Start** (**Continue** on a completed recording),
+**Stop**, Prettify, Copy, Export, and
 Clear recording controls in the same positions as the other workspaces. Clear
 uses an eraser icon so it cannot be confused with deleting the library item.
 **Start** performs permission, model, system-default microphone, and caption-surface

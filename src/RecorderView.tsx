@@ -492,8 +492,8 @@ export function RecorderView({
         onDelete={() => ask("delete")}
       >
         <ActionIcon
-          icon="play"
-          label="Start"
+          icon="record"
+          label={active && !active.is_draft ? "Continue" : "Start"}
           onClick={() => void start()}
           disabled={!canStart}
         />

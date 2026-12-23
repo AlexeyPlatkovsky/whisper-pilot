@@ -430,7 +430,7 @@ describe("Recorder mode", () => {
     await user.click(
       await screen.findByRole("button", { name: "Open Voice note" }),
     );
-    await user.click(screen.getByRole("button", { name: "Start" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(ipc.startRecorderSession).toHaveBeenCalledWith(SESSION.id);
   });
@@ -446,7 +446,7 @@ describe("Recorder mode", () => {
       await screen.findByRole("button", { name: "Open Voice note" }),
     );
 
-    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Recover" })).toBeEnabled();
   });
 
@@ -530,7 +530,7 @@ describe("Recorder mode", () => {
     }
     const user = userEvent.setup();
     render(<Harness />);
-    const start = await screen.findByRole("button", { name: "Start" });
+    const start = await screen.findByRole("button", { name: "Continue" });
     await waitFor(() => expect(start).toBeEnabled());
     await user.click(start);
     await user.click(screen.getByRole("button", { name: "Transcription" }));
@@ -538,7 +538,7 @@ describe("Recorder mode", () => {
       screen.getByRole("button", { name: "Return to Recorder" }),
     );
 
-    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     await act(async () => resolvePermission("authorized"));
     await waitFor(() =>
       expect(ipc.startRecorderSession).toHaveBeenCalledOnce(),
@@ -706,7 +706,7 @@ describe("Recorder mode", () => {
       error: null,
     });
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Start" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled(),
     );
 
     act(() => {
@@ -719,7 +719,7 @@ describe("Recorder mode", () => {
         error: null,
       });
     });
-    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
 
     view.rerender(
       <RecorderView
@@ -729,7 +729,7 @@ describe("Recorder mode", () => {
         meetingTranscriptionActive
       />,
     );
-    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
 
     view.unmount();
     vi.mocked(ipc.getLiveCaptureSnapshot).mockResolvedValue({
@@ -747,7 +747,7 @@ describe("Recorder mode", () => {
     const user = userEvent.setup();
     renderRecorder();
 
-    const start = await screen.findByRole("button", { name: "Start" });
+    const start = await screen.findByRole("button", { name: "Continue" });
     await waitFor(() => expect(start).toBeEnabled());
     expect(ipc.requestMicrophonePermission).not.toHaveBeenCalled();
     await user.click(start);
@@ -1237,7 +1237,7 @@ describe("Recorder mode", () => {
     segment.textContent = "Corrected";
     fireEvent.input(segment);
 
-    await user.click(screen.getByRole("button", { name: "Start" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(ipc.startRecorderSession).not.toHaveBeenCalled();
     save.resolve({ ...FIRST_SEGMENT, text: "Corrected" });
