@@ -14,7 +14,7 @@ The unit of work in the file workspace is a **Transcription** (one source file; 
   **Transcriptions** list on the left, the active item's workspace on the right.
   Past work is always in reach; nothing is modal except confirmations and rename.
 - **One item in focus.** The right pane always shows exactly one item:
-  header, status bar, transcript, then MFU beneath it.
+  header, info bar, transcript, and the MFU beside it.
 - **Explicit, honest actions.** Transcription and MFU generation are **manual**
   (a button each) and long-running. While one runs, the UI is blocked and an
   indeterminate spinner with a live timer shows that work is continuing.
@@ -30,21 +30,17 @@ The unit of work in the file workspace is a **Transcription** (one source file; 
 ## Layout — the two-pane shell
 
 ```
-┌───────────────────────────────────────────────────────────────────────┐
-│ ◎◎◎  [⇤ panel]  [logo]                                  [⚙ settings]   │  ← header row 1 (traffic lights, fixed left controls, gear far right)
-├───────────────┬───────────────────────────────────────────────────────┤
-│  Transcriptions│  ⟨Transcription title⟩ [edit][copy][delete] [model ▾]  │  ← header row 2
-│  ───────────   │                                     [Transcribe][MFU]  │
-│  [+ New]       ├───────────────────────────────────────────────────────┤
-│                │  status bar: waiting / files / transcribing / done …   │  ← status bar
-│  • File A      ├───────────────────────────────────────────────────────┤
-│  • File B      │                                                        │
-│  • File C      │   transcript — one colored bubble per speaker (M2)     │  ← center (≈70–85% height)
-│    …           │                                                        │
-│                │                                                        │
-│                ├───────────────────────────────────────────────────────┤
-│                │   MFU section (15% empty · 30% when populated)         │  ← MFU (bottom of center)
-└───────────────┴───────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────┐
+│ ◎◎◎ (logo) [⇤][+][⚙] │ ⟨Title⟩ [✎][🗑]     [✓ status] [run][MFU][⧉][⤓][⌫] │  ← header
+├──────────────────────────────────────────────────────────────────────────┤
+│ Files: [folder] ⟨name ×⟩                          (language)  (duration) │  ← info bar
+├──────────────────────┬────────────────────────────────┬──────────────────┤
+│ [Transcr.|Meet.|Rec.]│  Transcript           [MFU ◉]  │  SUMMARY         │
+│ [search]             ├────────────────────────────────┤  DECISIONS       │
+│ • Item A             │                                │  ACTION ITEMS    │
+│ • Item B             │  one block per speaker or      │  OPEN QUESTIONS  │
+│ • Item C             │  paragraph                     │  PARTICIPANTS    │
+└──────────────────────┴────────────────────────────────┴──────────────────┘
 ```
 
 ### Left pane — Transcriptions list
@@ -80,41 +76,37 @@ not discard the active Recorder session or its visible transcript.
 
 ### Header controls (fixed, position never changes)
 
-Row 1 — global, laid out left-to-right immediately after the macOS window
-controls (close / minimize / zoom):
+All three modes have the same header, one row, left to right after the macOS
+window controls:
 
-- **Panel toggle** — hide/show the left pane. Sits directly after the traffic
-  lights; its position is fixed and it reflects toggled/untoggled state. The
-  pane **defaults open on every launch**; the collapsed/expanded choice does
-  not persist across restarts.
-- **App logo** — directly after the toggle (VoicePilot logo for now). Fixed
-  position; purely decorative.
-- **Settings gear** — a fixed control at the **far right** of row 1; opens the
-  **Settings** screen (models, appearance, app language).
+- **App logo** — folds the window into the floating bubble.
+- **Panel toggle** — hides or shows the left pane, which is open on every launch.
+- **New** (⌘N) — a new item of the current mode.
+- **Settings** (⌘,) — opens the Settings screen.
+- **Title** of the open item with **rename** and **delete**. A title that does
+  not fit is cut with an ellipsis and shown in full on hover. The window is at
+  least 1000 px wide; up to 1200 px the status takes only the width of its text,
+  so that the title has more room.
+- **Status** of the open item, with a timer and a percentage while it is worked on.
+- The actions of the mode, then **Craft MFU** (Recorder has **Prettify** instead), **Copy**,
+  **Save** and **Clear**. Clear removes the text and what was made from it, after
+  a confirmation, and keeps the item and its source file.
+- There is no model switcher here; models are chosen in Settings → AI models. If
+  **no model is available**, the status says so.
 
-Row 2 — the active transcription's header:
+The actions of Transcription:
 
-- **Transcription title** with three action buttons: **edit** (opens the rename
-  modal), **copy** (copies the full transcript to the clipboard and confirms
-  with a brief checked button state and "Copied!" toast), **delete**
-  (with confirmation — same as the list action).
-- **Clear transcription** removes the transcript and MFU after confirmation while
-  retaining the named item and its attached source file. It is unavailable
-  while derived content is empty or a conflicting operation is active.
-- There is no in-header model switcher; model selection lives in
-  Settings → AI models only. If **no model is available**, the status bar
-  shows a warning.
 - **Transcribe** — icon button with hover text. Its icon shows captions; Start of
   a live capture in Meeting and Recorder shows a record sign, and ▶ always means
   playing audio. **Disabled** when no file is
   attached. Transcription runs to completion; safe cancellation is
   deferred to the isolated-worker design tracked by WP-87.
 - **Create MFU** — icon button with hover text. **Disabled** until a
-  transcription has **finished** (mirrors the button inside the MFU section).
+  transcription has **finished**.
 
-### Status bar (directly under the header)
+### Status
 
-Single line reflecting the transcription item's current state:
+The header shows the state of the open Transcription:
 
 | State                | Shows                                                                                                                                                                                                                                        |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -127,8 +119,7 @@ Single line reflecting the transcription item's current state:
 
 ### Center — transcript
 
-- Fills the upper region of the right pane (≈70–85% height, complementing the
-  MFU section below).
+- Fills the pane between the list and the MFU panel.
 - **M2 (diarization included):** each speaker's turns render in a **colored
   bubble** — **10 predefined shades** cycled across speakers for the MVP —
   grouped and labelled by speaker (Спикер 1, Спикер 2, …).
@@ -190,7 +181,7 @@ Single line reflecting the transcription item's current state:
   width, the compact icon controls and one-row header stay available without a
   segment-count caption, so it does not overflow with the MFU panel open.
 - At the **right end** of that same actions cluster, a labelled **MFU**
-  switch (`role="switch"`, WP-96) shows or hides the MFU section. Defaults
+  switch (`role="switch"`, WP-96) shows or hides the MFU panel. Defaults
   **on**; the choice persists independently per screen (Transcription, Meeting)
   and survives restart. It never gates Craft MFU and remains available during
   live capture. Running **Create
@@ -304,19 +295,15 @@ Retina scaling, Stage Manager, sleep/wake, and monitor removal do not start or
 stop backend capture. The direct-DMG build uses transparency; an App Store build
 would retain the interaction in an opaque 120 px panel.
 
-### MFU section (bottom of the right pane)
+### MFU panel (right of the transcript)
 
-- **Empty (default):** occupies **15%** of the center height. Shows a **Create
-  MFU** button plus a small **"Create MFU"** label beneath it (the same action as
-  the header button; disabled until transcription has finished).
-- **Populated:** occupies **30%** of the center height. Shows the MFU **text**
-  only, with three icon actions (hover text) in the **top-right corner**:
-  **edit**, **copy**, **clear**.
-- MFU text is editable in place and auto-saves; **copy** places it on the
-  clipboard; **clear** empties the section (returns to the 15% empty state).
+- **Empty:** an invitation to run **Craft MFU** from the header, which is
+  disabled until there is a transcript.
+- **Populated:** Summary, Decisions, Action Items, Open Questions and
+  Participants, each edited in place and saved by itself.
 - When the MFU content is taller than its panel, it scrolls vertically in both
   Transcription and Meeting instead of clipping lower sections.
-- **Hidden:** the header **MFU** switch (see Center — transcript, WP-96) can
+- **Hidden:** the **MFU** switch of the transcript header (see Center — transcript, WP-96) can
   hide this section entirely regardless of empty/populated state, freeing its
   space for the transcript panel. Shown by default; the choice persists per
   screen. Running **Create MFU**/**Craft** while hidden reveals the section.
@@ -374,17 +361,17 @@ All choices persist across restarts.
 ### Create a Transcription (M2)
 
 1. Click **+ New transcription** → an empty item is created and selected.
-2. Attach an audio/video file → it appears in the status bar with an **×**. The
+2. Attach an audio/video file → it appears in the info bar with an **×**. The
    transcription title defaults to the file name (renamable any time).
 3. (Optional) pick the **model**. The language is detected from the audio — there
    is nothing to choose (ADR-012).
-4. Press **Transcribe** → the status bar shows an indeterminate spinner+timer
+4. Press **Transcribe** → the header shows an indeterminate spinner+timer
    across two phases: **transcribing**, then **identifying speakers** (diarization
    runs automatically — there is no separate diarize action). When speaker
    identification begins, the persisted transcript appears read-only; action
    controls stay blocked.
 5. On completion the transcript updates to **colored per-speaker
-   bubbles**; status bar shows **Finished**; **Create MFU** enables. Everything
+   bubbles**; the header shows **Finished**; **Create MFU** enables. Everything
    auto-saves to the library.
    - Transcription currently runs to completion. Safe cancellation is
      tracked separately in WP-87 as an isolated-worker process.
@@ -445,9 +432,9 @@ All choices persist across restarts.
 
 ### Create MFU (M3)
 
-1. After **Finished**, press **Create MFU** (header or MFU section).
-2. The whole UI blocks; the status bar shows a spinner + live timer.
-3. On completion the MFU text renders in the section (grows to 30%), editable,
+1. After **Finished**, press **Create MFU** in the header.
+2. The whole UI blocks; the header shows a spinner + live timer.
+3. On completion the MFU text renders in the section editable,
    copyable, clearable.
 
 ### Export (M2)
@@ -461,15 +448,15 @@ All choices persist across restarts.
 
 - **No transcription selected** — right pane empty with a prompt; only
   **+ New transcription** is meaningful.
-- **Empty transcription, waiting for file** — status bar prompts to attach;
+- **Empty transcription, waiting for file** — the info bar prompts to attach;
   Transcribe disabled.
-- **File attached** — status bar lists the file with ×; Transcribe enabled.
+- **File attached** — the info bar lists the file with ×; Transcribe enabled.
 - **Transcribing** — UI blocked; indeterminate spinner+timer.
 - **Transcription error** — a banner with the `AppError` message (unreadable file,
   model missing); the transcription item is otherwise unchanged.
 - **Finished** — transcript populated; Create MFU enabled.
 - **Creating MFU** — whole UI blocked; spinner+timer; no cancel.
-- **MFU populated** — MFU section at 30% with edit/copy/clear.
+- **MFU populated** — the five sections are shown in the MFU panel, editable.
 - **Source file missing** — the transcription item opens; Transcribe disabled with an
   explanatory detail; transcript/MFU remain editable.
 - **No model available** — status-bar warning; the Settings → AI models
@@ -520,7 +507,7 @@ All choices persist across restarts.
   that phrase. The phrase that is heard is highlighted.
 - **Speaker bubbles (M2)** — 10 predefined shades cycled across speakers; a
   speaker's inline rename applies everywhere for that speaker.
-- **MFU section** — edit in place (auto-saved); copy to clipboard; clear resets
+- **MFU panel** — edit in place (auto-saved); copy to clipboard; clear resets
   to empty. Generation is manual and UI-blocking.
 - **Rename** — Transcription, Meeting, and Recorder use the same modal,
   ≤120 chars, non-empty, Save/Cancel.

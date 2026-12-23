@@ -133,6 +133,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--wp-space-sm);
   height: var(--wp-header-height);
   /* No left padding: the left group must start at x=0 so its 300px width and
      right-aligned action group line up with the sidebar column below. */
@@ -284,6 +285,7 @@ body {
   align-items: center;
   justify-content: flex-end; /* content right-aligned within the pill */
   gap: 8px;
+  /* Keeps the icons in place while the status changes. */
   min-width: 132px;
   height: 32px;
   padding: 0 var(--wp-space-sm);
@@ -293,6 +295,13 @@ body {
   font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap;
+}
+
+/* In a narrow window the title needs that room more. */
+@media (max-width: 1200px) {
+  .wp-status {
+    min-width: 0;
+  }
 }
 
 .wp-status-label {

@@ -99,7 +99,9 @@ export function LibraryHeader({
         </div>
 
         <div className="wp-title-group">
-          <h1 className="wp-title">{title}</h1>
+          <h1 className="wp-title" title={title}>
+            {title}
+          </h1>
           <button
             type="button"
             className="wp-icon-btn wp-icon-btn--ghost"
