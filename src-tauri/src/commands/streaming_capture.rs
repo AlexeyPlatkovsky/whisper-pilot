@@ -48,6 +48,11 @@ pub(super) async fn start(
         None => streaming::create_streaming_session(&app_support_dir, now_ms()?)?,
     };
     let generation = live_capture::begin(&app, id, LiveCaptureSource::Streaming)?;
+    let meeting = LiveMeeting {
+        app: app.clone(),
+        id,
+        generation,
+    };
     let opened = match open_capture(&app, state, &app_support_dir, id, generation).await {
         Ok(opened) => opened,
         Err(error) => {
@@ -55,6 +60,7 @@ pub(super) async fn start(
                 log::error!("Meeting {id}: its status could not be saved: {status_error}");
             }
             live_capture::abandon_start(&app, generation, &error);
+            meeting.announce_end();
             return Err(error);
         }
     };
@@ -69,11 +75,6 @@ pub(super) async fn start(
             opened.resume.last_persisted_end_ms,
         )
     });
-    let meeting = LiveMeeting {
-        app: app.clone(),
-        id,
-        generation,
-    };
     let worker = meeting.clone();
     tauri::async_runtime::spawn_blocking(move || {
         worker.run(&app_support_dir, results_rx, decoder, claim)
