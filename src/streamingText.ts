@@ -70,15 +70,6 @@ export function plainTranscript(windows: StreamingWindow[]): string {
   return windows.map(windowText).join(" ").replace(/\s+/g, " ").trim();
 }
 
-export function toMarkdown(title: string, text: string): string {
-  return `# ${title}\n\n${text}\n`;
-}
-
-export function fileNameFor(title: string): string {
-  const slug = title.replace(/[^\w\- ]+/g, "").trim();
-  return `${slug || "meeting"}.md`;
-}
-
 // --- WP-103: per-window Live Translation entries & display -----------------
 // Translation moved from one entry per *paragraph* (WP-93/WP-94/WP-100) to
 // one entry per *window*, keyed by that window's own `window_index`. These
@@ -179,4 +170,12 @@ export function paragraphTranslatedText(
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** In the order in which they were first heard. */
+export function detectedLanguages(windows: StreamingWindow[]): string[] {
+  const languages = windows
+    .filter(({ outcome_ok, language }) => outcome_ok && language !== "auto")
+    .map(({ language }) => language);
+  return [...new Set(languages)];
 }

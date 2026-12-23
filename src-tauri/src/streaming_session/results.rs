@@ -2,9 +2,8 @@
 
 use super::{WindowResult, WindowResultKind};
 use std::collections::VecDeque;
-use std::sync::mpsc::{RecvError, RecvTimeoutError, SendError, TryRecvError};
+use std::sync::mpsc::{RecvError, SendError};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
 
 /// Durable Meeting windows wait for the persistence worker only up to this
 /// fixed bound. A full queue terminates the session explicitly: retaining an
@@ -52,28 +51,10 @@ pub struct ResultReceiver {
     inner: Arc<ResultQueue>,
 }
 
-pub struct ResultTryIter<'a> {
-    receiver: &'a ResultReceiver,
-}
-
 impl ResultSender {
-    /// Sends a committed result or gap without blocking the decoder. It also
-    /// invalidates the current provisional revision for that live boundary.
+    /// Queues a result without blocking the decoder. It replaces a partial
+    /// text that still waits, so text that is already final never does.
     pub fn send(&self, result: WindowResult) -> std::result::Result<(), SendError<WindowResult>> {
-        self.enqueue_committed(result)
-    }
-
-    pub(super) fn send_partial(
-        &self,
-        result: WindowResult,
-    ) -> std::result::Result<(), SendError<WindowResult>> {
-        self.enqueue_partial(result)
-    }
-
-    fn enqueue_committed(
-        &self,
-        result: WindowResult,
-    ) -> std::result::Result<(), SendError<WindowResult>> {
         let mut state = self
             .inner
             .state
@@ -82,17 +63,12 @@ impl ResultSender {
         if !state.receiver_alive {
             return Err(SendError(result));
         }
-        // One revision is enough. Removing it before queuing a committed item
-        // makes final results lossless even while UI delivery is delayed.
         state
             .results
             .retain(|queued| queued.kind != WindowResultKind::Partial);
-        let committed_count = state
-            .results
-            .iter()
-            .filter(|queued| queued.kind != WindowResultKind::Partial)
-            .count();
-        if committed_count >= COMMITTED_RESULT_QUEUE_CAPACITY {
+        if result.kind != WindowResultKind::Partial
+            && state.results.len() >= COMMITTED_RESULT_QUEUE_CAPACITY
+        {
             state.terminal_error = Some(ResultQueueTerminalError::CommittedCapacityExceeded);
             // Closing the delivery side makes every decoder sender return
             // immediately. The receiver still drains accepted windows before
@@ -101,26 +77,6 @@ impl ResultSender {
             self.inner.ready.notify_all();
             return Err(SendError(result));
         }
-        state.results.push_back(result);
-        self.inner.ready.notify_one();
-        Ok(())
-    }
-
-    fn enqueue_partial(
-        &self,
-        result: WindowResult,
-    ) -> std::result::Result<(), SendError<WindowResult>> {
-        let mut state = self
-            .inner
-            .state
-            .lock()
-            .expect("result queue mutex poisoned");
-        if !state.receiver_alive {
-            return Err(SendError(result));
-        }
-        state
-            .results
-            .retain(|queued| queued.kind != WindowResultKind::Partial);
         state.results.push_back(result);
         self.inner.ready.notify_one();
         Ok(())
@@ -187,68 +143,14 @@ impl ResultReceiver {
         }
     }
 
-    pub fn recv_timeout(
-        &self,
-        timeout: Duration,
-    ) -> std::result::Result<WindowResult, RecvTimeoutError> {
+    #[cfg(test)]
+    pub(super) fn try_recv(&self) -> Option<WindowResult> {
         let mut state = self
             .inner
             .state
             .lock()
             .expect("result queue mutex poisoned");
-        let deadline = Instant::now() + timeout;
-        loop {
-            if let Some(result) = state.results.pop_front() {
-                return Ok(result);
-            }
-            if state.sender_count == 0 || !state.receiver_alive {
-                return Err(RecvTimeoutError::Disconnected);
-            }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(RecvTimeoutError::Timeout);
-            }
-            let (next, wait) = self
-                .inner
-                .ready
-                .wait_timeout(state, remaining)
-                .expect("result queue mutex poisoned");
-            state = next;
-            if wait.timed_out() && state.results.is_empty() {
-                return if state.sender_count == 0 || !state.receiver_alive {
-                    Err(RecvTimeoutError::Disconnected)
-                } else {
-                    Err(RecvTimeoutError::Timeout)
-                };
-            }
-        }
-    }
-
-    pub fn try_recv(&self) -> std::result::Result<WindowResult, TryRecvError> {
-        let mut state = self
-            .inner
-            .state
-            .lock()
-            .expect("result queue mutex poisoned");
-        if let Some(result) = state.results.pop_front() {
-            Ok(result)
-        } else if state.sender_count == 0 || !state.receiver_alive {
-            Err(TryRecvError::Disconnected)
-        } else {
-            Err(TryRecvError::Empty)
-        }
-    }
-
-    pub fn try_iter(&self) -> ResultTryIter<'_> {
-        ResultTryIter { receiver: self }
-    }
-}
-
-impl Iterator for ResultTryIter<'_> {
-    type Item = WindowResult;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.receiver.try_recv().ok()
+        state.results.pop_front()
     }
 }
 

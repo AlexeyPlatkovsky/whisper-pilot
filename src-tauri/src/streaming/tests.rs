@@ -158,7 +158,7 @@ fn a_meeting_recorded_with_the_removed_cloud_engine_opens_and_resumes_locally() 
         )
         .expect("append window");
     store.mark_stopped(id, 300).expect("stop");
-    rusqlite::Connection::open(crate::store::shared_database_path(temp.path()))
+    rusqlite::Connection::open(crate::db::path(temp.path()))
         .expect("open legacy database")
         .execute_batch(&format!(
             "CREATE TABLE streaming_session_configuration (
@@ -344,6 +344,7 @@ fn open_streaming_session_includes_notes_when_present() {
             action_items: "Actions.".to_string(),
             open_questions: "Questions.".to_string(),
             participants: "Alex".to_string(),
+            outdated: false,
         })
     );
 }
@@ -497,6 +498,7 @@ fn streaming_session_dto_round_trips_through_the_ipc_json_contract() {
             action_items: "Actions.".to_string(),
             open_questions: "Questions.".to_string(),
             participants: "Alex".to_string(),
+            outdated: false,
         }),
         prettified_text: Some("Cleaned transcript.".to_string()),
         translation_enabled: false,
@@ -551,10 +553,23 @@ fn ensure_translation_request_is_valid_accepts_a_well_formed_request() {
     assert!(result.is_ok());
 }
 
+/// A meeting with Live Translation on and these phrases.
+fn translated_session(dir: &Path, phrases: &[(i64, &str)]) -> StreamingSessionId {
+    let id = create_streaming_session(dir, 100).expect("create");
+    let store = StreamingStore::open(dir).expect("open store");
+    for (index, text) in phrases {
+        store
+            .append_window(id, &ok_window(*index, text), 200)
+            .expect("append phrase");
+    }
+    set_streaming_translation_enabled(dir, id, true).expect("enable translation");
+    id
+}
+
 #[test]
 fn translate_and_store_persists_on_success_and_returns_translated_text() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет, мир.")]);
 
     let translated = translate_and_store(
         temp.path(),
@@ -581,7 +596,7 @@ fn translate_and_store_persists_on_success_and_returns_translated_text() {
 #[test]
 fn translate_and_store_writes_no_row_when_translation_is_rejected() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет, мир.")]);
 
     let result = translate_and_store(
         temp.path(),
@@ -605,7 +620,7 @@ fn translate_and_store_writes_no_row_when_translation_is_rejected() {
 #[test]
 fn translate_and_store_overwrites_rather_than_duplicates_for_the_same_window_index() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет, мир.")]);
 
     translate_and_store(
         temp.path(),
@@ -643,7 +658,7 @@ fn translate_and_store_overwrites_rather_than_duplicates_for_the_same_window_ind
 #[test]
 fn translate_and_store_passes_context_through_to_translate() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет, мир.")]);
     let mut received_context: Option<String> = None;
 
     translate_and_store(
@@ -672,7 +687,7 @@ fn translate_and_store_passes_context_through_to_translate() {
 #[test]
 fn translate_and_store_passes_no_context_when_absent() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет, мир.")]);
     let mut received_context: Option<String> = Some("sentinel".to_string());
 
     translate_and_store(
@@ -714,7 +729,7 @@ fn production_translation_does_not_persist_after_toggle_cancellation() {
         .expect("append source");
     set_streaming_translation_enabled(temp.path(), id, true).expect("enable translation");
 
-    let error = translate_and_store_if_current(
+    let error = translate_and_store(
         temp.path(),
         id,
         0,
@@ -755,7 +770,7 @@ fn production_translation_does_not_persist_after_source_revision() {
         .expect("append source");
     set_streaming_translation_enabled(temp.path(), id, true).expect("enable translation");
 
-    let error = translate_and_store_if_current(
+    let error = translate_and_store(
         temp.path(),
         id,
         0,
@@ -808,7 +823,7 @@ fn production_translation_rejects_failed_windows_before_inference() {
     set_streaming_translation_enabled(temp.path(), id, true).expect("enable translation");
 
     let failed_called = std::cell::Cell::new(false);
-    let result = translate_and_store_if_current(
+    let result = translate_and_store(
         temp.path(),
         id,
         0,
@@ -850,7 +865,7 @@ fn production_translation_rejects_mismatched_windows_before_inference() {
     set_streaming_translation_enabled(temp.path(), id, true).expect("enable translation");
 
     let mismatch_called = std::cell::Cell::new(false);
-    let result = translate_and_store_if_current(
+    let result = translate_and_store(
         temp.path(),
         id,
         0,
@@ -887,7 +902,7 @@ fn list_streaming_translations_returns_empty_when_none_are_stored() {
 #[test]
 fn list_streaming_translations_returns_persisted_rows_with_source_text() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет, мир.")]);
     translate_and_store(
         temp.path(),
         id,
@@ -915,7 +930,7 @@ fn list_streaming_translations_returns_persisted_rows_with_source_text() {
 #[test]
 fn list_streaming_translations_orders_by_window_index() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(5, "Second."), (0, "First.")]);
     translate_and_store(
         temp.path(),
         id,
@@ -950,7 +965,7 @@ fn list_streaming_translations_orders_by_window_index() {
 #[test]
 fn list_streaming_translations_scopes_by_target_language() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет.")]);
     translate_and_store(
         temp.path(),
         id,
@@ -962,9 +977,16 @@ fn list_streaming_translations_scopes_by_target_language() {
         |_, _, _| Ok("Hi.".to_string()),
     )
     .expect("translate en");
-    translate_and_store(temp.path(), id, 0, "ru", "Hi.", None, 1_000, |_, _, _| {
-        Ok("Привет.".to_string())
-    })
+    translate_and_store(
+        temp.path(),
+        id,
+        0,
+        "ru",
+        "Привет.",
+        None,
+        1_000,
+        |_, _, _| Ok("Привет.".to_string()),
+    )
     .expect("translate ru");
 
     let en_rows = list_streaming_translations(temp.path(), id, "en").expect("list en translations");
@@ -1016,7 +1038,7 @@ fn streaming_translation_dto_round_trips() {
 #[test]
 fn translate_and_store_and_list_use_window_index_naming_end_to_end() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(7, "Привет, мир.")]);
 
     let translated = translate_and_store(
         temp.path(),
@@ -1127,4 +1149,85 @@ fn streaming_session_dto_round_trips_with_translation_enabled() {
         serde_json::from_value(json).expect("deserialize streaming session DTO");
 
     assert_eq!(round_tripped, original);
+}
+
+#[test]
+fn a_meeting_that_is_capturing_cannot_be_deleted() {
+    let temp = tempfile::tempdir().expect("temporary app-support directory");
+    let id = create_streaming_session(temp.path(), 1).expect("create");
+    StreamingStore::open(temp.path())
+        .unwrap()
+        .mark_active(id, 2)
+        .unwrap();
+
+    let error = delete_streaming_session(temp.path(), id).expect_err("must be refused");
+
+    assert!(matches!(error, AppError::Capture(_)));
+    open_streaming_session(temp.path(), id).expect("still there");
+}
+
+/// A stopped meeting with one phrase, an accepted Prettify text and an MFU.
+fn meeting_with_derived_text(app_support_dir: &Path) -> StreamingSessionId {
+    let id = create_streaming_session(app_support_dir, 100).expect("create");
+    let store = StreamingStore::open(app_support_dir).expect("open");
+    store
+        .append_window(id, &spoken_window(0, "First part."), 200)
+        .expect("append");
+    store.upsert_prettified(id, "First part, cleaned.").unwrap();
+    store
+        .upsert_mfu(&crate::streaming_store::StreamingMfu {
+            session_id: id,
+            summary: "First part".into(),
+            decisions: String::new(),
+            action_items: String::new(),
+            open_questions: String::new(),
+            participants: String::new(),
+        })
+        .unwrap();
+    id
+}
+
+fn spoken_window(window_index: i64, text: &str) -> NewStreamingWindow {
+    NewStreamingWindow {
+        window_index,
+        start_ms: window_index * 7_000,
+        end_ms: (window_index + 1) * 7_000,
+        text: text.into(),
+        language: "en".into(),
+        outcome_ok: true,
+    }
+}
+
+#[test]
+fn a_resume_without_new_speech_keeps_the_derived_text() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let id = meeting_with_derived_text(temp.path());
+
+    resume_streaming_session(temp.path(), id, 300).expect("resume");
+    let store = StreamingStore::open(temp.path()).expect("open");
+    store
+        .append_window(id, &spoken_window(1, " "), 400)
+        .expect("append silence");
+
+    let dto = open_streaming_session(temp.path(), id).expect("open");
+    assert_eq!(dto.prettified_text.as_deref(), Some("First part, cleaned."));
+    assert!(!dto.mfu.expect("mfu").outdated);
+}
+
+#[test]
+fn new_speech_after_a_resume_drops_prettify_and_marks_the_mfu_outdated() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let id = meeting_with_derived_text(temp.path());
+
+    resume_streaming_session(temp.path(), id, 300).expect("resume");
+    let store = StreamingStore::open(temp.path()).expect("open");
+    store
+        .append_window(id, &spoken_window(1, "Second part."), 400)
+        .expect("append speech");
+
+    let dto = open_streaming_session(temp.path(), id).expect("open");
+    assert_eq!(dto.prettified_text, None);
+    let mfu = dto.mfu.expect("the summary of the first part is kept");
+    assert_eq!(mfu.summary, "First part");
+    assert!(mfu.outdated);
 }

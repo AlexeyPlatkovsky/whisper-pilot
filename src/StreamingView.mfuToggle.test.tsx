@@ -35,6 +35,7 @@ vi.mock("./ipc", () => ({
   revertStreamingPrettify: vi.fn(),
   translateStreamingWindow: vi.fn(),
   listStreamingTranslations: vi.fn(async () => []),
+  onModelsChanged: vi.fn(async () => () => {}),
   setStreamingTranslationEnabled: vi.fn(),
   setStreamingTranslationTargetLanguage: vi.fn(),
   onStreamingWindow: vi.fn(async () => () => {}),

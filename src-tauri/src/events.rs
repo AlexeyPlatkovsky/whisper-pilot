@@ -3,10 +3,6 @@
 
 use serde::Serialize;
 
-/// Authoritative live-capture lifecycle snapshot. Every renderer reconciles
-/// these by `revision`, so a delayed event cannot overwrite newer state.
-pub(crate) type LiveCaptureStateEvent = crate::live_capture::LiveCaptureSnapshot;
-
 #[cfg(target_os = "macos")]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct RecorderPartialEvent {
@@ -85,9 +81,8 @@ pub(crate) struct StreamingSourcesEvent {
     pub(crate) system_audio: bool,
 }
 
-/// Emitted once the decode loop ends (`streaming_session_ended`) — either
-/// because `stop_streaming_session` dropped the capture, or (not yet
-/// possible in v1: no auto-timeout) it ended on its own.
+/// Emitted once the decode loop has ended, after Stop or a failure, and the
+/// final status is saved (`streaming_session_ended`).
 #[cfg(target_os = "macos")]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct StreamingSessionEndedEvent {

@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-227
+title: A half-deleted model is not selected
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T15:17:11Z'
+updated_at: '2026-12-23T15:17:14Z'
+parent_id: WP-154
+description: 'Goal: a deletion that fails halfway must not leave the model in use. DoD: the selection of speech and speaker models is taken back first, and Settings reads the state again after a failure.'

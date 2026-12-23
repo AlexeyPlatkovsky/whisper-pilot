@@ -1,49 +1,55 @@
+import { NO_POLISHING } from "./RecorderView";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   clearMeeting,
   createMeeting,
   deleteMeeting,
   generateMfu,
-  getLiveCaptureSnapshot,
   getSettings,
   setSetting,
   listMeetings,
-  listTaskModels,
-  openFileDialog,
-  setMeetingSource,
+  listTranscriptPhrases,
+  nameSpeaker,
   transcribeMeeting,
   diarizeMeeting,
-  onLiveCaptureState,
   onOpenRecorderWorkspace,
-  saveTextDialog,
   renameMeeting,
   type Meeting as PersistedMeeting,
   type MeetingSummary,
   type MeetingMfu,
   type Segment,
-  type LiveCaptureSnapshot,
 } from "./ipc";
-import {
-  isLiveCaptureActive,
-  reconcileLiveCaptureSnapshot,
-} from "./liveCaptureState";
+import { isLiveCaptureActive } from "./liveCaptureState";
 import { AppModeView } from "./AppModeView";
 import { applyTheme, type Theme } from "./theme";
 import { applyStatusColors, parseStatusColors } from "./statusColors";
 import { formatDuration } from "./format";
-import { MeetingDialogs } from "./MeetingDialogs";
+import { Icon } from "./Icon";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { LibraryDialogs, type LibraryDialog } from "./LibraryDialogs";
 import { TranscriptionWorkspace } from "./TranscriptionWorkspace";
 import { speakerLabel } from "./speakerColors";
 import { toSummary } from "./meetingUtils";
-import { resolveMeetingStatus, type MeetingStatusView } from "./meetingStatus";
+import { resolveMeetingStatus } from "./meetingStatus";
+import type { StatusView } from "./status";
+import { useModelAvailability } from "./useModelAvailability";
 import { useMeetingAutosave } from "./useMeetingAutosave";
+import { useFileDrop } from "./useFileDrop";
+import { useMeetingSource } from "./useMeetingSource";
 import { useMeetingSelection } from "./useMeetingSelection";
 import { useTranscriptionEvents } from "./useTranscriptionEvents";
 import {
-  renderForExport,
-  exportFileExtension,
+  copyContent,
+  saveExport,
+  transcriptionText,
   type ExportFileType,
 } from "./export";
+import { useElapsedOf } from "./useElapsedSeconds";
+import { useIpcListeners } from "./useIpcListeners";
+import { useLiveCapture } from "./useLiveCapture";
+import { useMenuCommand } from "./useMenuCommand";
+import { NO_JOBS } from "./useStreamingScreen";
+
 export function App() {
   const [status, setStatus] = useState<
     { kind: "idle" } | { kind: "error"; message: string }
@@ -54,45 +60,24 @@ export function App() {
   const [isStreamingOpen, setIsStreamingOpen] = useState(false);
   const [isRecorderOpen, setIsRecorderOpen] = useState(false);
   const [recorderStartPending, setRecorderStartPending] = useState(false);
-  const [liveCaptureSnapshot, setLiveCaptureSnapshot] =
-    useState<LiveCaptureSnapshot | null>(null);
-  const isStreamingActive =
-    liveCaptureSnapshot === null || isLiveCaptureActive(liveCaptureSnapshot);
+  const recorderPolishing = useState(NO_POLISHING);
+  const streamingJobsRef = useRef(NO_JOBS);
+  const capture = useLiveCapture();
+  const isStreamingActive = capture === null || isLiveCaptureActive(capture);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [elapsed, setElapsed] = useState(0);
-  const [transcriptionModelReady, setTranscriptionModelReady] = useState<
-    boolean | null
-  >(null);
-  const [llmModelReady, setLlmModelReady] = useState<boolean | null>(null);
+  const modelReady = useModelAvailability(isSettingsOpen);
   const [mfu, setMfu] = useState<MeetingMfu | null>(null);
-  const [speakerLabels, setSpeakerLabels] = useState<Record<number, string>>(
-    {},
-  );
   const [meetingSummaries, setMeetingSummaries] = useState<MeetingSummary[]>(
     [],
   );
-  const [meetingSearch, setMeetingSearch] = useState("");
   const [activeMeeting, setActiveMeeting] = useState<PersistedMeeting | null>(
     null,
   );
   const [editingSegmentIndex, setEditingSegmentIndex] = useState<number | null>(
     null,
   );
-  const filteredMeetingSummaries = useMemo(() => {
-    const query = meetingSearch.trim().toLocaleLowerCase();
-    if (query.length < 3) return meetingSummaries;
-    return meetingSummaries.filter((meeting) =>
-      meeting.title.toLocaleLowerCase().includes(query),
-    );
-  }, [meetingSearch, meetingSummaries]);
-  const [renameTarget, setRenameTarget] = useState<Pick<
-    PersistedMeeting,
-    "id" | "title"
-  > | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  const [renameError, setRenameError] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<MeetingSummary | null>(null);
-  const [clearPending, setClearPending] = useState(false);
+  const [dialog, setDialog] = useState<LibraryDialog | null>(null);
+  const [isRepeatPending, setIsRepeatPending] = useState(false);
   const [diarizationWarning, setDiarizationWarning] = useState<string | null>(
     null,
   );
@@ -110,10 +95,9 @@ export function App() {
   const isGeneratingMfu = generatingMfuId !== null;
   const [diarizingId, setDiarizingId] = useState<number | null>(null);
   const isDiarizing = diarizingId !== null;
-  const [diarizationModelReady, setDiarizationModelReady] = useState<
-    boolean | null
-  >(null);
   const libraryRevisionRef = useRef(0);
+  const speakerNames = activeMeeting?.speaker_names;
+
   const {
     activeMeetingIdRef,
     meetingOpenGenerationRef,
@@ -126,22 +110,18 @@ export function App() {
     setFileName,
     setSegments,
     setEditingSegmentIndex,
-    setSpeakerLabels,
     setStatus,
     setMfu,
     setMeetingSummaries,
+    flushMeetingWrites: (id) => flushMeetingWrites(id),
   });
   useTranscriptionEvents({
     transcribingId,
     activeMeetingIdRef,
+    applyActiveMeeting,
+    upsertSummary,
     setTranscribingPhase,
     setTranscribingProgress,
-    setActiveMeeting,
-    setFileName,
-    setSegments,
-    setSpeakerLabels,
-    setMfu,
-    upsertSummary,
   });
   const { editSegment, editMfuField, flushMeetingWrites } = useMeetingAutosave({
     activeMeetingId: activeMeeting?.id,
@@ -151,104 +131,14 @@ export function App() {
     setSegments,
     onError: (message) => setStatus({ kind: "error", message }),
   });
-  // Subscribe before reading the snapshot. Revision reconciliation closes the
-  // event-between-listen-and-query race and keeps Settings locked even when
-  // StreamingView is unmounted.
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    const applySnapshot = (incoming: LiveCaptureSnapshot) => {
-      if (!cancelled) {
-        setLiveCaptureSnapshot((current) =>
-          reconcileLiveCaptureSnapshot(current, incoming),
-        );
-      }
-    };
-    void (async () => {
-      try {
-        const stopListening = await onLiveCaptureState(applySnapshot);
-        if (cancelled) {
-          stopListening();
-          return;
-        }
-        unlisten = stopListening;
-        applySnapshot(await getLiveCaptureSnapshot());
-      } catch {
-        // A failed lifecycle query does not manufacture an idle state. The
-        // native coordinator remains authoritative and can recover on event.
-      }
-    })();
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, []);
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    void onOpenRecorderWorkspace(() => {
-      setIsSettingsOpen(false);
-      setIsStreamingOpen(false);
-      setIsRecorderOpen(true);
-    })
-      .then((stop) => {
-        if (cancelled) stop();
-        else unlisten = stop;
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (
-      transcribingId === null &&
-      generatingMfuId === null &&
-      diarizingId === null
-    )
-      return;
-    setElapsed(0);
-    const id = setInterval(() => setElapsed((e) => e + 1), 1000);
-    return () => clearInterval(id);
-  }, [transcribingId, generatingMfuId, diarizingId]);
-
-  const refreshModelAvailability = useCallback(async () => {
-    try {
-      const models = await listTaskModels();
-      const settings = await getSettings();
-      const transcriptionId =
-        settings.active_model_transcription ?? "transcription";
-      const transcription = models.find((m) => m.id === transcriptionId);
-      setTranscriptionModelReady(transcription?.downloaded ?? false);
-      const llmId = settings.active_model_llm;
-      if (llmId) {
-        const llm = models.find((m) => m.id === llmId);
-        setLlmModelReady(llm?.downloaded ?? false);
-      } else {
-        setLlmModelReady(false);
-      }
-      const diarizationVariant = settings.active_model_diarization;
-      if (diarizationVariant && diarizationVariant !== "none") {
-        const diarization = models.find(
-          (m) => m.id === `diarization-${diarizationVariant}`,
-        );
-        setDiarizationModelReady(diarization?.downloaded ?? false);
-      } else {
-        setDiarizationModelReady(false);
-      }
-    } catch {
-      setTranscriptionModelReady(false);
-      setLlmModelReady(false);
-      setDiarizationModelReady(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshModelAvailability();
-  }, [refreshModelAvailability]);
-
+  useIpcListeners(() => [
+    () =>
+      onOpenRecorderWorkspace(() => {
+        setIsSettingsOpen(false);
+        setIsStreamingOpen(false);
+        setIsRecorderOpen(true);
+      }),
+  ]);
   const refreshExportFileType = useCallback(async () => {
     try {
       const settings = await getSettings();
@@ -311,19 +201,36 @@ export function App() {
       meetingOpenGenerationRef.current += 1;
     };
   }, [applyActiveMeeting, meetingOpenGenerationRef, openSelectedMeeting]);
-  function resolveSpeakerLabel(speakerId: number): string {
-    return speakerLabels[speakerId] ?? speakerLabel(speakerId);
-  }
+  const resolveSpeakerLabel = useCallback(
+    (speakerId: number) => speakerNames?.[speakerId] ?? speakerLabel(speakerId),
+    [speakerNames],
+  );
 
-  function renameSpeaker(speakerId: number, newLabel: string) {
-    setSpeakerLabels((prev) => ({ ...prev, [speakerId]: newLabel }));
+  async function renameSpeaker(speakerId: number, name: string) {
+    if (!activeMeeting) return;
+    const id = activeMeeting.id;
+    try {
+      const { speaker_names } = await nameSpeaker(id, speakerId, name);
+      // Only the names: the editor may hold text that is not saved yet.
+      setActiveMeeting((current) =>
+        current?.id === id ? { ...current, speaker_names } : current,
+      );
+    } catch (error) {
+      if (activeMeetingIdRef.current === id)
+        setStatus({ kind: "error", message: String(error) });
+    }
   }
 
   // The single rendering both export-to-file and the header copy button use,
   // so the two can never drift apart (WP-15).
-  const exportText = useMemo(
-    () => renderForExport(exportFileType, segments, mfu, resolveSpeakerLabel),
-    [exportFileType, segments, mfu, speakerLabels],
+  const exportDocument = useMemo(
+    () => ({
+      title: activeMeeting?.title ?? "",
+      text: transcriptionText(exportFileType, segments, resolveSpeakerLabel),
+      mfu,
+      cues: [],
+    }),
+    [activeMeeting?.title, exportFileType, segments, mfu, resolveSpeakerLabel],
   );
 
   const durationLabel = useMemo(() => {
@@ -331,31 +238,30 @@ export function App() {
     return formatDuration(segments[segments.length - 1].end_ms);
   }, [segments]);
 
-  // Selecting a file only attaches it to the active meeting; transcription is
-  // a separate, explicit action (the Transcribe button).
-  async function handleChooseFile() {
-    if (!activeMeeting || isDiarizing) return;
-    try {
-      const path = await openFileDialog();
-      if (!path) return;
-      const meeting = await setMeetingSource(activeMeeting.id, path);
-      applyActiveMeeting(meeting);
-      upsertSummary(meeting);
-    } catch (e) {
-      setStatus({ kind: "error", message: String(e) });
-    }
+  function handleTranscribeRequest() {
+    if (hasTranscript) setIsRepeatPending(true);
+    else void handleTranscribe();
+  }
+
+  function handleReplaceConfirmed() {
+    if (source.replacement !== null) return source.confirmReplacement();
+    setIsRepeatPending(false);
+    void handleTranscribe();
   }
 
   async function handleTranscribe() {
     if (isStreamingActive || !activeMeeting?.source_path) return;
     const id = activeMeeting.id;
+    const previous = segments;
     try {
       setTranscribingId(id);
       setTranscribingPhase("transcribing");
       setTranscribingProgress(0);
       setStatus({ kind: "idle" });
-      setSegments([]);
-      setSpeakerLabels({});
+      // A debounced edit must not land on top of the new transcript.
+      await flushMeetingWrites(id);
+      // Another item may have been opened while the save was in flight.
+      if (activeMeetingIdRef.current === id) setSegments([]);
       const { meeting, diarization_warning } = await transcribeMeeting(id);
       upsertSummary(meeting);
       // The user may have opened another meeting while this ran; the result
@@ -369,8 +275,11 @@ export function App() {
       // The same rule on the way out: a failure belongs to the meeting that
       // was transcribing. Reporting it against whatever the user has opened
       // since would blame a meeting that never ran.
-      if (activeMeetingIdRef.current === id)
+      if (activeMeetingIdRef.current === id) {
+        // Nothing was saved, so the previous transcript is still the stored one.
+        setSegments(previous);
         setStatus({ kind: "error", message: String(e) });
+      }
     } finally {
       setTranscribingProgress(null);
       setTranscribingId(null);
@@ -386,6 +295,7 @@ export function App() {
     try {
       setGeneratingMfuId(id);
       setStatus({ kind: "idle" });
+      await flushMeetingWrites(id);
       const meeting = await generateMfu(id);
       upsertSummary(meeting);
       if (activeMeetingIdRef.current === meeting.id) {
@@ -408,6 +318,7 @@ export function App() {
     try {
       setDiarizingId(id);
       setStatus({ kind: "idle" });
+      await flushMeetingWrites(id);
       const { meeting, diarization_warning } = await diarizeMeeting(id);
       upsertSummary(meeting);
       if (activeMeetingIdRef.current === meeting.id) {
@@ -422,18 +333,7 @@ export function App() {
     }
   }
 
-  async function handleRemoveFile() {
-    if (!activeMeeting || isDiarizing) return;
-    try {
-      const meeting = await setMeetingSource(activeMeeting.id, null);
-      applyActiveMeeting(meeting);
-      upsertSummary(meeting);
-    } catch (e) {
-      setStatus({ kind: "error", message: String(e) });
-    }
-  }
-
-  async function handleCreateMeeting() {
+  async function handleCreateMeeting(): Promise<PersistedMeeting | null> {
     libraryRevisionRef.current += 1;
     const generation = ++meetingOpenGenerationRef.current;
     try {
@@ -442,123 +342,95 @@ export function App() {
       if (generation === meetingOpenGenerationRef.current) {
         applyActiveMeeting(meeting);
       }
+      return meeting;
     } catch (error) {
       if (generation === meetingOpenGenerationRef.current) {
         setStatus({ kind: "error", message: String(error) });
       }
+      return null;
     }
   }
 
-  async function handleOpenMeeting(id: number) {
-    await openSelectedMeeting(id);
-  }
-
-  function openRename(meeting: Pick<PersistedMeeting, "id" | "title">) {
-    setRenameTarget(meeting);
-    setRenameDraft(meeting.title);
-    setRenameError(null);
-  }
-
-  function closeRename() {
-    setRenameTarget(null);
-    setRenameError(null);
-  }
-
-  async function handleRename(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!renameTarget) return;
-    const title = renameDraft.trim();
-    if (!title) {
-      setRenameError("Transcription title is required");
-      return;
-    }
-    if (Array.from(title).length > 120) {
-      setRenameError("Transcription title must be 120 characters or fewer");
-      return;
-    }
-    try {
-      const meeting = await renameMeeting(renameTarget.id, title);
-      setMeetingSummaries((previous) =>
-        previous.map((summary) =>
-          summary.id === meeting.id
-            ? { ...summary, title: meeting.title }
-            : summary,
-        ),
-      );
-      if (activeMeetingIdRef.current === meeting.id) {
-        applyActiveMeeting(meeting);
-      }
-      closeRename();
-    } catch (error) {
-      setStatus({ kind: "error", message: String(error) });
-    }
-  }
-
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    const target = deleteTarget;
-    const remaining = meetingSummaries.filter(
-      (meeting) => meeting.id !== target.id,
+  async function rename(id: number, title: string) {
+    const renamed = await renameMeeting(id, title);
+    setMeetingSummaries((previous) =>
+      previous.map((summary) =>
+        summary.id === id ? { ...summary, title: renamed.title } : summary,
+      ),
     );
+    // Only the title: the editor may hold text that is not saved yet.
+    setActiveMeeting((current) =>
+      current?.id === id ? { ...current, title: renamed.title } : current,
+    );
+  }
+
+  async function remove(id: number) {
     try {
-      await deleteMeeting(target.id);
-      // A deleted row must never be revived by an earlier open request that
-      // resolves after the store has committed this deletion.
-      meetingOpenGenerationRef.current += 1;
-      const wasActive = activeMeetingIdRef.current === target.id;
-      // Deletion has committed. Make the library and dialog reflect that
-      // durable boundary before best-effort opening/creating a replacement.
-      setMeetingSummaries(remaining);
-      setDeleteTarget(null);
-      if (!wasActive) return;
-      clearActiveMeeting();
-      if (wasActive && remaining[0]) {
-        await openSelectedMeeting(remaining[0].id);
-      } else {
-        // Deleting the last meeting seeds a fresh empty one so the workspace
-        // always has a real, persisted meeting backing it.
-        const generation = ++meetingOpenGenerationRef.current;
-        const meeting = await createMeeting();
-        upsertSummary(meeting);
-        if (generation === meetingOpenGenerationRef.current) {
-          applyActiveMeeting(meeting);
-        }
-      }
+      await deleteMeeting(id);
     } catch (error) {
       setStatus({ kind: "error", message: String(error) });
-      // ConfirmDialog owns its in-flight guard. Propagating the failure lets
-      // it release that guard while this workspace keeps the error visible.
       throw error;
     }
+    // An earlier request to open the deleted item must not bring it back.
+    meetingOpenGenerationRef.current += 1;
+    const remaining = meetingSummaries.filter((meeting) => meeting.id !== id);
+    setMeetingSummaries(remaining);
+    if (activeMeetingIdRef.current !== id) return;
+    clearActiveMeeting();
+    // The workspace always shows a stored item, so the last one is replaced.
+    if (remaining[0]) await openSelectedMeeting(remaining[0].id);
+    else await handleCreateMeeting();
   }
 
-  async function handleClear() {
-    if (!activeMeeting) return;
-    const id = activeMeeting.id;
+  async function clear(id: number) {
     try {
       await flushMeetingWrites(id);
       const meeting = await clearMeeting(id);
       if (activeMeetingIdRef.current === id) applyActiveMeeting(meeting);
       upsertSummary(meeting);
-      setClearPending(false);
     } catch (error) {
       setStatus({ kind: "error", message: String(error) });
-      setClearPending(false);
-      throw error;
     }
   }
 
   async function handleSave() {
-    const base = (fileName ?? "transcript").replace(/\.[^.]+$/, "");
+    if (!activeMeeting) return;
+    const { id, title } = activeMeeting;
     try {
-      await saveTextDialog(
-        exportText,
-        `${base}.${exportFileExtension(exportFileType)}`,
+      // Blocks on the screen can last for minutes; subtitles need the phrases.
+      await flushMeetingWrites(id);
+      const cues = (await listTranscriptPhrases(id)).map((phrase) => ({
+        ...phrase,
+        speaker:
+          phrase.speaker_id === undefined
+            ? undefined
+            : resolveSpeakerLabel(phrase.speaker_id),
+      }));
+      await saveExport(
+        exportFileType,
+        { ...exportDocument, cues },
+        fileName?.replace(/\.[^.]+$/, "") ?? title,
       );
     } catch (error) {
       setStatus({ kind: "error", message: String(error) });
     }
   }
+
+  const source = useMeetingSource({
+    active: activeMeeting,
+    activeMeetingIdRef,
+    hasContent: segments.length > 0 || mfu !== null,
+    applyActiveMeeting,
+    upsertSummary,
+    flushMeetingWrites,
+    createEmpty: handleCreateMeeting,
+    onError: (message) => setStatus({ kind: "error", message }),
+  });
+  const isDropTarget = useFileDrop(
+    !isRecorderOpen && !isStreamingOpen && !isSettingsOpen,
+    (paths) => void source.addFiles(paths),
+    (message) => setStatus({ kind: "error", message }),
+  );
 
   const busy = transcribingId !== null || isGeneratingMfu || isDiarizing;
   const activeIsTranscribing =
@@ -567,16 +439,34 @@ export function App() {
     activeMeeting !== null && generatingMfuId === activeMeeting.id;
   const activeIsDiarizing =
     activeMeeting !== null && diarizingId === activeMeeting.id;
+  // Each job has its own clock: another item may start one in the meantime.
+  const transcribingSeconds = useElapsedOf(transcribingId);
+  const craftingSeconds = useElapsedOf(generatingMfuId);
+  const diarizingSeconds = useElapsedOf(diarizingId);
+  const elapsed = activeIsGeneratingMfu
+    ? craftingSeconds
+    : activeIsDiarizing
+      ? diarizingSeconds
+      : transcribingSeconds;
+  const canChooseFile =
+    activeMeeting !== null &&
+    modelReady.transcription === true &&
+    !(activeIsTranscribing || isGeneratingMfu || activeIsDiarizing);
+  useMenuCommand("open", () => {
+    setIsStreamingOpen(false);
+    setIsRecorderOpen(false);
+    if (canChooseFile) void source.chooseFile();
+  });
   const hasTranscript = segments.length > 0;
   const meetingTitle = activeMeeting?.title ?? "New Transcription";
 
-  const headerStatus: MeetingStatusView | null = useMemo(() => {
+  const headerStatus: StatusView | null = useMemo(() => {
     if (activeIsGeneratingMfu)
       return resolveMeetingStatus(undefined, "crafting");
     if (activeIsDiarizing) return resolveMeetingStatus(undefined, "diarizing");
     if (activeIsTranscribing)
       return resolveMeetingStatus(undefined, transcribingPhase);
-    if (transcriptionModelReady === false)
+    if (modelReady.transcription === false)
       return resolveMeetingStatus(undefined, "no-model");
     if (status.kind === "error")
       return resolveMeetingStatus(activeMeeting?.status, "error");
@@ -587,22 +477,24 @@ export function App() {
     activeIsDiarizing,
     activeIsTranscribing,
     transcribingPhase,
-    transcriptionModelReady,
+    modelReady.transcription,
     status,
     activeMeeting,
   ]);
 
   function closeSettings() {
     setIsSettingsOpen(false);
-    void refreshModelAvailability();
     void refreshExportFileType();
   }
 
   const modeProps = {
+    exportFileType,
     settingsOpen: isSettingsOpen,
     meetingTranscriptionActive: transcribingId !== null,
     recorderStartPending,
     onRecorderStartPendingChange: setRecorderStartPending,
+    recorderPolishing,
+    streamingJobsRef,
     onSelectMeeting: () => setIsRecorderOpen(false),
     onCloseStreaming: () => setIsStreamingOpen(false),
     onSelectStreaming: () => {
@@ -622,83 +514,102 @@ export function App() {
 
   return (
     <div className="app">
+      {isDropTarget && (
+        <div className="wp-drop-target" role="status">
+          <Icon name="download" size={32} />
+          <p>Drop audio or video files to add them</p>
+        </div>
+      )}
       <TranscriptionWorkspace
         sidebarOpen={sidebarOpen}
-        setSidebarOpen={setSidebarOpen}
-        onCreate={handleCreateMeeting}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        onCreate={() => void handleCreateMeeting()}
         busy={busy}
         onOpenSettings={() => setIsSettingsOpen(true)}
         meetingTitle={meetingTitle}
         activeMeeting={activeMeeting}
         activeIsTranscribing={activeIsTranscribing}
-        activeIsGeneratingMfu={activeIsGeneratingMfu}
         activeIsDiarizing={activeIsDiarizing}
         isGeneratingMfu={isGeneratingMfu}
-        openRename={openRename}
-        onDeleteRequest={setDeleteTarget}
+        onAsk={setDialog}
         headerStatus={headerStatus}
         transcribingProgress={transcribingProgress}
         elapsed={elapsed}
         transcribingPhase={transcribingPhase}
-        onTranscribe={handleTranscribe}
+        onTranscribe={handleTranscribeRequest}
         isStreamingActive={isStreamingActive}
-        transcriptionModelReady={transcriptionModelReady}
+        transcriptionModelReady={modelReady.transcription}
         onGenerateMfu={handleGenerateMfu}
         hasTranscript={hasTranscript}
-        llmModelReady={llmModelReady}
-        exportText={exportText}
+        llmModelReady={modelReady.llm}
+        exportText={copyContent(exportFileType, exportDocument)}
         status={status}
         onStatusError={(message) => setStatus({ kind: "error", message })}
         onSave={handleSave}
-        onClearRequest={() => setClearPending(true)}
         mfu={mfu}
         fileName={fileName}
-        onChooseFile={handleChooseFile}
-        onRemoveFile={handleRemoveFile}
+        canChooseFile={canChooseFile}
+        onChooseFile={() => void source.chooseFile()}
+        onRemoveFile={source.removeFile}
         durationLabel={durationLabel}
         setIsStreamingOpen={setIsStreamingOpen}
         setIsRecorderOpen={setIsRecorderOpen}
-        meetingSearch={meetingSearch}
-        setMeetingSearch={setMeetingSearch}
         meetingSummaries={meetingSummaries}
-        filteredMeetingSummaries={filteredMeetingSummaries}
         transcribingId={transcribingId}
         diarizingId={diarizingId}
         generatingMfuId={generatingMfuId}
-        onOpenMeeting={handleOpenMeeting}
+        onOpenMeeting={(id) => void openSelectedMeeting(id)}
         segments={segments}
         editingSegmentIndex={editingSegmentIndex}
         setEditingSegmentIndex={setEditingSegmentIndex}
         resolveSpeakerLabel={resolveSpeakerLabel}
-        renameSpeaker={renameSpeaker}
+        renameSpeaker={(id, name) => void renameSpeaker(id, name)}
         editSegment={editSegment}
-        diarizationModelReady={diarizationModelReady}
+        diarizationModelReady={modelReady.diarization}
         onDiarize={handleDiarize}
         mfuPanelVisible={mfuPanelVisible}
         onToggleMfuPanel={handleToggleMfuPanel}
         editMfuField={editMfuField}
       />
 
-      <MeetingDialogs
-        renameTarget={renameTarget}
-        renameDraft={renameDraft}
-        renameError={renameError}
-        onRenameDraftChange={(value) => {
-          setRenameDraft(value);
-          setRenameError(null);
-        }}
-        onRename={handleRename}
-        onCloseRename={closeRename}
-        deleteTarget={deleteTarget}
-        onDeleteCancel={() => setDeleteTarget(null)}
-        onDelete={handleDelete}
-        clearPending={clearPending}
-        activeMeeting={activeMeeting}
-        onClearCancel={() => setClearPending(false)}
-        onClear={handleClear}
-        diarizationWarning={diarizationWarning}
-        onDismissDiarizationWarning={() => setDiarizationWarning(null)}
+      <LibraryDialogs
+        dialog={dialog}
+        noun="transcription"
+        deleteWarning="This permanently removes the transcription and its transcript."
+        clearWarning="The transcript and MFU will be permanently removed. The transcription and its source file will stay available."
+        onClose={() => setDialog(null)}
+        onRename={rename}
+        onDelete={remove}
+        onClear={clear}
       />
+      {(source.replacement !== null || isRepeatPending) && (
+        <ConfirmDialog
+          label="Replace transcript"
+          title={
+            isRepeatPending ? "Transcribe again?" : "Replace the source file?"
+          }
+          description="The current transcript with your edits, speaker names and MFU will be permanently replaced."
+          confirmLabel={isRepeatPending ? "Transcribe" : "Replace file"}
+          destructive
+          onCancel={() => {
+            source.cancelReplacement();
+            setIsRepeatPending(false);
+          }}
+          onConfirm={handleReplaceConfirmed}
+        />
+      )}
+      {diarizationWarning && (
+        <ConfirmDialog
+          label="Speaker identification issue"
+          title="Speaker identification issue"
+          description={diarizationWarning}
+          confirmLabel="OK"
+          destructive={false}
+          showCancel={false}
+          onCancel={() => setDiarizationWarning(null)}
+          onConfirm={() => setDiarizationWarning(null)}
+        />
+      )}
     </div>
   );
 }

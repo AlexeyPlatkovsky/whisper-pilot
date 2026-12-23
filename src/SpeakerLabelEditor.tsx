@@ -34,7 +34,7 @@ export function SpeakerLabelEditor({
   // active meeting mid-edit); the input has no `disabled` state of its own,
   // so force it closed without committing the half-typed draft.
   useEffect(() => {
-    if (disabled) cancel();
+    if (disabled) setIsEditing(false);
   }, [disabled]);
 
   if (isEditing) {

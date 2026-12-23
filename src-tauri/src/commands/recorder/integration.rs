@@ -1,7 +1,6 @@
 //! Recorder startup, hotkey, and live-capture event integration.
 
 use super::{open_dto, start_recorder_impl, stop_recorder_impl, CAPTION_WINDOW_LABEL};
-use crate::error::{AppError, Result};
 use crate::events::RecorderErrorEvent;
 use crate::live_capture::{LiveCapturePhase, LiveCaptureSource};
 use crate::recorder_store::RecorderStore;
@@ -38,19 +37,12 @@ pub(crate) fn setup_recorder(
             if !matches!(event, tauri::WindowEvent::Destroyed) {
                 return;
             }
-            let should_finalize = caption_app
-                .state::<AppState>()
-                .live_capture
-                .lock()
-                .ok()
-                .map(|coordinator| coordinator.snapshot())
-                .is_some_and(|snapshot| {
-                    snapshot.source == Some(LiveCaptureSource::Recorder)
-                        && matches!(
-                            snapshot.phase,
-                            LiveCapturePhase::Starting | LiveCapturePhase::Capturing
-                        )
-                });
+            let snapshot = caption_app.state::<AppState>().live_capture().snapshot();
+            let should_finalize = snapshot.source == Some(LiveCaptureSource::Recorder)
+                && matches!(
+                    snapshot.phase,
+                    LiveCapturePhase::Starting | LiveCapturePhase::Capturing
+                );
             if should_finalize {
                 let app = caption_app.clone();
                 tauri::async_runtime::spawn(async move {
@@ -88,7 +80,6 @@ pub(crate) fn setup_recorder(
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
 pub(crate) fn handle_global_shortcut(
     app: &tauri::AppHandle,
     shortcut: &Shortcut,
@@ -104,23 +95,7 @@ pub(crate) fn handle_global_shortcut(
     if !is_current {
         return;
     }
-    let snapshot = match state.live_capture.lock() {
-        Ok(coordinator) => coordinator.snapshot(),
-        Err(_) => return,
-    };
-    let shortcut_state = match snapshot.phase {
-        LiveCapturePhase::Idle => crate::recorder_shortcut::RecorderShortcutCaptureState::Idle,
-        LiveCapturePhase::Starting => {
-            crate::recorder_shortcut::RecorderShortcutCaptureState::Starting
-        }
-        LiveCapturePhase::Capturing => {
-            crate::recorder_shortcut::RecorderShortcutCaptureState::Capturing
-        }
-        LiveCapturePhase::Stopping => {
-            crate::recorder_shortcut::RecorderShortcutCaptureState::Stopping
-        }
-        LiveCapturePhase::Error => crate::recorder_shortcut::RecorderShortcutCaptureState::Error,
-    };
+    let snapshot = state.live_capture().snapshot();
     let shortcut_event = match event.state() {
         ShortcutState::Pressed => {
             crate::recorder_shortcut::RecorderShortcutEvent::Pressed { repeat: false }
@@ -131,7 +106,7 @@ pub(crate) fn handle_global_shortcut(
         Ok(mut gate) => gate.handle(
             shortcut_event,
             crate::recorder_shortcut::RecorderShortcutContext {
-                state: shortcut_state,
+                state: snapshot.phase,
                 owner: snapshot.source,
             },
         ),
@@ -170,7 +145,6 @@ pub(crate) fn handle_global_shortcut(
     }
 }
 
-#[cfg(target_os = "macos")]
 pub(crate) fn emit_session(app: &tauri::AppHandle, app_support_dir: &Path, id: i64) {
     match open_dto(app_support_dir, id) {
         Ok(session) => {
@@ -180,7 +154,6 @@ pub(crate) fn emit_session(app: &tauri::AppHandle, app_support_dir: &Path, id: i
     }
 }
 
-#[cfg(target_os = "macos")]
 pub(crate) fn emit_error(
     app: &tauri::AppHandle,
     session_id: Option<i64>,
@@ -193,21 +166,4 @@ pub(crate) fn emit_error(
             message: message.into(),
         },
     );
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn begin_recorder_capture(
-    app: &tauri::AppHandle,
-    state: &AppState,
-    id: i64,
-) -> Result<u64> {
-    let snapshot = state
-        .live_capture
-        .lock()
-        .map_err(|_| AppError::Capture("live capture coordinator lock is poisoned".into()))?
-        .begin_start(id, LiveCaptureSource::Recorder)
-        .map_err(|error| AppError::Capture(error.to_string()))?;
-    let generation = snapshot.generation;
-    let _ = app.emit("live_capture_state", snapshot);
-    Ok(generation)
 }

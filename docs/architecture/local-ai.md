@@ -8,7 +8,11 @@ Prettify, and Live Translation.
 llama.cpp running the selected quantized local text model on Metal generates
 **structured MFU** from a transcript: summary, key decisions, action items, open
 questions, participants — in Russian or English depending on which the
-transcript itself is in (Cyrillic-character detection in `llm::build_prompt`).
+transcript itself is in (Cyrillic-character detection over the whole text).
+A transcript above 24,000 characters (half as many for Chinese, Japanese and
+Korean) is summarized in parts of similar length, and the notes on
+those parts are merged by the same model in the same language. A part that cannot
+be summarized fails the job, so an MFU never skips a stretch of the meeting.
 `llm::generate_mfu` returns a domain-agnostic `GeneratedNotes` (no id field);
 each caller attaches its own id before persisting. For Transcription, generation is
 manual (the **Create MFU** button, enabled only after transcription finishes)
@@ -38,8 +42,13 @@ deleting the active model enters a highest-priority mutation barrier after the
 current inference, bumps the model generation, clears the cache, and cancels
 jobs that were already queued against the old selection. Every prompt is
 conservatively preflighted, then checked again with the
-real tokenizer before decode. MFU output that is not valid structured JSON
-fails explicitly instead of being presented as a summary-only success.
+real tokenizer before decode. MFU answers are generated under a llama.cpp
+grammar (`MFU_GRAMMAR`), so they always have the five sections. The model's own
+choice of token is checked first; the whole vocabulary is filtered only when
+that choice breaks the grammar, which costs no measurable time. The grammar has
+to allow a space or a new line wherever a model likes to put one: without it the
+model closed every section at once. An answer that the output limit cuts short,
+or whose summary has no words, fails explicitly.
 Application ownership also releases cached Metal resources before llama.cpp's
 process-global teardown.
 
@@ -58,14 +67,21 @@ impossible and one phonetically close replacement is overwhelmingly clear.
 Slang, conversational phrasing, jargon, names, brands, technical terms,
 numbers, identifiers, and language switches remain protected instructions;
 ambiguous fragments stay verbatim.
+The model sometimes translates English words anyway, so `llm/language_guard.rs`
+word-aligns the candidate with the original and restores every span where Latin
+words were replaced by Cyrillic ones only.
 The backend rejects empty, language-dropping, excessively shortened or
 expanded candidates and candidates that omit protected numbers or technical
-terms, so an unsafe rewrite never reaches the review UI. Unlike Craft/MFU,
+terms, so an unsafe rewrite never reaches the review UI. A transcript longer
+than 1,500 characters is cleaned in parts that end at a line or sentence border
+(`llm/long_text.rs`), because the answer is about as long as its source and the
+output budget is 1,024 tokens. A rejected part keeps its raw text; the job fails
+only when no part could be cleaned. Unlike Craft/MFU,
 Prettify's result is **not persisted on generation** —
 `generate_streaming_prettify` only returns a validated candidate for review.
 The frontend diffs it client-side against the original transcript
-(`src/diff.ts`'s `computeWordDiff`, a self-contained LCS word-diff — no new
-dependency) and renders it as `<del>`/`<ins>` spans with Accept/Cancel
+(`src/diff.ts`'s `computeWordDiff`, a self-contained Myers word-diff whose cost
+grows with the number of changes — no new dependency) and renders it as `<del>`/`<ins>` spans with Accept/Cancel
 controls. `accept_streaming_prettify` persists accepted text to its own
 `streaming_prettified` table (`streaming_store.rs`, same `session_id`-keyed
 upsert/cascade-delete shape as `streaming_mfu`); the `Revert Prettify`
@@ -110,7 +126,7 @@ text, context)` command (`commands/mfu.rs`, renamed from
 `translate_streaming_paragraph` by ADR-016/WP-103) validates the request
 cheaply first (`streaming::ensure_translation_request_is_valid`: supported
 target language, session exists, non-empty source text), then runs
-`streaming::translate_and_store_if_current` on
+`streaming::translate_and_store` on
 a `spawn_blocking` task. Before inference, the store verifies that the exact
 source window is still current and successfully decoded; failed or stale
 windows therefore consume no Metal time. The scheduler-admitted job resolves

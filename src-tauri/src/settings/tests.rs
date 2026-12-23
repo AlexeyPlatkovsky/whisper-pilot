@@ -267,42 +267,56 @@ fn get_settings_defaults_active_model_diarization_to_none() {
 }
 
 #[test]
-fn set_setting_persists_active_model_diarization_as_none() {
-    let dir = tempfile::tempdir().unwrap();
-    set_setting(dir.path(), KEY_ACTIVE_MODEL_DIARIZATION, "campplus").unwrap();
-
-    let settings = set_setting(dir.path(), KEY_ACTIVE_MODEL_DIARIZATION, "none").unwrap();
-
-    assert_eq!(settings.active_model_diarization, "none");
-}
-
-#[test]
-fn set_setting_persists_active_model_diarization_as_a_known_variant() {
+fn speaker_detection_is_turned_on_with_its_model_and_off_with_none() {
     let dir = tempfile::tempdir().unwrap();
 
-    let settings = set_setting(dir.path(), KEY_ACTIVE_MODEL_DIARIZATION, "titanet-large").unwrap();
-
-    assert_eq!(settings.active_model_diarization, "titanet-large");
-}
-
-#[test]
-fn set_setting_rejects_active_model_diarization_value_not_a_known_variant_and_leaves_store_unchanged(
-) {
-    let dir = tempfile::tempdir().unwrap();
-    set_setting(dir.path(), KEY_ACTIVE_MODEL_DIARIZATION, "campplus").unwrap();
-
-    let err = set_setting(
+    let on = set_setting(
         dir.path(),
         KEY_ACTIVE_MODEL_DIARIZATION,
-        "not-a-real-variant",
+        DIARIZATION_MODEL_ID,
     )
-    .unwrap_err();
+    .unwrap();
+    assert_eq!(on.active_model_diarization, DIARIZATION_MODEL_ID);
+    assert!(on.finds_speakers());
 
-    assert!(matches!(err, AppError::InvalidSetting(_)));
+    let off = set_setting(dir.path(), KEY_ACTIVE_MODEL_DIARIZATION, "none").unwrap();
+    assert!(!off.finds_speakers());
+}
+
+#[test]
+fn a_model_for_another_task_cannot_be_the_speaker_model() {
+    let dir = tempfile::tempdir().unwrap();
+    set_setting(
+        dir.path(),
+        KEY_ACTIVE_MODEL_DIARIZATION,
+        DIARIZATION_MODEL_ID,
+    )
+    .unwrap();
+
+    for unusable in ["titanet-large", "transcription", ""] {
+        let error = set_setting(dir.path(), KEY_ACTIVE_MODEL_DIARIZATION, unusable).unwrap_err();
+        assert!(matches!(error, AppError::InvalidSetting(_)));
+    }
+
     assert_eq!(
         get_settings(dir.path()).active_model_diarization,
-        "campplus"
+        DIARIZATION_MODEL_ID
     );
+}
+
+#[test]
+fn an_earlier_speaker_model_is_read_as_the_present_one() {
+    for (stored, expected) in [
+        ("campplus", DIARIZATION_MODEL_ID),
+        ("titanet-large", DIARIZATION_MODEL_ID),
+        ("none", "none"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let old = format!(r#"{{"active_model_diarization":"{stored}"}}"#);
+        std::fs::write(dir.path().join(FILE_NAME), old).unwrap();
+
+        assert_eq!(get_settings(dir.path()).active_model_diarization, expected);
+    }
 }
 
 // WP-96: MFU panel visibility, one independent boolean key per screen.
@@ -391,4 +405,55 @@ fn get_settings_defaults_mfu_panel_keys_to_true_for_a_pre_wp90_store_file() {
 
     assert!(settings.mfu_panel_meeting);
     assert!(settings.mfu_panel_streaming);
+}
+
+#[test]
+fn a_damaged_file_is_kept_as_a_backup_and_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(FILE_NAME), "{\"theme\": \"dark\", ").unwrap();
+
+    assert_eq!(get_settings(dir.path()), Settings::default());
+    set_setting(dir.path(), KEY_THEME, "light").unwrap();
+
+    let backup = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("settings.broken-")
+        })
+        .expect("the damaged file is still there");
+    assert!(std::fs::read_to_string(backup.path())
+        .unwrap()
+        .contains("dark"));
+    assert!(recovery_notice().unwrap().contains("settings.broken-"));
+}
+
+#[test]
+fn one_unusable_field_does_not_reset_the_others() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(FILE_NAME),
+        r#"{"theme":"dark","mfu_panel_meeting":"yes","bubble_always_on_top":true,"from_the_future":1}"#,
+    )
+    .unwrap();
+
+    let settings = get_settings(dir.path());
+
+    assert_eq!(settings.theme, "dark");
+    assert!(settings.mfu_panel_meeting);
+    assert!(settings.bubble_always_on_top);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_never_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    // A directory in its place fails the read with something but "not found".
+    std::fs::create_dir(dir.path().join(FILE_NAME)).unwrap();
+
+    assert_eq!(get_settings(dir.path()), Settings::default());
+    assert!(set_setting(dir.path(), KEY_THEME, "light").is_err());
+    assert!(dir.path().join(FILE_NAME).is_dir());
 }

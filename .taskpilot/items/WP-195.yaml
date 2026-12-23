@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-195
+title: Name the languages that a Meeting really had
+priority: low
+type: task
+status: done
+created_at: '2026-12-23T13:03:18Z'
+updated_at: '2026-12-23T13:03:20Z'
+parent_id: WP-154
+description: 'Goal: the info bar said Auto-detect (EN/RU/TR) for every Meeting and every model, although the languages that a model knows differ and each window already has its own language. The bar names the languages that were heard. DoD: a test and docs.'

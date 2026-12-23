@@ -1,16 +1,17 @@
 import { Icon } from "./Icon";
 import { formatClock } from "./format";
-import { useModelLibrary } from "./useModelLibrary";
+import { useModelLibrary, type ModelTask } from "./useModelLibrary";
 import { ConfirmDialog } from "./ConfirmDialog";
 
-const NONE_DIARIZATION_MODEL = "none";
+/** The setting that turns a kind of models off, for those that can be off. */
+const OFF: Partial<Record<ModelTask, string>> = { diarization: "none" };
 
 const STAGE_LABELS: Record<string, string> = {
   downloading: "Downloading...",
   verifying: "Verifying...",
 };
 
-const SECTION_TITLES: Record<string, { title: string; subtitle: string }> = {
+const SECTION_TITLES: Record<ModelTask, { title: string; subtitle: string }> = {
   transcription: {
     title: "Transcription Models",
     subtitle:
@@ -41,30 +42,21 @@ export function AiModelsSection() {
     downloadModalId,
     confirmDeleteId,
     elapsed,
-    diarizationModel,
-    diarizationSelectError,
-    llmModel,
-    llmSelectError,
-    transcriptionModel,
-    transcriptionSelectError,
+    selection,
+    selectErrors,
     setDownloadModalId,
     setConfirmDeleteId,
     handleDownload,
-    handleSelectDiarizationModel,
-    handleSelectLlmModel,
-    handleSelectTranscriptionModel,
+    handleSelect,
     handleDelete,
   } = useModelLibrary();
 
   if (loadError) return <p role="alert">{loadError}</p>;
   if (!models) return <p>Loading…</p>;
 
-  const groups = new Map<string, typeof models>();
-  for (const m of models) {
-    const list = groups.get(m.task) ?? [];
-    list.push(m);
-    groups.set(m.task, list);
-  }
+  const tasks = (Object.keys(SECTION_TITLES) as ModelTask[]).filter((task) =>
+    models.some((model) => model.task === task),
+  );
 
   const downloadTarget = downloadModalId
     ? models.find((m) => m.id === downloadModalId)
@@ -80,164 +72,116 @@ export function AiModelsSection() {
 
   return (
     <div className="model-sections">
-      {[...groups.entries()].map(([task, rows]) => {
+      {tasks.map((task) => {
         const heading = SECTION_TITLES[task];
+        const off = OFF[task];
         return (
           <section className="model-section" key={task}>
-            {heading && (
-              <div className="section-header">
-                <h4 className="section-title">{heading.title}</h4>
-                <p className="section-subtitle">{heading.subtitle}</p>
-              </div>
-            )}
+            <div className="section-header">
+              <h4 className="section-title">{heading.title}</h4>
+              <p className="section-subtitle">{heading.subtitle}</p>
+            </div>
             <ul
               className="model-list"
               role="radiogroup"
-              aria-label={heading ? heading.title : task}
+              aria-label={heading.title}
             >
-              {task === "diarization" && (
+              {off && (
                 <li className="model-row">
                   <input
                     type="radio"
-                    name="diarization-model"
+                    name={`${task}-model`}
                     aria-label="None"
-                    checked={diarizationModel === NONE_DIARIZATION_MODEL}
-                    onChange={() =>
-                      handleSelectDiarizationModel(NONE_DIARIZATION_MODEL)
-                    }
+                    checked={selection[task] === off}
+                    onChange={() => handleSelect(task, off)}
                   />
                   <span className="model-label">None</span>
                   <span className="model-row-spacer" />
                 </li>
               )}
-              {rows.map((m) => {
-                const state = rowState[m.id];
-                const isDownloading = state?.kind === "downloading";
-                const variantValue =
-                  task === "diarization" ? m.id.slice(`${task}-`.length) : null;
-                const isLlm = task === "llm";
-                const isAsr = task === "transcription";
-                return (
-                  <li key={m.id} className="model-row">
-                    {variantValue !== null ? (
-                      <input
-                        type="radio"
-                        name="diarization-model"
-                        aria-label={m.label}
-                        checked={diarizationModel === variantValue}
-                        disabled={!m.downloaded}
-                        onChange={() =>
-                          handleSelectDiarizationModel(variantValue)
-                        }
-                      />
-                    ) : isLlm ? (
-                      <input
-                        type="radio"
-                        name="llm-model"
-                        aria-label={m.label}
-                        checked={llmModel === m.id}
-                        disabled={!m.downloaded}
-                        onChange={() => handleSelectLlmModel(m.id)}
-                      />
-                    ) : isAsr ? (
-                      <input
-                        type="radio"
-                        name="transcription-asr-model"
-                        aria-label={m.label}
-                        checked={m.downloaded && transcriptionModel === m.id}
-                        disabled={!m.downloaded}
-                        onChange={() => handleSelectTranscriptionModel(m.id)}
-                      />
-                    ) : (
-                      // A task with no selectable variants still shows the
-                      // model in use as a checked option, so "selected" looks
-                      // the same in every section. Nothing to switch to, hence
-                      // no handler; disabled until it is on disk.
+              {models
+                .filter((model) => model.task === task)
+                .map((m) => {
+                  const state = rowState[m.id];
+                  const isDownloading = state?.kind === "downloading";
+                  return (
+                    <li key={m.id} className="model-row">
                       <input
                         type="radio"
                         name={`${task}-model`}
                         aria-label={m.label}
-                        checked={m.downloaded}
+                        checked={m.downloaded && selection[task] === m.id}
                         disabled={!m.downloaded}
-                        readOnly
+                        onChange={() => handleSelect(task, m.id)}
                       />
-                    )}
-                    <span className="model-label">
-                      {m.label}
-                      {m.recommended && (
-                        <span className="model-badge">Recommended</span>
-                      )}
-                    </span>
-                    <span className="model-row-spacer" />
-                    {state?.kind === "error" && (
-                      <span className="model-row-error" role="alert">
-                        {state.message}
-                      </span>
-                    )}
-                    {/* Closing the modal dismisses only the modal, so the row
-                        has to say what its spinner is still waiting for. */}
-                    {isDownloading && (
-                      <span className="model-row-status">
-                        {state.stage === "downloading"
-                          ? `${Math.round(state.fraction * 100)}%`
-                          : STAGE_LABELS.verifying}
-                      </span>
-                    )}
-                    <span className="model-size">
-                      {formatSize(m.size_bytes)}
-                    </span>
-                    <span className="model-actions">
-                      <span className="model-icon-slot">
-                        {m.downloaded ? (
-                          <span className="model-status model-status--ready">
-                            <Icon name="check" size={16} />
-                            <span className="sr-only">Ready</span>
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="model-icon-btn model-icon-btn--accent"
-                            aria-label={`Download ${m.label}`}
-                            title={`Download ${m.label}`}
-                            disabled={isDownloading}
-                            onClick={() => handleDownload(m.id)}
-                          >
-                            <Icon
-                              name={isDownloading ? "refresh-cw" : "download"}
-                              size={16}
-                              className={isDownloading ? "wp-spin" : undefined}
-                            />
-                          </button>
+                      <span className="model-label">
+                        {m.label}
+                        {m.recommended && (
+                          <span className="model-badge">Recommended</span>
                         )}
                       </span>
-                      <button
-                        type="button"
-                        className="model-icon-btn model-icon-btn--danger"
-                        aria-label={`Delete ${m.label}`}
-                        title={`Delete ${m.label}`}
-                        disabled={!m.downloaded}
-                        onClick={() => setConfirmDeleteId(m.id)}
-                      >
-                        <Icon name="trash-2" size={16} />
-                      </button>
-                    </span>
-                  </li>
-                );
-              })}
+                      <span className="model-row-spacer" />
+                      {state?.kind === "error" && (
+                        <span className="model-row-error" role="alert">
+                          {state.message}
+                        </span>
+                      )}
+                      {/* Closing the modal dismisses only the modal, so the row
+                        has to say what its spinner is still waiting for. */}
+                      {isDownloading && (
+                        <span className="model-row-status">
+                          {state.stage === "downloading"
+                            ? `${Math.round(state.fraction * 100)}%`
+                            : STAGE_LABELS.verifying}
+                        </span>
+                      )}
+                      <span className="model-size">
+                        {formatSize(m.size_bytes)}
+                      </span>
+                      <span className="model-actions">
+                        <span className="model-icon-slot">
+                          {m.downloaded ? (
+                            <span className="model-status model-status--ready">
+                              <Icon name="check" size={16} />
+                              <span className="sr-only">Ready</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="model-icon-btn model-icon-btn--accent"
+                              aria-label={`Download ${m.label}`}
+                              title={`Download ${m.label}`}
+                              disabled={isDownloading}
+                              onClick={() => handleDownload(m.id)}
+                            >
+                              <Icon
+                                name={isDownloading ? "refresh-cw" : "download"}
+                                size={16}
+                                className={
+                                  isDownloading ? "wp-spin" : undefined
+                                }
+                              />
+                            </button>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          className="model-icon-btn model-icon-btn--danger"
+                          aria-label={`Delete ${m.label}`}
+                          title={`Delete ${m.label}`}
+                          disabled={!m.downloaded}
+                          onClick={() => setConfirmDeleteId(m.id)}
+                        >
+                          <Icon name="trash-2" size={16} />
+                        </button>
+                      </span>
+                    </li>
+                  );
+                })}
             </ul>
-            {task === "diarization" && diarizationSelectError && (
+            {selectErrors[task] && (
               <p className="model-row-error" role="alert">
-                {diarizationSelectError}
-              </p>
-            )}
-            {task === "llm" && llmSelectError && (
-              <p className="model-row-error" role="alert">
-                {llmSelectError}
-              </p>
-            )}
-            {task === "transcription" && transcriptionSelectError && (
-              <p className="model-row-error" role="alert">
-                {transcriptionSelectError}
+                {selectErrors[task]}
               </p>
             )}
           </section>

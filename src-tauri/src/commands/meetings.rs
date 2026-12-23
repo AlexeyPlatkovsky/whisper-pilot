@@ -2,7 +2,7 @@
 //! auto-save transcript segment and MFU edits.
 
 use crate::error::Result;
-use crate::meetings::{MeetingDto, MeetingSummaryDto};
+use crate::meetings::{MeetingDto, MeetingSummaryDto, SegmentDto};
 use crate::state::{app_data_dir, now_ms};
 use crate::store::MeetingMfu;
 
@@ -53,8 +53,35 @@ pub(crate) fn update_segment(
     crate::meetings::update_segment(&app_data_dir(&app)?, id, index, text)
 }
 
+/// The transcript in the pieces it was decoded in, for subtitles.
+#[tauri::command]
+pub(crate) fn list_transcript_phrases(app: tauri::AppHandle, id: i64) -> Result<Vec<SegmentDto>> {
+    crate::meetings::list_transcript_phrases(&app_data_dir(&app)?, id)
+}
+
+/// Name a speaker of the current transcript.
+#[tauri::command]
+pub(crate) fn name_speaker(
+    app: tauri::AppHandle,
+    id: i64,
+    speaker_id: i64,
+    name: String,
+) -> Result<MeetingDto> {
+    crate::meetings::name_speaker(&app_data_dir(&app)?, id, speaker_id, &name)
+}
+
 /// Auto-save the meeting MFU fields as the user edits them.
 #[tauri::command]
 pub(crate) fn update_mfu(app: tauri::AppHandle, mfu: MeetingMfu) -> Result<MeetingDto> {
     crate::meetings::update_mfu(&app_data_dir(&app)?, mfu)
+}
+
+/// The ids of the items of `library`, in any mode, whose text contains `query`.
+#[tauri::command(async)]
+pub(crate) fn search_library(
+    app: tauri::AppHandle,
+    library: crate::library_search::Library,
+    query: String,
+) -> Result<Vec<i64>> {
+    crate::library_search::find_items(&app_data_dir(&app)?, library, &query)
 }

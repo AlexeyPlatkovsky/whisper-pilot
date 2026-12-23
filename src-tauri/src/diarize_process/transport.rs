@@ -18,8 +18,6 @@ pub struct WorkerRequest {
     pub app_support_dir: PathBuf,
     pub samples_path: PathBuf,
     pub output_path: PathBuf,
-    pub variant: String,
-    pub speaker_count: Option<i32>,
 }
 
 /// Samples cross the process boundary as a raw little-endian `f32` file rather
@@ -146,8 +144,6 @@ mod tests {
             app_support_dir: std::path::PathBuf::from("/support"),
             samples_path: std::path::PathBuf::from("/cache/samples.f32"),
             output_path: std::path::PathBuf::from("/cache/turns.json"),
-            variant: "titanet-large".to_string(),
-            speaker_count: Some(2),
         };
 
         let json = serde_json::to_string(&original).unwrap();

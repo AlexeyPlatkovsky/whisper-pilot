@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-229
+title: README pictures show the current app
+priority: low
+type: task
+status: done
+created_at: '2026-12-23T15:20:15Z'
+updated_at: '2026-12-23T15:20:18Z'
+parent_id: WP-154
+description: 'Goal: the pictures match the interface and hold no private text. DoD: all five replaced, invented data only.'

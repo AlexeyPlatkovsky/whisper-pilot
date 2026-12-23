@@ -13,6 +13,7 @@ use crate::streaming;
 use crate::streaming_store;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tauri::Emitter;
 
 /// Shared by both Craft/MFU commands (Meeting and Streaming). Errors name the
 /// exact missing prerequisite rather than a generic failure.
@@ -32,6 +33,22 @@ fn resolve_llm_model_path(app_support_dir: &std::path::Path) -> Result<PathBuf> 
         )));
     }
     Ok(model_path)
+}
+
+/// Names the speakers as the workspace does: by the given name, or by number
+/// starting from 1.
+fn mfu_transcript(segments: &[store::StoredSegment], names: &store::SpeakerNames) -> String {
+    segments
+        .iter()
+        .map(|segment| match segment.speaker_id {
+            Some(id) => match names.get(&id) {
+                Some(name) => format!("{name}: {}", segment.text),
+                None => format!("Speaker {}: {}", id + 1, segment.text),
+            },
+            None => segment.text.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Generate structured meeting MFU (summary, decisions, action items, open
@@ -57,24 +74,14 @@ pub(crate) async fn generate_mfu(
         ));
     }
 
-    let transcript: String = segments
-        .iter()
-        .map(|seg| {
-            if let Some(sid) = seg.speaker_id {
-                format!("Speaker {}: {}", sid, seg.text)
-            } else {
-                seg.text.clone()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    let transcript = mfu_transcript(&segments, &store.speaker_names(id)?);
 
     let app_support_dir_clone = app_support_dir.clone();
     let model_dir = app_support_dir.clone();
     let transcript_clone = transcript.clone();
     let llm_runtime = Arc::clone(&state.llm_runtime);
     let generated = tokio::task::spawn_blocking(move || {
-        llm::generate_mfu_with_model_resolver(&llm_runtime, &transcript_clone, || {
+        llm::generate_mfu(&llm_runtime, &transcript_clone, || {
             resolve_llm_model_path(&model_dir)
         })
     })
@@ -108,7 +115,7 @@ pub(crate) async fn generate_streaming_mfu(
     let transcript_clone = transcript.clone();
     let llm_runtime = Arc::clone(&state.llm_runtime);
     let generated = tokio::task::spawn_blocking(move || {
-        llm::generate_mfu_with_model_resolver(&llm_runtime, &transcript_clone, || {
+        llm::generate_mfu(&llm_runtime, &transcript_clone, || {
             resolve_llm_model_path(&model_dir)
         })
     })
@@ -142,7 +149,7 @@ pub(crate) async fn generate_streaming_prettify(
     let model_dir = app_support_dir.clone();
     let llm_runtime = Arc::clone(&state.llm_runtime);
     tokio::task::spawn_blocking(move || {
-        llm::prettify_transcript_with_model_resolver(&llm_runtime, &transcript, || {
+        llm::prettify_transcript(&llm_runtime, &transcript, || {
             resolve_llm_model_path(&model_dir)
         })
     })
@@ -201,7 +208,7 @@ pub(crate) async fn generate_recorder_polish(
     let model_dir = app_support_dir.clone();
     let llm_runtime = Arc::clone(&state.llm_runtime);
     tokio::task::spawn_blocking(move || {
-        llm::prettify_transcript_with_model_resolver(&llm_runtime, &transcript, || {
+        llm::prettify_transcript(&llm_runtime, &transcript, || {
             resolve_llm_model_path(&model_dir)
         })
     })
@@ -223,7 +230,10 @@ pub(crate) fn accept_recorder_polish(
         ));
     }
     store.upsert_polished(id, text.trim())?;
-    crate::commands::recorder::open_recorder_session(app, id)
+    let session = crate::commands::recorder::open_recorder_session(app.clone(), id)?;
+    // The view that asked may have been closed while the model worked.
+    let _ = app.emit("recorder_session_changed", session.clone());
+    Ok(session)
 }
 
 #[tauri::command]
@@ -268,7 +278,7 @@ pub(crate) async fn translate_streaming_window(
     let text_clone = text.clone();
     let llm_runtime = Arc::clone(&state.llm_runtime);
     tokio::task::spawn_blocking(move || {
-        streaming::translate_and_store_if_current(
+        streaming::translate_and_store(
             &app_support_dir_clone,
             session_id,
             window_index,
@@ -277,13 +287,9 @@ pub(crate) async fn translate_streaming_window(
             context.as_deref(),
             now,
             |source, lang, ctx| {
-                llm::translate_paragraph_with_model_resolver(
-                    &llm_runtime,
-                    source,
-                    lang,
-                    ctx,
-                    || resolve_llm_model_path(&model_dir),
-                )
+                llm::translate_paragraph(&llm_runtime, source, lang, ctx, || {
+                    resolve_llm_model_path(&model_dir)
+                })
             },
         )
     })
@@ -294,6 +300,29 @@ pub(crate) async fn translate_streaming_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mfu_prompt_names_speakers_like_the_workspace() {
+        let segment = |ordinal, speaker_id, text: &str| store::StoredSegment {
+            meeting_id: 1,
+            ordinal,
+            start_ms: 0,
+            end_ms: 1_000,
+            text: text.into(),
+            speaker_id,
+        };
+
+        let transcript = mfu_transcript(
+            &[
+                segment(0, Some(0), "Hello."),
+                segment(1, Some(1), "Hi."),
+                segment(2, None, "Noise."),
+            ],
+            &store::SpeakerNames::from([(1, "Anna".to_string())]),
+        );
+
+        assert_eq!(transcript, "Speaker 1: Hello.\nAnna: Hi.\nNoise.");
+    }
 
     // --- WP-92: model-resolution error path for translate_streaming_window ---
 

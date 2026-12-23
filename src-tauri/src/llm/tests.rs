@@ -142,7 +142,7 @@ fn queued_old_generation_does_not_resolve_model_after_mutation_barrier() {
     let inference_runtime = Arc::clone(&runtime);
     let inference_resolver_called = Arc::clone(&resolver_called);
     let inference = std::thread::spawn(move || {
-        inference_runtime.infer_with_model_resolver(LlmJobKind::Prettify, "hello", || {
+        inference_runtime.infer(LlmJobKind::Prettify, "hello", || {
             inference_resolver_called.store(true, Ordering::Release);
             Err(AppError::Llm("resolver must not run".to_string()))
         })
@@ -179,7 +179,7 @@ fn scheduler_releases_lease_when_model_resolution_panics() {
     let runtime = LlmRuntime::default();
 
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _ = runtime.infer_with_model_resolver(LlmJobKind::Prettify, "hello", || {
+        let _ = runtime.infer(LlmJobKind::Prettify, "hello", || {
             panic!("simulated resolver panic")
         });
     }));
@@ -204,7 +204,7 @@ fn scheduler_releases_lease_when_model_resolution_returns_cancelled_error() {
     let runtime = LlmRuntime::default();
 
     let error = runtime
-        .infer_with_model_resolver(LlmJobKind::Prettify, "hello", || {
+        .infer(LlmJobKind::Prettify, "hello", || {
             Err(AppError::Llm("model resolution cancelled".to_string()))
         })
         .expect_err("cancelled resolution must fail the current job");
@@ -268,31 +268,6 @@ fn parse_notes_accepts_valid_json() {
 }
 
 #[test]
-fn parse_notes_normalizes_array_and_object_fields_from_strict_json_models() {
-    let raw = r#"{"summary":"Release approved.","decisions":["Ship Friday"],"action_items":[{"task":"Publish","assignee":"Sam"}],"open_questions":[],"participants":["Alex","Sam"]}"#;
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.decisions, "Ship Friday");
-    assert_eq!(mfu.action_items, "assignee: Sam, task: Publish");
-    assert_eq!(mfu.open_questions, "");
-    assert_eq!(mfu.participants, "Alex\nSam");
-}
-
-#[test]
-fn parse_notes_strips_markdown_fences() {
-    let raw = "```json\n{\"summary\": \"Test.\", \"decisions\": \"\", \"action_items\": \"\", \"open_questions\": \"\", \"participants\": \"\"}\n```";
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.summary, "Test.");
-}
-
-#[test]
-fn parse_notes_extracts_a_complete_object_from_model_preamble() {
-    let raw = "Here is the requested result:\n{\"summary\":\"Done\",\"decisions\":[],\"action_items\":[],\"open_questions\":[],\"participants\":[\"Alex\"]}\nHope this helps.";
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.summary, "Done");
-    assert_eq!(mfu.participants, "Alex");
-}
-
-#[test]
 fn parse_notes_rejects_malformed_json_instead_of_reporting_summary_only_success() {
     let raw = "Not valid JSON at all.";
     let error = parse_notes_json(raw).expect_err("malformed MFU JSON must be explicit");
@@ -302,62 +277,40 @@ fn parse_notes_rejects_malformed_json_instead_of_reporting_summary_only_success(
 }
 
 #[test]
-fn parse_notes_strips_think_block() {
-    let raw = "<think>\nLet me think about this...\n</think>\n{\"summary\": \"Test.\", \"decisions\": \"\", \"action_items\": \"\", \"open_questions\": \"\", \"participants\": \"\"}";
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.summary, "Test.");
-}
-
-#[test]
-fn parse_notes_strips_think_without_closing_tag() {
-    let raw = "<think>\nreasoning here\n\n{\"summary\": \"Done.\", \"decisions\": \"\", \"action_items\": \"\", \"open_questions\": \"\", \"participants\": \"\"}";
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.summary, "Done.");
+fn parse_notes_rejects_an_answer_without_words() {
+    let raw = r#"{"summary":": ","decisions":": ","action_items":"","open_questions":"","participants":""}"#;
+    assert!(parse_notes_json(raw).is_err());
 }
 
 #[test]
 fn build_prompt_includes_transcript() {
     let transcript = "Alex: Hello\nSam: Hi there";
-    let prompt = build_prompt(transcript);
+    let prompt = build_mfu_prompt(transcript, false, MfuSource::Transcript);
     assert!(prompt.contains("Alex: Hello"));
     assert!(prompt.contains("meeting mfu assistant"));
-    assert!(prompt.ends_with(ASSISTANT_PREFILL));
-}
-
-#[test]
-fn parse_notes_prefills_opening_brace_when_missing() {
-    let raw = "Test summary\", \"decisions\": \"D\", \"action_items\": \"A\", \"open_questions\": \"Q\", \"participants\": \"P\"}";
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.summary, "Test summary");
-    assert_eq!(mfu.decisions, "D");
-}
-
-#[test]
-fn parse_notes_handles_full_json_when_model_regenerates_opening() {
-    let raw = "{\"summary\": \"Test.\", \"decisions\": \"D\", \"action_items\": \"A\", \"open_questions\": \"Q\", \"participants\": \"P\"}";
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.summary, "Test.");
 }
 
 #[test]
 fn build_prompt_uses_english_for_ascii_transcript() {
-    let prompt = build_prompt("Hello, let us talk about Q3 roadmap.");
+    let prompt = build_mfu_prompt(
+        "Hello, let us talk about Q3 roadmap.",
+        false,
+        MfuSource::Transcript,
+    );
     assert!(prompt.contains("meeting mfu assistant"));
     assert!(!prompt.contains("ассистент"));
 }
 
 #[test]
 fn build_prompt_uses_russian_for_cyrillic_transcript() {
-    let prompt = build_prompt("Алексей: Привет\nИван: Здравствуйте");
+    let prompt = build_mfu_prompt(
+        "Алексей: Привет\nИван: Здравствуйте",
+        true,
+        MfuSource::Transcript,
+    );
     assert!(prompt.contains("ассистент"));
     assert!(prompt.contains("ПРАВИЛА"));
     assert!(!prompt.contains("meeting mfu assistant"));
-}
-
-#[test]
-fn build_prompt_detects_cyrillic_even_when_mostly_ascii() {
-    let prompt = build_prompt("We should обсуждать the budget.");
-    assert!(prompt.contains("ассистент"));
 }
 
 #[test]
@@ -927,4 +880,143 @@ fn translation_jobs_reserve_a_small_output_budget_while_mfu_and_prettify_keep_lo
         long_form_budget,
         "Prettify keeps the long-form transcript budget"
     );
+}
+
+#[test]
+fn a_generation_cut_at_the_token_limit_is_an_error_not_a_short_answer() {
+    use super::inference::finished_output;
+
+    assert_eq!(finished_output("Whole.".into(), true).unwrap(), "Whole.");
+    let error = finished_output("Cut off mid-sen".into(), false).unwrap_err();
+    assert!(matches!(error, AppError::Llm(_)));
+}
+
+#[test]
+fn prettify_returns_english_words_the_model_translated() {
+    let original = "Хм, this could действительно break payments.";
+    let cleaned = super::policy::prettify_transcript_with_inference(original, |_| {
+        Ok("Хм, это действительно может сломать платежи.".to_string())
+    })
+    .expect("a repaired suggestion passes validation");
+    assert_eq!(cleaned, original);
+}
+
+/// Eight sentences of about 300 characters: two or more Prettify parts.
+fn long_transcript() -> String {
+    (1..=8)
+        .map(|number| {
+            format!(
+                "Sentence {number} um says {}.",
+                "word ".repeat(55).trim_end()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn prettify_source(prompt: &str) -> &str {
+    let (_, after) = prompt
+        .split_once("Transcript:\n")
+        .expect("transcript label");
+    after.split_once("\n\n").expect("end of the transcript").0
+}
+
+#[test]
+fn a_long_transcript_is_prettified_in_parts_and_joined_in_order() {
+    let transcript = long_transcript();
+    let mut calls = 0;
+
+    let cleaned = super::policy::prettify_transcript_with_inference(&transcript, |prompt| {
+        calls += 1;
+        Ok(prettify_source(prompt).replace(" um", ""))
+    })
+    .expect("every part passes validation");
+
+    assert!(calls > 1, "the text must not go to the model in one piece");
+    assert_eq!(cleaned, transcript.replace(" um", ""));
+}
+
+#[test]
+fn a_rejected_part_keeps_its_raw_text() {
+    let transcript = long_transcript();
+    let mut calls = 0;
+
+    let cleaned = super::policy::prettify_transcript_with_inference(&transcript, |prompt| {
+        calls += 1;
+        if calls == 1 {
+            return Ok("Too short.".into());
+        }
+        Ok(prettify_source(prompt).replace(" um", ""))
+    })
+    .expect("the other parts were cleaned");
+
+    assert!(cleaned.starts_with("Sentence 1 um says"));
+    assert!(cleaned.contains("Sentence 8 says"));
+}
+
+#[test]
+fn prettify_fails_when_no_part_could_be_cleaned() {
+    let error = super::policy::prettify_transcript_with_inference(&long_transcript(), |_| {
+        Err(AppError::Llm("no LLM model selected in Settings".into()))
+    })
+    .unwrap_err();
+
+    assert!(error.to_string().contains("no LLM model selected"));
+}
+
+const EMPTY_MFU: &str =
+    r#"{"summary":"part","decisions":"","action_items":"","open_questions":"","participants":""}"#;
+
+#[test]
+fn an_mfu_prompt_uses_russian_for_a_mixed_transcript() {
+    let mut prompts = Vec::new();
+    generate_mfu_with_inference("We should обсуждать the budget.", |prompt| {
+        prompts.push(prompt.to_string());
+        Ok(EMPTY_MFU.into())
+    })
+    .unwrap();
+
+    assert_eq!(prompts.len(), 1);
+    assert!(prompts[0].contains("ассистент для создания заметок"));
+}
+
+#[test]
+fn a_long_meeting_is_summarized_in_parts_and_merged_in_one_language() {
+    let transcript = format!(
+        "{}Итоги обсудим завтра.",
+        "We talked about the budget. ".repeat(1_800)
+    );
+    let mut prompts = Vec::new();
+
+    let mfu = generate_mfu_with_inference(&transcript, |prompt| {
+        prompts.push(prompt.to_string());
+        Ok(if prompt.contains("Notes:\n") {
+            EMPTY_MFU.replace("\"part\"", "\"whole\"")
+        } else {
+            EMPTY_MFU.replace("\"part\"", &format!("\"part {}\"", prompts.len()))
+        })
+    })
+    .expect("a long transcript is not refused");
+
+    assert_eq!(mfu.summary, "whole");
+    let (merge, parts) = prompts.split_last().unwrap();
+    assert_eq!(parts.len(), 3);
+    assert!(merge.contains("Part 1\nSummary: part 1"));
+    assert!(merge.contains("Part 3\nSummary: part 3"));
+    assert!(prompts
+        .iter()
+        .all(|prompt| prompt.contains("ассистент для создания заметок")));
+}
+
+#[test]
+fn an_mfu_never_skips_a_part_it_could_not_summarize() {
+    let transcript = "We talked about the budget. ".repeat(1_800);
+    let mut calls = 0;
+
+    let result = generate_mfu_with_inference(&transcript, |_| {
+        calls += 1;
+        Ok(if calls == 2 { "not json" } else { EMPTY_MFU }.into())
+    });
+
+    assert!(result.is_err());
 }

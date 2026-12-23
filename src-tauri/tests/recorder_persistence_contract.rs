@@ -5,15 +5,25 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use tempfile::TempDir;
 use whisperpilot_lib::recorder_audio::{
-    export_caf_to_wav, read_caf_audio, read_caf_metadata, RecorderAudioWriter,
+    export_caf_to_wav, read_caf_metadata, read_caf_samples, RecorderAudioWriter,
 };
 use whisperpilot_lib::recorder_store::{
-    NewRecorderSession, RecorderStatus, RecorderStore, RecorderTranscriptUpdate,
+    NewRecorderSegment, NewRecorderSession, RecorderStatus, RecorderStore,
 };
 use whisperpilot_lib::store::{NewMeeting, Store};
 use whisperpilot_lib::streaming_store::{NewStreamingSession, StreamingStore};
 
 const DATABASE_FILE_NAME: &str = "whisperpilot.sqlite3";
+
+fn read_pcm16(path: &Path) -> Vec<i16> {
+    let mut pcm = Vec::new();
+    read_caf_samples(path, 0, |block| {
+        pcm.extend(block.iter().map(|sample| (sample * 32_768.0) as i16));
+        Ok(())
+    })
+    .unwrap();
+    pcm
+}
 
 fn clear_quarantine_path(path: &Path) -> std::path::PathBuf {
     let mut quarantine = path.as_os_str().to_os_string();
@@ -163,45 +173,27 @@ fn recorder_schema_and_segments_are_isolated_stable_and_committed_only() {
     assert_eq!(recorder.asr_engine, "whisper");
     assert_eq!(recorder.asr_language, "auto");
 
-    assert_eq!(
-        recorder_store
-            .apply_transcript_update(
-                recorder.id,
-                RecorderTranscriptUpdate::Partial {
-                    text: "unstable partial".into(),
-                },
-            )
-            .unwrap(),
-        None
-    );
-    assert!(recorder_store
-        .list_segments(recorder.id)
-        .unwrap()
-        .is_empty());
-
     let first = recorder_store
-        .apply_transcript_update(
+        .append_segment(
             recorder.id,
-            RecorderTranscriptUpdate::Committed {
+            NewRecorderSegment {
                 start_sample: 0,
                 end_sample: 22_050,
                 text: "Stable first phrase".into(),
                 language: "en".into(),
             },
         )
-        .unwrap()
-        .expect("a committed update creates a durable segment");
+        .unwrap();
     let second = recorder_store
-        .apply_transcript_update(
+        .append_segment(
             recorder.id,
-            RecorderTranscriptUpdate::Committed {
+            NewRecorderSegment {
                 start_sample: 22_050,
                 end_sample: 44_100,
                 text: "Стабильная вторая фраза".into(),
                 language: "ru".into(),
             },
         )
-        .unwrap()
         .unwrap();
     recorder_store
         .update_segment_text(recorder.id, first.id, "Edited stable phrase")
@@ -280,9 +272,9 @@ fn recorder_polish_round_trips_reverts_and_cascades_without_mutating_segments() 
     let store = RecorderStore::open(temp.path()).unwrap();
     let recorder = create_recorder(&store, "Polish", 50, 48_000);
     store
-        .apply_transcript_update(
+        .append_segment(
             recorder.id,
-            RecorderTranscriptUpdate::Committed {
+            NewRecorderSegment {
                 start_sample: 0,
                 end_sample: 48_000,
                 text: "ну отправь это Alex в 15:30".into(),
@@ -291,6 +283,7 @@ fn recorder_polish_round_trips_reverts_and_cascades_without_mutating_segments() 
         )
         .unwrap();
 
+    store.mark_recoverable(recorder.id, "test fixture").unwrap();
     store
         .upsert_polished(recorder.id, "Отправь это Alex в 15:30.")
         .unwrap();
@@ -330,7 +323,6 @@ fn native_rate_pcm16_caf_checkpoints_finalizes_and_exports_wav() {
         .unwrap();
     assert!(partial_path.exists());
     assert!(!final_path.exists());
-    assert_eq!(writer.checkpoint_count(), 2);
     assert_eq!(writer.unsynced_samples(), 17);
 
     let finalized = writer.finalize().unwrap();
@@ -340,14 +332,14 @@ fn native_rate_pcm16_caf_checkpoints_finalizes_and_exports_wav() {
 
     let metadata = read_caf_metadata(&final_path).unwrap();
     assert_eq!(metadata.frames, samples.len() as u64);
+    assert_eq!(metadata.sample_rate, sample_rate);
+    assert_eq!(metadata.channels, 1);
+    assert_eq!(metadata.bits_per_sample, 16);
 
-    let audio = read_caf_audio(&final_path).unwrap();
-    assert_eq!(audio.metadata.sample_rate, sample_rate);
-    assert_eq!(audio.metadata.channels, 1);
-    assert_eq!(audio.metadata.bits_per_sample, 16);
-    assert_eq!(audio.metadata.frames, samples.len() as u64);
+    let audio = read_pcm16(&final_path);
+    assert_eq!(audio.len(), samples.len());
     assert_eq!(
-        &audio.samples[..7],
+        &audio[..7],
         &[i16::MIN, i16::MIN, -16_384, 0, 16_384, i16::MAX, i16::MAX]
     );
 
@@ -375,9 +367,9 @@ fn continued_audio_drives_duration_and_quality_reads_from_the_combined_timeline(
     let mut initial = RecorderAudioWriter::create(&recorder.audio_path, 48_000).unwrap();
     initial.append_f32(&[0.25; 48_000]).unwrap();
     store
-        .apply_transcript_update(
+        .append_segment(
             recorder.id,
-            RecorderTranscriptUpdate::Committed {
+            NewRecorderSegment {
                 start_sample: 0,
                 end_sample: 48_000,
                 text: "Existing phrase".into(),
@@ -406,10 +398,10 @@ fn continued_audio_drives_duration_and_quality_reads_from_the_combined_timeline(
     store.mark_finalizing(recorder.id).unwrap();
     let completed = store.mark_completed(recorder.id).unwrap();
 
-    let quality_input = read_caf_audio(&recorder.audio_path).unwrap();
-    assert_eq!(quality_input.metadata.frames, 72_000);
-    assert_eq!(&quality_input.samples[..48_000], &[8_192; 48_000]);
-    assert_eq!(&quality_input.samples[48_000..], &[-8_192; 24_000]);
+    let quality_input = read_pcm16(&recorder.audio_path);
+    assert_eq!(quality_input.len(), 72_000);
+    assert_eq!(&quality_input[..48_000], &[8_192; 48_000]);
+    assert_eq!(&quality_input[48_000..], &[-8_192; 24_000]);
     assert_eq!(completed.duration_ms, 1_500);
 }
 
@@ -434,13 +426,21 @@ fn interrupted_continuation_recovers_the_combined_partial_over_the_old_final() {
     let reopened = RecorderStore::open(temp.path()).unwrap();
     let recoverable = reopened.get_session(recorder.id).unwrap().unwrap();
     assert_eq!(recoverable.status, RecorderStatus::Recoverable);
-    let recovered = reopened.recover_session(recorder.id).unwrap();
+    let recovering = reopened.begin_recovery(recorder.id).unwrap();
+    assert_eq!(recovering.status, RecorderStatus::Finalizing);
+    assert_eq!(
+        recovering.refine_from_sample,
+        Some(48_000),
+        "only the interrupted part still needs its transcript"
+    );
+    let recovered = reopened.mark_completed(recorder.id).unwrap();
     assert_eq!(recovered.status, RecorderStatus::Completed);
     assert_eq!(recovered.duration_ms, 1_500);
-    let combined = read_caf_audio(&recorder.audio_path).unwrap();
-    assert_eq!(combined.metadata.frames, 72_000);
-    assert_eq!(&combined.samples[..48_000], &[8_192; 48_000]);
-    assert_eq!(&combined.samples[48_000..], &[-8_192; 24_000]);
+    assert_eq!(recovered.refine_from_sample, None);
+    let combined = read_pcm16(&recorder.audio_path);
+    assert_eq!(combined.len(), 72_000);
+    assert_eq!(&combined[..48_000], &[8_192; 48_000]);
+    assert_eq!(&combined[48_000..], &[-8_192; 24_000]);
 }
 
 #[test]
@@ -482,16 +482,15 @@ fn database_completion_is_rejected_until_audio_is_closed_and_renamed() {
     store.mark_finalizing(recorder.id).unwrap();
     assert!(store.mark_completed(recorder.id).is_err());
     let tail = store
-        .apply_transcript_update(
+        .append_segment(
             recorder.id,
-            RecorderTranscriptUpdate::Committed {
+            NewRecorderSegment {
                 start_sample: 0,
                 end_sample: 4_800,
                 text: "durable tail".into(),
                 language: "en".into(),
             },
         )
-        .unwrap()
         .unwrap();
 
     writer.finalize().unwrap();
@@ -506,10 +505,7 @@ fn database_completion_is_rejected_until_audio_is_closed_and_renamed() {
     );
     assert_eq!(reopened.list_segments(recorder.id).unwrap()[0].id, tail.id);
     assert_eq!(
-        read_caf_audio(&recorder.audio_path)
-            .unwrap()
-            .metadata
-            .sample_rate,
+        read_caf_metadata(&recorder.audio_path).unwrap().sample_rate,
         48_000
     );
 }
@@ -621,10 +617,10 @@ fn active_sessions_cannot_be_deleted_or_recovered() {
     write_partial(&recorder.audio_path, 16_000, &[0.0; 1_600]);
 
     assert!(store.delete_session(recorder.id).is_err());
-    assert!(store.recover_session(recorder.id).is_err());
+    assert!(store.begin_recovery(recorder.id).is_err());
     store.mark_finalizing(recorder.id).unwrap();
     assert!(store.delete_session(recorder.id).is_err());
-    assert!(store.recover_session(recorder.id).is_err());
+    assert!(store.begin_recovery(recorder.id).is_err());
 }
 
 #[test]
@@ -639,7 +635,7 @@ fn recovery_rejects_malformed_and_conflicting_audio_artifacts() {
     )
     .unwrap();
     store.mark_recoverable(malformed.id, "interrupted").unwrap();
-    assert!(store.recover_session(malformed.id).is_err());
+    assert!(store.begin_recovery(malformed.id).is_err());
     assert_eq!(
         store.get_session(malformed.id).unwrap().unwrap().status,
         RecorderStatus::Recoverable
@@ -657,7 +653,7 @@ fn recovery_rejects_malformed_and_conflicting_audio_artifacts() {
     store
         .mark_recoverable(conflict.id, "two artifacts")
         .unwrap();
-    assert!(store.recover_session(conflict.id).is_err());
+    assert!(store.begin_recovery(conflict.id).is_err());
     assert!(RecorderAudioWriter::partial_path_for(&conflict.audio_path).exists());
 }
 
@@ -683,9 +679,9 @@ fn clearing_a_recorder_removes_audio_and_text_but_retains_an_empty_draft() {
     write_partial(&recorder.audio_path, 48_000, &[0.0; 4_800]);
     let audio_path = RecorderAudioWriter::partial_path_for(&recorder.audio_path);
     store
-        .apply_transcript_update(
+        .append_segment(
             recorder.id,
-            RecorderTranscriptUpdate::Committed {
+            NewRecorderSegment {
                 start_sample: 0,
                 end_sample: 4_800,
                 text: "raw transcript".into(),
@@ -693,10 +689,10 @@ fn clearing_a_recorder_removes_audio_and_text_but_retains_an_empty_draft() {
             },
         )
         .unwrap();
+    store.mark_recoverable(recorder.id, "test fixture").unwrap();
     store
         .upsert_polished(recorder.id, "prettified transcript")
         .unwrap();
-    store.mark_recoverable(recorder.id, "test fixture").unwrap();
 
     store.clear_recording(recorder.id).unwrap();
 
@@ -716,9 +712,9 @@ fn a_late_polish_accept_cannot_restore_content_after_clear() {
     let store = RecorderStore::open(temp.path()).unwrap();
     let recorder = create_recorder(&store, "Clear race", 10, 48_000);
     store
-        .apply_transcript_update(
+        .append_segment(
             recorder.id,
-            RecorderTranscriptUpdate::Committed {
+            NewRecorderSegment {
                 start_sample: 0,
                 end_sample: 48_000,
                 text: "original".into(),
@@ -734,14 +730,30 @@ fn a_late_polish_accept_cannot_restore_content_after_clear() {
 }
 
 #[test]
+fn a_prettified_text_does_not_hide_a_live_recording() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "Live", 10, 48_000);
+    let segment = NewRecorderSegment {
+        start_sample: 0,
+        end_sample: 48_000,
+        text: "said now".into(),
+        language: "en".into(),
+    };
+    store.append_segment(recorder.id, segment).unwrap();
+
+    assert!(store.upsert_polished(recorder.id, "said before").is_err());
+}
+
+#[test]
 fn clearing_a_live_recorder_is_rejected_without_data_loss() {
     let temp = TempDir::new().unwrap();
     let store = RecorderStore::open(temp.path()).unwrap();
     let recorder = create_recorder(&store, "Live", 10, 48_000);
     store
-        .apply_transcript_update(
+        .append_segment(
             recorder.id,
-            RecorderTranscriptUpdate::Committed {
+            NewRecorderSegment {
                 start_sample: 0,
                 end_sample: 4_800,
                 text: "still recording".into(),
@@ -760,9 +772,9 @@ fn failed_audio_cleanup_keeps_the_recorder_text_and_non_draft_state() {
     let store = RecorderStore::open(temp.path()).unwrap();
     let recorder = create_recorder(&store, "Blocked clear", 10, 48_000);
     store
-        .apply_transcript_update(
+        .append_segment(
             recorder.id,
-            RecorderTranscriptUpdate::Committed {
+            NewRecorderSegment {
                 start_sample: 0,
                 end_sample: 4_800,
                 text: "must survive".into(),
@@ -770,10 +782,10 @@ fn failed_audio_cleanup_keeps_the_recorder_text_and_non_draft_state() {
             },
         )
         .unwrap();
+    store.mark_recoverable(recorder.id, "test fixture").unwrap();
     store
         .upsert_polished(recorder.id, "must survive too")
         .unwrap();
-    store.mark_recoverable(recorder.id, "test fixture").unwrap();
     fs::create_dir_all(&recorder.audio_path).unwrap();
 
     assert!(store.clear_recording(recorder.id).is_err());
@@ -794,9 +806,9 @@ fn failed_clear_database_commit_restores_quarantined_audio_and_text() {
     let store = RecorderStore::open(temp.path()).unwrap();
     let recorder = create_recorder(&store, "Rollback clear", 10, 48_000);
     store
-        .apply_transcript_update(
+        .append_segment(
             recorder.id,
-            RecorderTranscriptUpdate::Committed {
+            NewRecorderSegment {
                 start_sample: 0,
                 end_sample: 4_800,
                 text: "must survive rollback".into(),
@@ -837,9 +849,9 @@ fn launch_reconciliation_restores_a_precommit_clear_quarantine() {
         let store = RecorderStore::open(temp.path()).unwrap();
         let recorder = create_recorder(&store, "Interrupted clear", 10, 48_000);
         store
-            .apply_transcript_update(
+            .append_segment(
                 recorder.id,
-                RecorderTranscriptUpdate::Committed {
+                NewRecorderSegment {
                     start_sample: 0,
                     end_sample: 4_800,
                     text: "must survive restart".into(),
@@ -907,9 +919,9 @@ fn quality_pass_replaces_live_segments_atomically_and_clears_stale_polish() {
     let store = RecorderStore::open(temp.path()).unwrap();
     let recorder = create_recorder(&store, "Refine", 10, 48_000);
     store
-        .apply_transcript_update(
+        .append_segment(
             recorder.id,
-            RecorderTranscriptUpdate::Committed {
+            NewRecorderSegment {
                 start_sample: 0,
                 end_sample: 48_000,
                 text: "rough live text".into(),
@@ -917,6 +929,7 @@ fn quality_pass_replaces_live_segments_atomically_and_clears_stale_polish() {
             },
         )
         .unwrap();
+    store.mark_recoverable(recorder.id, "test fixture").unwrap();
     store
         .upsert_polished(recorder.id, "stale polished text")
         .unwrap();
@@ -925,14 +938,15 @@ fn quality_pass_replaces_live_segments_atomically_and_clears_stale_polish() {
     store
         .replace_transcript(
             recorder.id,
+            0,
             vec![
-                RecorderTranscriptUpdate::Committed {
+                NewRecorderSegment {
                     start_sample: 0,
                     end_sample: 24_000,
                     text: "Accurate first phrase".into(),
                     language: "en".into(),
                 },
-                RecorderTranscriptUpdate::Committed {
+                NewRecorderSegment {
                     start_sample: 24_000,
                     end_sample: 48_000,
                     text: "Точная вторая фраза".into(),
@@ -947,4 +961,164 @@ fn quality_pass_replaces_live_segments_atomically_and_clears_stale_polish() {
     assert_eq!(segments[0].text, "Accurate first phrase");
     assert_eq!(segments[1].text, "Точная вторая фраза");
     assert_eq!(store.get_polished(recorder.id).unwrap(), None);
+}
+
+#[test]
+fn quality_pass_of_a_continuation_keeps_the_edited_earlier_rows() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "Continue", 10, 48_000);
+    let committed = |start_sample, end_sample, text: &str| NewRecorderSegment {
+        start_sample,
+        end_sample,
+        text: text.into(),
+        language: "en".into(),
+    };
+    let first = store
+        .append_segment(recorder.id, committed(0, 48_000, "Alexy"))
+        .unwrap();
+    store
+        .update_segment_text(recorder.id, first.id, "Aleksei")
+        .unwrap();
+    store
+        .append_segment(recorder.id, committed(48_000, 72_000, "live preview"))
+        .unwrap();
+    store.mark_finalizing(recorder.id).unwrap();
+
+    store
+        .replace_transcript(
+            recorder.id,
+            48_000,
+            vec![committed(48_000, 72_000, "Final text")],
+        )
+        .unwrap();
+
+    let segments = store.list_segments(recorder.id).unwrap();
+    assert_eq!(
+        segments
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect::<Vec<_>>(),
+        ["Aleksei", "Final text"]
+    );
+    assert_eq!(segments[0].id, first.id);
+}
+
+#[test]
+fn a_new_recording_needs_its_whole_transcript_until_the_quality_pass_is_saved() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "New", 10, 48_000);
+    assert_eq!(recorder.refine_from_sample, Some(0));
+    store.mark_finalizing(recorder.id).unwrap();
+
+    store
+        .replace_transcript(
+            recorder.id,
+            0,
+            vec![NewRecorderSegment {
+                start_sample: 0,
+                end_sample: 48_000,
+                text: "Final text".into(),
+                language: "en".into(),
+            }],
+        )
+        .unwrap();
+
+    let saved = store.get_session(recorder.id).unwrap().unwrap();
+    assert_eq!(
+        saved.refine_from_sample, None,
+        "a crash after this point must not decode the recording again"
+    );
+}
+
+#[test]
+fn a_failed_continuation_leaves_the_kept_transcript_final() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "Failed start", 10, 48_000);
+    let mut initial = RecorderAudioWriter::create(&recorder.audio_path, 48_000).unwrap();
+    initial.append_f32(&[0.25; 48_000]).unwrap();
+    store.mark_finalizing(recorder.id).unwrap();
+    initial.finalize().unwrap();
+    store.mark_completed(recorder.id).unwrap();
+
+    let resumed = store.resume_session(recorder.id).unwrap();
+    assert_eq!(resumed.refine_from_sample, Some(48_000));
+    store
+        .restore_completed_after_failed_resume(recorder.id)
+        .unwrap();
+
+    let restored = store.get_session(recorder.id).unwrap().unwrap();
+    assert_eq!(restored.refine_from_sample, None);
+}
+
+#[test]
+fn quality_pass_rejects_rows_that_reach_into_the_kept_part() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "Continue", 10, 48_000);
+    store.mark_finalizing(recorder.id).unwrap();
+
+    let result = store.replace_transcript(
+        recorder.id,
+        48_000,
+        vec![NewRecorderSegment {
+            start_sample: 47_999,
+            end_sample: 72_000,
+            text: "overlap".into(),
+            language: "en".into(),
+        }],
+    );
+
+    assert!(result.is_err());
+}
+
+#[test]
+fn recovery_keeps_the_original_audio_when_a_continuation_copy_was_cut_short() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "Cut short", 10, 48_000);
+    let mut initial = RecorderAudioWriter::create(&recorder.audio_path, 48_000).unwrap();
+    initial.append_f32(&[0.25; 48_000]).unwrap();
+    store.mark_finalizing(recorder.id).unwrap();
+    initial.finalize().unwrap();
+    store.mark_completed(recorder.id).unwrap();
+    store.resume_session(recorder.id).unwrap();
+    write_partial(&recorder.audio_path, 48_000, &[0.25; 100]);
+    drop(store);
+
+    let reopened = RecorderStore::open(temp.path()).unwrap();
+    reopened.begin_recovery(recorder.id).unwrap();
+    let recovered = reopened.mark_completed(recorder.id).unwrap();
+
+    assert_eq!(recovered.status, RecorderStatus::Completed);
+    assert_eq!(recovered.duration_ms, 1_000);
+    let metadata = read_caf_metadata(&recorder.audio_path).unwrap();
+    assert_eq!(metadata.frames, 48_000);
+    assert!(!RecorderAudioWriter::partial_path_for(&recorder.audio_path).exists());
+}
+
+#[test]
+fn launch_removes_an_interrupted_continuation_copy_and_resume_can_replace_one() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "Stale copy", 10, 48_000);
+    let mut initial = RecorderAudioWriter::create(&recorder.audio_path, 48_000).unwrap();
+    initial.append_f32(&[0.25; 480]).unwrap();
+    store.mark_finalizing(recorder.id).unwrap();
+    initial.finalize().unwrap();
+    store.mark_completed(recorder.id).unwrap();
+    let mut copying = recorder.audio_path.as_os_str().to_os_string();
+    copying.push(".copying");
+    let copying = std::path::PathBuf::from(copying);
+
+    std::fs::write(&copying, b"half a copy").unwrap();
+    drop(RecorderAudioWriter::resume(&recorder.audio_path, 48_000).unwrap());
+    assert!(!copying.exists());
+
+    std::fs::write(&copying, b"half a copy").unwrap();
+    drop(store);
+    RecorderStore::open(temp.path()).unwrap();
+    assert!(!copying.exists());
 }

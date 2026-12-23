@@ -7,7 +7,8 @@ use rubato::{
 };
 use std::collections::VecDeque;
 
-const RESAMPLER_INPUT_CHUNK_FRAMES: usize = 1_024;
+/// Output comes in blocks of this many source frames.
+pub(crate) const RESAMPLER_INPUT_CHUNK_FRAMES: usize = 1_024;
 const RESAMPLER_SINC_LENGTH: usize = 128;
 
 /// Stateful, streaming sinc resampler for engine-specific audio derivatives.
@@ -192,7 +193,7 @@ impl BandlimitedChunkResampler {
 }
 
 fn div_ceil_u128(numerator: u128, denominator: u128) -> u128 {
-    numerator / denominator + u128::from(numerator % denominator != 0)
+    numerator / denominator + u128::from(!numerator.is_multiple_of(denominator))
 }
 
 fn append_after_delay(delay_remaining: &mut usize, raw: Vec<f32>, output: &mut Vec<f32>) {

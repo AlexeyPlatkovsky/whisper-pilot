@@ -42,8 +42,8 @@ reasoning reviewers for correctness, requirements, instruction, and visual revie
 
 ## Skills
 
-Codex discovers project skills from [.agents/skills](.agents/skills). Load only the skill whose description matches the
-current task.
+Codex discovers project skills from [.agents/skills](.agents/skills); Claude Code reads the same ones through
+`.claude/skills`. Link a new project skill there. Load only the skill whose description matches the current task.
 
 | Need                                 | Capability                  |
 | ------------------------------------ | --------------------------- |
@@ -55,6 +55,14 @@ current task.
 | SDD document maintenance             | `sdd-docs`                  |
 | Unknown bug cause                    | `bug-triage`                |
 | Open decision with real alternatives | `brainstorm`                |
+| Review of a diff or a set of files   | `review-code`               |
+| Writing or reviewing tests           | `test-writer`, `test-review`|
+| Git state changes                    | `work-with-git`             |
+| Hand a session over                  | `handoff`                   |
+| Hand off parts of a large task       | `soft-delegation`           |
+
+The last five rows and `soft-dev-setup` are vendored by `agentkit sync`; refresh them there instead of editing them.
+This contract overrides them. `testing` stays the source of project test rules.
 
 ## Project references
 
@@ -69,5 +77,6 @@ current task.
 
 Run `npm run lint:ai-instructions` after changing the active landscape. Run `npm run lint:source-size` after
 structural changes; production source and documentation modules have enforced size limits. Active instruction files
-must have at most 100 lines and 120 characters per line. Every ordinary task commit uses the version workflow in
+must have at most 100 lines and 120 characters per line; unchanged agentkit copies are exempt.
+Every ordinary task commit uses the version workflow in
 `scripts/bump-version.sh`; the pre-commit hook enforces the staged transition.

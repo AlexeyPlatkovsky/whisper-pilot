@@ -40,6 +40,8 @@ fn only_the_model_downloader_uses_a_network_client() {
             NETWORK_MARKERS.iter().any(|marker| source.contains(marker))
         })
         .map(|path| path.strip_prefix(&root).expect("source path").to_path_buf())
+        // Its tests run a server on this machine and are not in the app.
+        .filter(|path| path != Path::new("models/download_tests.rs"))
         .collect();
 
     assert_eq!(networked, [PathBuf::from("models/download.rs")]);
@@ -56,6 +58,16 @@ fn the_manifest_declares_no_socket_credential_or_remote_plugin_dependency() {
     ] {
         assert!(!MANIFEST.contains(dependency), "unexpected {dependency}");
     }
+}
+
+#[test]
+fn the_speaker_engine_is_built_without_its_own_downloader() {
+    let engine = MANIFEST
+        .lines()
+        .find(|line| line.starts_with("speakrs = "))
+        .expect("speakrs dependency");
+    assert!(engine.contains("default-features = false"));
+    assert!(!engine.contains("online"));
 }
 
 #[test]

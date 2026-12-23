@@ -1,0 +1,4 @@
+interface:
+  display_name: "Handoff"
+  short_description: "Save this session's state as a short document the next session can continue from"
+  default_prompt: "Use $handoff to save this session's state for a new session."

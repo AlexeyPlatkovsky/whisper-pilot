@@ -51,6 +51,7 @@ vi.mock("./ipc", () => ({
   revertStreamingPrettify: vi.fn(),
   translateStreamingWindow: vi.fn(async () => "Translated."),
   listStreamingTranslations: vi.fn(async () => []),
+  onModelsChanged: vi.fn(async () => () => {}),
   setStreamingTranslationEnabled: vi.fn(),
   setStreamingTranslationTargetLanguage: vi.fn(),
   onStreamingWindow: vi.fn(async (handler: Handler<unknown>) => {
@@ -1177,6 +1178,48 @@ describe("StreamingView — Live Translation session-lifecycle persistence (WP-1
     await waitFor(() => expect(toggle).toBeDisabled());
   });
 
+  it("translates a new meeting whose capture is reported before Start returns", async () => {
+    const user = userEvent.setup();
+    const capture = (phase: ipc.LiveCaptureSnapshot["phase"]) =>
+      liveCaptureHandler!({
+        phase,
+        session_id: 9,
+        source: "streaming",
+        generation: 1,
+        revision: (liveCaptureRevision += 1),
+        error: null,
+      });
+    vi.mocked(ipc.startStreamingSession).mockImplementation(async () => {
+      act(() => capture("starting"));
+      // The model is loaded meanwhile.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      act(() => capture("capturing"));
+      return { ...ACTIVE_SESSION_A, id: 9 };
+    });
+    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+    await user.click(await findTranslationSwitch());
+    await user.click(await screen.findByRole("button", { name: "Start" }));
+    await waitFor(() =>
+      expect(ipc.setStreamingTranslationEnabled).toHaveBeenCalled(),
+    );
+
+    await act(async () =>
+      windowHandler!({
+        session_id: 9,
+        window_index: 0,
+        start_ms: 0,
+        end_ms: 1_000,
+        text: "Hello.",
+        language: "en",
+        outcome_ok: true,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(ipc.translateStreamingWindow).toHaveBeenCalled(),
+    );
+  });
+
   it("opening a session whose Live Translation was left on restores the switch to on, with no user action", async () => {
     const user = userEvent.setup();
     vi.mocked(ipc.listStreamingSessions).mockResolvedValue([SESSION_A]);
@@ -1370,5 +1413,83 @@ describe("StreamingView — Live Translation persisted-cache reload race (WP-102
     );
     await flush();
     expect(ipc.translateStreamingWindow).not.toHaveBeenCalled();
+  });
+});
+
+describe("Live Translation — reopening the open meeting", () => {
+  it("keeps the translations instead of leaving every row pending", async () => {
+    const user = userEvent.setup();
+    vi.mocked(ipc.translateStreamingWindow).mockResolvedValue("Translated.");
+    await openSessionWithWindows(user, makeWindows(1, { startIndex: 0 }));
+    await user.click(await findTranslationSwitch());
+    await expectTranslatedCellText("Слово0", "Translated.");
+    vi.mocked(ipc.openStreamingSession).mockResolvedValue(
+      openedSession({
+        windows: makeWindows(1, { startIndex: 0 }),
+        translation_enabled: true,
+      }),
+    );
+
+    const calls = vi.mocked(ipc.openStreamingSession).mock.calls.length;
+    const sidebarRow = screen
+      .getAllByText("Standup")
+      .map((element) => element.closest("button"))
+      .find((button) => button !== null);
+
+    await user.click(sidebarRow!);
+    await waitFor(() =>
+      expect(ipc.openStreamingSession).toHaveBeenCalledTimes(calls + 1),
+    );
+    await act(async () => {});
+
+    await expectTranslatedCellText("Слово0", "Translated.");
+  });
+});
+
+describe("Live Translation — model downloaded from Settings", () => {
+  it("enables the switch once Settings closes, without remounting", async () => {
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([
+      { ...LLM_MODEL_READY, downloaded: false },
+    ]);
+    const view = (settingsOpen: boolean) => (
+      <StreamingView
+        onClose={vi.fn()}
+        onOpenSettings={vi.fn()}
+        settingsOpen={settingsOpen}
+      />
+    );
+    const { rerender } = render(view(false));
+    await waitFor(() => expect(ipc.listTaskModels).toHaveBeenCalled());
+    expect(await findDisabledTranslationSwitch()).toBeDisabled();
+
+    rerender(view(true));
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([LLM_MODEL_READY]);
+    rerender(view(false));
+
+    await findTranslationSwitch();
+  });
+});
+
+describe("Live Translation — leaving the Meeting view", () => {
+  it("stops the queue instead of translating for a view that is gone", async () => {
+    const pending = deferred<string>();
+    vi.mocked(ipc.translateStreamingWindow).mockReturnValue(pending.promise);
+    vi.mocked(ipc.listStreamingSessions).mockResolvedValue([SESSION_A]);
+    vi.mocked(ipc.openStreamingSession).mockResolvedValue(
+      openedSession({ windows: makeWindows(2, { startIndex: 0 }) }),
+    );
+    const user = userEvent.setup();
+    const view = render(
+      <StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />,
+    );
+    await user.click(await findTranslationSwitch());
+    await waitFor(() =>
+      expect(ipc.translateStreamingWindow).toHaveBeenCalledTimes(1),
+    );
+
+    view.unmount();
+    await act(async () => pending.resolve("Done."));
+
+    expect(ipc.translateStreamingWindow).toHaveBeenCalledTimes(1);
   });
 });

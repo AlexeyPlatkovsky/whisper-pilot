@@ -26,23 +26,6 @@ fn seed_transcript(store: &StreamingStore, session_id: StreamingSessionId) {
 }
 
 #[test]
-fn opening_the_store_configures_wal_and_a_bounded_busy_wait() {
-    let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let store = StreamingStore::open(temp.path()).expect("open database");
-    let connection = store.connection().expect("lock database connection");
-
-    let journal_mode: String = connection
-        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
-        .expect("read journal mode");
-    let busy_timeout_ms: u64 = connection
-        .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
-        .expect("read busy timeout");
-
-    assert_eq!(journal_mode, "wal");
-    assert_eq!(busy_timeout_ms, SQLITE_BUSY_TIMEOUT.as_millis() as u64);
-}
-
-#[test]
 fn given_empty_directory_when_creating_session_then_it_persists_and_lists() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let store = StreamingStore::open(temp.path()).expect("open database");
@@ -117,8 +100,7 @@ fn given_saved_windows_when_reopened_then_session_and_windows_persist_in_order()
 fn recovers_mixed_streaming_mfu_schema_with_orphaned_legacy_rows() {
     // Decision table: streaming_notes-only migrates; mixed schemas preserve current rows, import valid legacy rows, and discard orphans.
     let legacy_only = tempfile::tempdir().expect("legacy-only app support");
-    let connection = Connection::open(crate::store::shared_database_path(legacy_only.path()))
-        .expect("open legacy db");
+    let connection = Connection::open(crate::db::path(legacy_only.path())).expect("open legacy db");
     connection
             .execute_batch(
                 "CREATE TABLE streaming_sessions (id INTEGER PRIMARY KEY, title TEXT NOT NULL, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, status TEXT NOT NULL);
@@ -158,7 +140,7 @@ fn recovers_mixed_streaming_mfu_schema_with_orphaned_legacy_rows() {
         })
     );
     drop(reopened_legacy);
-    let legacy_notes_exist = Connection::open(crate::store::shared_database_path(legacy_only.path()))
+    let legacy_notes_exist = Connection::open(crate::db::path(legacy_only.path()))
             .expect("reopen legacy db")
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'streaming_notes')",
@@ -169,8 +151,7 @@ fn recovers_mixed_streaming_mfu_schema_with_orphaned_legacy_rows() {
     assert!(!legacy_notes_exist);
 
     let mixed = tempfile::tempdir().expect("mixed-schema app support");
-    let connection =
-        Connection::open(crate::store::shared_database_path(mixed.path())).expect("open mixed db");
+    let connection = Connection::open(crate::db::path(mixed.path())).expect("open mixed db");
     connection
             .execute_batch(
                 "CREATE TABLE streaming_sessions (id INTEGER PRIMARY KEY, title TEXT NOT NULL, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, status TEXT NOT NULL);
@@ -242,7 +223,7 @@ fn recovers_mixed_streaming_mfu_schema_with_orphaned_legacy_rows() {
         })
     );
     drop(reopened_mixed);
-    let mixed_notes_exist = Connection::open(crate::store::shared_database_path(mixed.path()))
+    let mixed_notes_exist = Connection::open(crate::db::path(mixed.path()))
             .expect("reopen mixed db")
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'streaming_notes')",
@@ -479,23 +460,6 @@ fn deleting_a_session_cascades_its_mfu() {
 }
 
 #[test]
-fn deleting_mfu_directly_leaves_the_session_intact() {
-    let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let store = StreamingStore::open(temp.path()).expect("open database");
-    let session_id = store.create_session(draft("Standup", 100)).unwrap().id;
-    seed_transcript(&store, session_id);
-    store.upsert_mfu(&mfu(session_id)).expect("upsert mfu");
-
-    store.delete_mfu(session_id).expect("delete mfu");
-
-    assert_eq!(store.get_mfu(session_id).expect("get mfu"), None);
-    assert!(store
-        .get_session(session_id)
-        .expect("get session")
-        .is_some());
-}
-
-#[test]
 fn given_no_prettified_text_when_getting_then_result_is_none() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let store = StreamingStore::open(temp.path()).expect("open database");
@@ -611,6 +575,23 @@ fn translation(
     }
 }
 
+/// Saves it the way the app does: for a phrase of a meeting that is translated.
+fn save_translation(store: &StreamingStore, translation: &StreamingTranslation) {
+    let phrase = NewStreamingWindow {
+        text: translation.source_text.clone(),
+        ..window(translation.window_index, 0, 1_000)
+    };
+    store
+        .append_window(translation.session_id, &phrase, 1_100)
+        .expect("append the source phrase");
+    store
+        .set_translation_enabled(translation.session_id, true)
+        .expect("enable translation");
+    assert!(store
+        .upsert_translation(translation)
+        .expect("save translation"));
+}
+
 #[test]
 fn given_no_translations_when_listing_then_result_is_empty() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
@@ -629,9 +610,7 @@ fn upserted_translation_round_trips_through_list() {
     let store = StreamingStore::open(temp.path()).expect("open database");
     let session_id = store.create_session(draft("Standup", 100)).unwrap().id;
 
-    store
-        .upsert_translation(&translation(session_id, 0, "en"))
-        .expect("upsert translation");
+    save_translation(&store, &translation(session_id, 0, "en"));
 
     assert_eq!(
         store.list_translations(session_id, "en").expect("list"),
@@ -644,16 +623,12 @@ fn upserting_the_same_window_index_and_language_twice_overwrites_rather_than_dup
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let store = StreamingStore::open(temp.path()).expect("open database");
     let session_id = store.create_session(draft("Standup", 100)).unwrap().id;
-    store
-        .upsert_translation(&translation(session_id, 0, "en"))
-        .expect("first upsert");
+    save_translation(&store, &translation(session_id, 0, "en"));
 
     let mut revised = translation(session_id, 0, "en");
     revised.translated_text = "Hello, everyone.".to_string();
     revised.updated_at_ms = 2_000;
-    store
-        .upsert_translation(&revised)
-        .expect("second upsert (retranslate)");
+    save_translation(&store, &revised);
 
     let rows = store.list_translations(session_id, "en").expect("list");
     assert_eq!(rows.len(), 1, "retranslation must overwrite, not duplicate");
@@ -667,12 +642,8 @@ fn translations_for_different_target_languages_are_independent_rows() {
     let store = StreamingStore::open(temp.path()).expect("open database");
     let session_id = store.create_session(draft("Standup", 100)).unwrap().id;
 
-    store
-        .upsert_translation(&translation(session_id, 0, "en"))
-        .expect("upsert en");
-    store
-        .upsert_translation(&translation(session_id, 0, "ru"))
-        .expect("upsert ru");
+    save_translation(&store, &translation(session_id, 0, "en"));
+    save_translation(&store, &translation(session_id, 0, "ru"));
 
     assert_eq!(store.list_translations(session_id, "en").unwrap().len(), 1);
     assert_eq!(store.list_translations(session_id, "ru").unwrap().len(), 1);
@@ -685,22 +656,20 @@ fn translations_for_different_sessions_are_independent() {
     let a = store.create_session(draft("A", 100)).unwrap().id;
     let b = store.create_session(draft("B", 200)).unwrap().id;
 
-    store
-        .upsert_translation(&translation(a, 0, "en"))
-        .expect("upsert for a");
+    save_translation(&store, &translation(a, 0, "en"));
 
     assert_eq!(store.list_translations(a, "en").unwrap().len(), 1);
     assert!(store.list_translations(b, "en").unwrap().is_empty());
 }
 
 #[test]
-fn upserting_a_translation_for_a_nonexistent_session_is_a_store_error() {
+fn a_translation_for_a_nonexistent_session_is_not_saved() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let store = StreamingStore::open(temp.path()).expect("open database");
 
-    let result = store.upsert_translation(&translation(999_999, 0, "en"));
+    let is_saved = store.upsert_translation(&translation(999_999, 0, "en"));
 
-    assert!(matches!(result, Err(AppError::Store(_))));
+    assert!(!is_saved.expect("nothing to attach the translation to"));
 }
 
 #[test]
@@ -708,9 +677,7 @@ fn deleting_a_session_cascades_its_translations() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let store = StreamingStore::open(temp.path()).expect("open database");
     let session_id = store.create_session(draft("Disposable", 100)).unwrap().id;
-    store
-        .upsert_translation(&translation(session_id, 0, "en"))
-        .expect("upsert translation");
+    save_translation(&store, &translation(session_id, 0, "en"));
 
     store.delete_session(session_id).expect("delete session");
 
@@ -718,18 +685,6 @@ fn deleting_a_session_cascades_its_translations() {
         .list_translations(session_id, "en")
         .unwrap()
         .is_empty());
-}
-
-#[test]
-fn streaming_translation_reports_stale_when_source_text_no_longer_matches() {
-    let stored = translation(1, 0, "en");
-    assert!(stored.is_stale("Привет, мир! (изменено)"));
-}
-
-#[test]
-fn streaming_translation_reports_not_stale_when_source_text_still_matches() {
-    let stored = translation(1, 0, "en");
-    assert!(!stored.is_stale("Привет, мир."));
 }
 
 /// Opening a database that predates the `streaming_translations` table
@@ -740,7 +695,7 @@ fn streaming_translation_reports_not_stale_when_source_text_still_matches() {
 #[test]
 fn opening_a_pre_migration_database_preserves_existing_data_and_adds_translations_table() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let db_path = crate::store::shared_database_path(temp.path());
+    let db_path = crate::db::path(temp.path());
     std::fs::create_dir_all(temp.path()).expect("create app-support dir");
 
     {
@@ -821,9 +776,7 @@ fn opening_a_pre_migration_database_preserves_existing_data_and_adds_translation
 
     // The new table exists and is immediately usable.
     assert!(store.list_translations(1, "en").expect("list").is_empty());
-    store
-        .upsert_translation(&translation(1, 0, "en"))
-        .expect("upsert into migrated table");
+    save_translation(&store, &translation(1, 0, "en"));
     assert_eq!(store.list_translations(1, "en").expect("list").len(), 1);
 }
 
@@ -837,7 +790,7 @@ fn opening_a_pre_migration_database_preserves_existing_data_and_adds_translation
 #[test]
 fn migrating_a_pre_rename_paragraph_key_column_renames_it_to_window_index_and_preserves_data() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let db_path = crate::store::shared_database_path(temp.path());
+    let db_path = crate::db::path(temp.path());
     std::fs::create_dir_all(temp.path()).expect("create app-support dir");
 
     {
@@ -892,16 +845,17 @@ fn migrating_a_pre_rename_paragraph_key_column_renames_it_to_window_index_and_pr
 
     // The column is now writable under its new name, not just readable
     // with data preserved from before the rename.
-    store
-        .upsert_translation(&StreamingTranslation {
+    save_translation(
+        &store,
+        &StreamingTranslation {
             session_id: 1,
             window_index: 4,
             target_language: "en".to_string(),
             source_text: "Другой текст.".to_string(),
             translated_text: "Other text.".to_string(),
             updated_at_ms: 2_000,
-        })
-        .expect("upsert into migrated (renamed) column");
+        },
+    );
     assert_eq!(store.list_translations(1, "en").expect("list").len(), 2);
 }
 
@@ -916,16 +870,17 @@ fn reopening_an_already_window_index_migrated_database_does_not_error() {
     {
         let store = StreamingStore::open(temp.path()).expect("first open");
         session_id = store.create_session(draft("Standup", 100)).unwrap().id;
-        store
-            .upsert_translation(&StreamingTranslation {
+        save_translation(
+            &store,
+            &StreamingTranslation {
                 session_id,
                 window_index: 0,
                 target_language: "en".to_string(),
                 source_text: "Привет.".to_string(),
                 translated_text: "Hi.".to_string(),
                 updated_at_ms: 1_000,
-            })
-            .expect("upsert translation");
+            },
+        );
     }
 
     let reopened =
@@ -950,7 +905,7 @@ fn reopening_an_already_window_index_migrated_database_does_not_error() {
 #[test]
 fn opening_a_pre_migration_database_adds_translation_enabled_defaulted_to_false() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let db_path = crate::store::shared_database_path(temp.path());
+    let db_path = crate::db::path(temp.path());
     std::fs::create_dir_all(temp.path()).expect("create app-support dir");
 
     {
@@ -1127,7 +1082,7 @@ fn translation_target_language_is_scoped_to_and_persisted_with_its_session() {
 #[test]
 fn target_language_migration_uses_the_latest_existing_translation() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let db_path = crate::store::shared_database_path(temp.path());
+    let db_path = crate::db::path(temp.path());
     std::fs::create_dir_all(temp.path()).expect("create app-support dir");
     let connection = Connection::open(&db_path).expect("open legacy database");
     connection
@@ -1174,4 +1129,85 @@ fn target_language_migration_uses_the_latest_existing_translation() {
             .translation_target_language,
         "en"
     );
+}
+
+#[test]
+fn launch_reconciliation_stops_interrupted_sessions_without_reordering_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = StreamingStore::open(dir.path()).unwrap();
+    let interrupted = store.create_session(draft("Interrupted", 10)).unwrap().id;
+    let stopped = store.create_session(draft("Stopped", 20)).unwrap().id;
+    store.mark_active(interrupted, 10).unwrap();
+    store.mark_stopped(stopped, 30).unwrap();
+    drop(store);
+
+    let reopened = StreamingStore::open(dir.path()).unwrap();
+    assert_eq!(reopened.stop_interrupted_sessions().unwrap(), 1);
+
+    let session = reopened.get_session(interrupted).unwrap().unwrap();
+    assert_eq!(session.status, status::STOPPED);
+    assert_eq!(session.updated_at_ms, 10);
+    let untouched = reopened.get_session(stopped).unwrap().unwrap();
+    assert_eq!(untouched.updated_at_ms, 30);
+}
+
+#[test]
+fn a_corrected_phrase_is_saved_and_drops_only_the_cleaned_text() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = StreamingStore::open(directory.path()).unwrap();
+    let id = store.create_session(draft("Edit", 1)).unwrap().id;
+    seed_transcript(&store, id);
+    store.upsert_prettified(id, "cleaned").unwrap();
+    store.upsert_mfu(&mfu(id)).unwrap();
+    let before = store.get_session(id).unwrap();
+
+    store.update_window_text(id, 0, "corrected").unwrap();
+
+    assert_eq!(store.list_windows(id).unwrap()[0].text, "corrected");
+    assert_eq!(store.get_prettified(id).unwrap(), None);
+    assert!(store.get_mfu(id).unwrap().is_some());
+    assert!(!store.mfu_is_outdated(id).unwrap());
+    assert_eq!(store.get_session(id).unwrap(), before);
+}
+
+#[test]
+fn a_phrase_that_cannot_be_corrected_is_an_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = StreamingStore::open(directory.path()).unwrap();
+    let id = store.create_session(draft("Edit", 1)).unwrap().id;
+    seed_transcript(&store, id);
+    let failed = NewStreamingWindow {
+        text: String::new(),
+        outcome_ok: false,
+        ..window(1, 7_000, 14_000)
+    };
+    store.append_window(id, &failed, 2).unwrap();
+
+    assert!(store.update_window_text(id, 1, "guessed").is_err());
+    assert!(store.update_window_text(id, 9, "absent").is_err());
+    store.mark_active(id, 3).unwrap();
+    assert!(store.update_window_text(id, 0, "while live").is_err());
+}
+
+#[test]
+fn an_edited_mfu_is_saved_and_stays_outdated() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = StreamingStore::open(directory.path()).unwrap();
+    let id = store.create_session(draft("Edit", 1)).unwrap().id;
+    let edited = StreamingMfu {
+        summary: "edited".into(),
+        ..mfu(id)
+    };
+    assert!(store.update_mfu(&edited).is_err());
+    seed_transcript(&store, id);
+    store.upsert_mfu(&mfu(id)).unwrap();
+    store
+        .append_window(id, &window(1, 7_000, 14_000), 2)
+        .unwrap();
+    assert!(store.mfu_is_outdated(id).unwrap());
+
+    store.update_mfu(&edited).unwrap();
+
+    assert_eq!(store.get_mfu(id).unwrap(), Some(edited));
+    assert!(store.mfu_is_outdated(id).unwrap());
 }

@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-209
+title: Without ffmpeg a damaged file is only told to install ffmpeg
+priority: low
+type: task
+status: done
+created_at: '2026-12-23T13:43:18Z'
+updated_at: '2026-12-23T13:43:21Z'
+parent_id: WP-154
+description: 'Goal: the reason that macOS gave (no audio track, a damaged file) was dropped when ffmpeg is missing. DoD: test, docs.'

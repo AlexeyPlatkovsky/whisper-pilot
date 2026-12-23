@@ -44,6 +44,7 @@ vi.mock("./ipc", () => ({
   revertStreamingPrettify: vi.fn(),
   translateStreamingWindow: vi.fn(async () => "Translated."),
   listStreamingTranslations: vi.fn(async () => []),
+  onModelsChanged: vi.fn(async () => () => {}),
   onStreamingWindow: vi.fn(async () => () => {}),
   onStreamingSources: vi.fn(async () => () => {}),
   onStreamingSessionEnded: vi.fn(async () => () => {}),
@@ -208,7 +209,7 @@ async function clickCopy(user: ReturnType<typeof userEvent.setup>) {
 
 async function clickExport(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
-    await screen.findByRole("button", { name: "Export as Markdown" }),
+    await screen.findByRole("button", { name: "Export transcript" }),
   );
 }
 
@@ -248,22 +249,22 @@ function setupUser() {
 }
 
 describe("StreamingView — paired Copy/Export when Live Translation is off (WP-94)", () => {
-  it("@WP-94-off-byte-identical: Copy and Export stay byte-identical to today's single-column output", async () => {
+  it("@WP-94-off: Copy and Export carry the paragraphs without any translation", async () => {
     const user = setupUser();
     await openSessionWithWindows(user, TWO_PARAGRAPHS);
 
     await clickCopy(user);
-    expect(writeTextMock).toHaveBeenCalledWith(`${SOURCE_A} ${SOURCE_B}`);
+    expect(writeTextMock).toHaveBeenCalledWith(`${SOURCE_A}\n\n${SOURCE_B}`);
     expect(writeTextMock.mock.calls[0][0]).not.toContain("Original:");
 
     await clickExport(user);
     expect(ipc.saveTextDialog).toHaveBeenCalledWith(
-      `# Standup\n\n${SOURCE_A} ${SOURCE_B}\n`,
-      "Standup.md",
+      `${SOURCE_A}\n\n${SOURCE_B}`,
+      "Standup.txt",
     );
   });
 
-  it("stays byte-identical even after Live Translation was toggled on and back off in the same session", async () => {
+  it("stays the same even after Live Translation was toggled on and back off in the same session", async () => {
     const user = setupUser();
     await openSessionWithWindows(user, TWO_PARAGRAPHS);
     const toggle = await findTranslationSwitch();
@@ -273,7 +274,7 @@ describe("StreamingView — paired Copy/Export when Live Translation is off (WP-
     await user.click(toggle); // OFF — clears the translations map.
 
     await clickCopy(user);
-    expect(writeTextMock).toHaveBeenCalledWith(`${SOURCE_A} ${SOURCE_B}`);
+    expect(writeTextMock).toHaveBeenCalledWith(`${SOURCE_A}\n\n${SOURCE_B}`);
   });
 });
 
@@ -337,7 +338,7 @@ describe("StreamingView — paired Copy/Export when Live Translation is on (WP-9
     );
   });
 
-  it("Export writes the same paired body wrapped in the session's Markdown title heading", async () => {
+  it("Export writes the paired body", async () => {
     const user = setupUser();
     vi.mocked(ipc.translateStreamingWindow).mockImplementation(
       (_session, windowIndex) => Promise.resolve(`W${windowIndex} (en).`),
@@ -351,8 +352,8 @@ describe("StreamingView — paired Copy/Export when Live Translation is on (WP-9
     await clickExport(user);
 
     expect(ipc.saveTextDialog).toHaveBeenCalledWith(
-      `# Standup\n\nOriginal:\n${SOURCE_A}\n\nРусский:\n${translatedA}\n`,
-      "Standup.md",
+      `Original:\n${SOURCE_A}\n\nРусский:\n${translatedA}`,
+      "Standup.txt",
     );
   });
 
@@ -372,7 +373,7 @@ describe("StreamingView — paired Copy/Export when Live Translation is on (WP-9
 
     const copied = writeTextMock.mock.calls[0][0] as string;
     const exported = vi.mocked(ipc.saveTextDialog).mock.calls[0][0];
-    expect(exported).toBe(`# Standup\n\n${copied}\n`);
+    expect(exported).toBe(copied);
   });
 
   // WP-103: the defining new behavior — a paragraph whose earlier windows

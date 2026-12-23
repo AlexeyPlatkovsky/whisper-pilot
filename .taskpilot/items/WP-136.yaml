@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-136
+title: Recovery can replace a continued recording with a cut-off copy
+priority: normal
+type: task
+status: done
+created_at: '2026-12-22T19:38:10Z'
+updated_at: '2026-12-22T21:02:50Z'
+parent_id: WP-134
+description: 'Goal: an interrupted Continue never loses the original audio. Cause: resume copied into .partial directly and recovery promoted any structurally valid partial. DoD: copy via a scratch file; recovery discards a partial shorter than the final; regression tests.'

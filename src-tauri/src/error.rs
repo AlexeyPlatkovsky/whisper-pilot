@@ -4,7 +4,7 @@ use serde::{Serialize, Serializer};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
-    #[error("ffmpeg is required but was not found on PATH")]
+    #[error("Install ffmpeg to open files that macOS cannot read (brew install ffmpeg)")]
     FfmpegMissing,
 
     #[error("ffmpeg failed to extract audio: {0}")]
@@ -13,7 +13,7 @@ pub enum AppError {
     #[error("could not read audio: {0}")]
     Audio(String),
 
-    #[error("transcription model not found at {0} — set WHISPERPILOT_MODEL_PATH")]
+    #[error("the speech model is not installed ({0}). Download it in Settings → AI Models")]
     ModelNotFound(String),
 
     #[error("failed to load transcription model: {0}")]
@@ -21,9 +21,6 @@ pub enum AppError {
 
     #[error("transcription failed: {0}")]
     Transcribe(String),
-
-    #[error("transcription stopped")]
-    Cancelled,
 
     #[error("invalid setting: {0}")]
     InvalidSetting(String),
@@ -37,8 +34,8 @@ pub enum AppError {
     #[error("downloaded model failed SHA-256 verification (expected {expected}, got {actual})")]
     ModelShaMismatch { expected: String, actual: String },
 
-    #[error("diarization model asset problem: {0}")]
-    DiarizationAsset(String),
+    #[error("the speaker model is not installed. Download it in Settings → AI Models")]
+    DiarizationModelNotFound,
 
     #[error("speaker diarization failed: {0}")]
     Diarization(String),
@@ -46,14 +43,15 @@ pub enum AppError {
     #[error("transcription store failed: {0}")]
     Store(String),
 
-    #[error("meeting audio capture failed: {0}")]
+    #[error("audio capture failed: {0}")]
     Capture(String),
 
-    #[error("MFU generation failed: {0}")]
-    Llm(String),
+    /// Something else uses the speech model; the text says what to do.
+    #[error("{0}")]
+    Busy(&'static str),
 
-    #[error("a translation is already in progress; retry shortly")]
-    TranslationBusy,
+    #[error("local AI request failed: {0}")]
+    Llm(String),
 
     #[error("{0}")]
     Io(String),

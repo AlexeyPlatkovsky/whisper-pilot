@@ -27,9 +27,8 @@ const TRANSPORT_PREFIXES: [&str; 3] = ["samples-", "turns-", "request-"];
 
 /// What became of one diarization child.
 ///
-/// The four cases stay separate all the way to the caller because a recovery
-/// layer keys off exactly this distinction — WP-57 retries a crash but not a
-/// timeout. Do not collapse them into one error (ADR-013).
+/// The cases stay separate, so that a message, a log and a test can tell a
+/// crash from a hang and from an ordinary error (ADR-013).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChildOutcome {
     /// Clean exit *and* a readable result payload.
@@ -38,8 +37,7 @@ pub enum ChildOutcome {
     Crashed { signal: i32 },
     /// The engine reported an ordinary error, or exited cleanly without a
     /// usable payload. `code` is `None` when no child ran at all — a setup
-    /// failure such as an unwritable cache dir — which is not the same as the
-    /// engine failing, and callers that retry should treat it differently.
+    /// failure such as an unwritable cache dir.
     Failed { code: Option<i32>, detail: String },
     /// Stopped making progress and was killed on the inactivity budget.
     TimedOut,
@@ -107,10 +105,9 @@ pub(crate) fn prepare_and_supervise(
     let mut command = Command::new(worker_exe);
     command.arg(WORKER_FLAG).arg(request_path);
 
-    // The binary's own LC_RPATH (WP-60) is what normally resolves
-    // @rpath/libonnxruntime and @rpath/libsherpa-onnx-c-api. Keep setting the
-    // fallback explicitly anyway, so the child does not depend on how the
-    // parent happened to be started, or on the layout it was launched from.
+    // The worker is the app binary, so it needs llama.cpp's dylibs to start.
+    // Its own LC_RPATH (WP-60) normally finds them. The fallback keeps it
+    // independent of how, and from where, the parent was started.
     let exe_dir = worker_exe.parent().unwrap_or_else(|| Path::new("."));
     command.env(
         "DYLD_FALLBACK_LIBRARY_PATH",
@@ -260,9 +257,8 @@ fn outcome_after_kill(
     match reaped {
         Some(status) => match classify_exit(status, output_path, stderr) {
             // Only SIGKILL, which is this supervisor's own doing. Any other
-            // signal is a real fault the child hit in the same window — and
-            // reporting that as a hang would hide the one outcome a recovery
-            // layer retries on.
+            // signal is a real fault the child hit in the same window, and
+            // must not be reported as a hang.
             ChildOutcome::Crashed { signal } if signal == SIGKILL => ChildOutcome::TimedOut,
             other => other,
         },
@@ -399,10 +395,8 @@ mod tests {
     fn supervise_reports_crashed_when_the_child_dies_by_signal() {
         let dir = tempfile::tempdir().unwrap();
         let output = out_path(dir.path());
-        // SIGBUS is the exact signal sherpa-onnx's native clustering raises on
-        // the WP-53 reproducer. The signal number differs by platform (10 on
-        // macOS, 7 on Linux), so assert via the libc constant rather than a
-        // hardcoded value — the test runs on Linux CI too.
+        // The number of the signal differs by platform (10 on macOS, 7 on
+        // Linux), and the test runs on Linux CI too.
         let mut command = shell("kill -BUS $$; sleep 5");
 
         let run = supervise(&mut command, &output, Duration::from_secs(10)).unwrap();
@@ -651,7 +645,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
 
         // SIGBUS arriving in the same window as the kill is the native fault,
-        // not our doing — and it is the outcome a fallback would retry on.
+        // not our doing.
         assert_eq!(
             outcome_after_kill(
                 Some(std::process::ExitStatus::from_raw(10)),
@@ -701,7 +695,7 @@ mod tests {
 
         assert_ne!(
             timed_out, crashed,
-            "WP-57 retries a crash but not a timeout, so these must not share a message"
+            "the user should be told which of the two happened"
         );
     }
 

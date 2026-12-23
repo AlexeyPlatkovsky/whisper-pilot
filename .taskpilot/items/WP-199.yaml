@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-199
+title: The crate does not compile on Linux
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T13:30:31Z'
+updated_at: '2026-12-23T13:30:34Z'
+parent_id: WP-154
+description: 'Goal: CI lints and tests on Ubuntu, and the branch had an import, a command argument and two constants that exist or are used on macOS only. DoD: clippy with -D warnings and all tests pass with the macOS code switched off.'

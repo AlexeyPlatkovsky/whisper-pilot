@@ -16,6 +16,7 @@ import {
   isValidHexColor,
   parseStatusColors,
   serializeStatusColors,
+  shownStatusColor,
   STATUS_COLOR_SPECS,
   WCAG_AA_CONTRAST_RATIO,
   type StatusColorKey,
@@ -86,7 +87,7 @@ export function StatusColorsSection({
 
   function openPicker(key: StatusColorKey) {
     setOpenKey(key);
-    setDraft(colors[key]);
+    setDraft(shownStatusColor(key, colors));
     setDraftError(null);
   }
 
@@ -103,8 +104,10 @@ export function StatusColorsSection({
     }
     // Normalize case so re-typing the built-in hex in lowercase is the
     // default color again, not a "custom" one with a revert icon.
-    const next = { ...colors, [openKey]: draft.toUpperCase() };
+    const color = draft.toUpperCase();
     closePicker();
+    if (color === shownStatusColor(openKey, colors)) return;
+    const next = { ...colors, [openKey]: color };
     void persist(next);
   }
 
@@ -131,8 +134,8 @@ export function StatusColorsSection({
     roundedContrast !== null && roundedContrast < WCAG_AA_CONTRAST_RATIO;
 
   function renderRow(spec: (typeof STATUS_COLOR_SPECS)[number]) {
-    const color = colors[spec.key];
-    const isDefault = color === spec.defaultColor;
+    const color = shownStatusColor(spec.key, colors);
+    const isDefault = colors[spec.key] === spec.defaultColor;
     return (
       <div className="wp-status-color-row" key={spec.key}>
         <button
@@ -158,7 +161,7 @@ export function StatusColorsSection({
               type="button"
               className="wp-status-color-revert"
               aria-label={`Revert ${spec.label} to default color`}
-              title={`Revert ${spec.label} to ${spec.defaultColor}`}
+              title={`Revert ${spec.label} to the color of the theme`}
               onClick={() =>
                 void persist({ ...colors, [spec.key]: spec.defaultColor })
               }

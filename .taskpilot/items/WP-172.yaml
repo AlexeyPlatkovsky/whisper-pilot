@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-172
+title: Known vulnerabilities in dependencies and no check for new ones
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T11:58:07Z'
+updated_at: '2026-12-23T11:58:15Z'
+parent_id: WP-154
+description: 'Goal: no known vulnerabilities in the shipped dependencies and CI fails on new ones. DoD: cargo audit and npm audit are clean, SQLite and rustls are updated, CI job added.'

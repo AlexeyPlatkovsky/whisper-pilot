@@ -59,7 +59,7 @@ jobs:
         # `opencode github run` reads the triggering comment.
         run: opencode github run
         env:
-          MODEL: opencode-go/deepseek-v4-flash
+          MODEL: opencode-go/deepseek-v4.1-flash
           USE_GITHUB_TOKEN: "true"
           SHARE: "false"
           MENTIONS: /opencode,/oc

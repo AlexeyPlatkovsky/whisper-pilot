@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-175
+title: Hold the Meeting screen in one reducer
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T12:07:08Z'
+updated_at: '2026-12-23T12:07:10Z'
+parent_id: WP-154
+description: 'Goal: replace about 25 useState calls, mirrored refs and eight setter-passing hooks of the Meeting screen with one reducer and one actions hook, without changing what the user sees. Defects to fix on the way: opening another meeting while a start is pending mixed two meetings; the audio source event was erased when the start was confirmed. DoD: reducer and listener tests, a test for the pending start, all UI checks pass, docs/architecture/meeting.md describes the new ownership.'

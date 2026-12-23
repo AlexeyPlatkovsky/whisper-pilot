@@ -163,7 +163,7 @@ describe("IPC command contract", () => {
       "openFileDialog",
       () => ipcModule.openFileDialog(),
       "open_file_dialog",
-      undefined,
+      { extensions: ipcModule.MEDIA_EXTENSIONS },
     ],
     [
       "setMeetingSource",

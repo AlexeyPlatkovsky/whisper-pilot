@@ -82,6 +82,45 @@
   font-weight: 600;
 }
 
+.wp-find-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--wp-space-xs);
+  flex: 0 0 auto;
+  padding: 6px var(--wp-space-md);
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.wp-find-bar input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  font-size: var(--wp-font-size-sm);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--wp-radius-sm);
+  padding: 4px 8px;
+}
+
+.wp-find-count {
+  font-size: var(--wp-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Fixed colours: they lie under text of any colour in both themes. */
+::highlight(wp-find) {
+  color: #1a1a1a;
+  background-color: #ffe08a;
+}
+
+::highlight(wp-find-current) {
+  color: #1a1a1a;
+  background-color: #ff9f43;
+}
+
 .wp-transcript-content {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -131,16 +170,14 @@
 /* WP-93: Streaming-only progressive disclosure, keyed off the panel's own
    width via the container query on .wp-transcript-panel--streaming above.
    Below the threshold there isn't room for every text label alongside
-   every control, so this drops only non-essential *text*: the transcript
-   meta count, the "Editable" text (its pencil icon stays), and the
-   visible "Live Translation" text (the switch keeps its own accessible
+   every control, so this drops only non-essential *text*: the "Editable"
+   note and the visible "Live Translation" text (the switch keeps its own accessible
    name via ToggleSwitch's aria-label, so hiding the sibling text does not
    change what a screen reader announces). Every control itself (switch,
    select, Prettify button, MFU switch) stays visible and focusable at
-   every width; only these three text nodes are hidden. See WP-93. */
+   every width; only these two text nodes are hidden. See WP-93. */
 @container (max-width: 520px) {
   .wp-transcript-panel--streaming .wp-transcript-meta,
-  .wp-transcript-panel--streaming .wp-transcript-editable-label,
   .wp-transcript-panel--streaming .wp-translation-label {
     display: none;
   }
@@ -524,6 +561,12 @@
   line-height: 1.5;
 }
 
+.wp-mfu-outdated {
+  margin: 0;
+  font-size: var(--wp-font-size-sm);
+  color: var(--muted);
+}
+
 .wp-mfu-content {
   flex: 1;
   min-height: 0;
@@ -545,7 +588,7 @@
   margin: 0;
   font-size: var(--wp-font-size-sm);
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
@@ -596,4 +639,3 @@
   flex-direction: column;
   background: var(--bg);
 }
-

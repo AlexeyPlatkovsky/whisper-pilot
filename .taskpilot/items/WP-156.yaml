@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-156
+title: A lost microphone or system-audio stream is not noticed
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T11:01:32Z'
+updated_at: '2026-12-23T11:03:28Z'
+parent_id: WP-154
+description: 'Goal: a capture that macOS ends is reported and finalized instead of showing an endless recording. Recorder: no input callback for 3 seconds (10 seconds before the first one) counts as a lost device, because CPAL 0.17.3 ignores errors of the default input. Meeting: the ScreenCaptureKit stop delegate fails the session. DoD: unit tests for the stall rule; both paths use the existing failure flow; docs match. Real device loss needs a manual check.'

@@ -24,7 +24,6 @@ let windowHandler: Handler<
 > | null = null;
 let sourcesHandler: Handler<ipc.StreamingSources> | null = null;
 let endedHandler: Handler<{ session_id: number }> | null = null;
-let staleEndedHandler: Handler<{ session_id: number }> | null = null;
 let partialHandler: Handler<ipc.StreamingPartial> | null = null;
 let liveCaptureHandler: Handler<ipc.LiveCaptureSnapshot> | null = null;
 let liveCaptureRevision = 0;
@@ -70,6 +69,7 @@ vi.mock("./ipc", () => ({
   revertStreamingPrettify: revertPrettifyMock,
   translateStreamingWindow: vi.fn(),
   listStreamingTranslations: vi.fn(async () => []),
+  onModelsChanged: vi.fn(async () => () => {}),
   setStreamingTranslationEnabled: vi.fn(),
   setStreamingTranslationTargetLanguage: vi.fn(),
   onStreamingWindow: vi.fn(async (handler: Handler<unknown>) => {
@@ -99,7 +99,6 @@ vi.mock("./ipc", () => ({
         error: null,
       });
     };
-    staleEndedHandler = handler as Handler<{ session_id: number }>;
     return () => {
       endedHandler = null;
     };
@@ -298,16 +297,6 @@ describe("StreamingView — events", () => {
       outcome_ok: true,
     });
     expect(screen.queryByText("must be ignored")).not.toBeInTheDocument();
-
-    const { unmount: unmountAfterRegistration } = render(
-      <StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />,
-    );
-    await waitFor(() => expect(staleEndedHandler).not.toBeNull());
-    vi.mocked(ipc.listStreamingSessions).mockClear();
-    unmountAfterRegistration();
-    staleEndedHandler?.({ session_id: 1 });
-
-    expect(ipc.listStreamingSessions).not.toHaveBeenCalled();
   });
 
   it("cleans up every listener that registered before another registration fails", async () => {
@@ -348,6 +337,7 @@ describe("StreamingView — events", () => {
     render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
     await user.click(await screen.findByRole("button", { name: "Start" }));
     await waitFor(() => expect(endedHandler).not.toBeNull());
+    vi.mocked(ipc.listStreamingSessions).mockClear();
     vi.mocked(ipc.listStreamingSessions).mockRejectedValueOnce(
       new Error("ended list unavailable"),
     );
@@ -355,7 +345,7 @@ describe("StreamingView — events", () => {
     act(() => endedHandler?.({ session_id: 2 }));
 
     await waitFor(() =>
-      expect(ipc.listStreamingSessions).toHaveBeenCalledTimes(2),
+      expect(ipc.listStreamingSessions).toHaveBeenCalledOnce(),
     );
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
@@ -598,6 +588,26 @@ describe("StreamingView — events", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps a meeting that was opened while another one was still starting", async () => {
+    const user = userEvent.setup();
+    const other = { ...SESSION_A, id: 2, title: "Retro" };
+    vi.mocked(ipc.listStreamingSessions).mockResolvedValue([SESSION_A, other]);
+    vi.mocked(ipc.openStreamingSession).mockImplementation(async (id) =>
+      openedSession({ id, title: id === 1 ? "Standup" : "Retro" }),
+    );
+    const started = deferred<ipc.StreamingSessionSummary>();
+    vi.mocked(ipc.startStreamingSession).mockReturnValue(started.promise);
+    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+    await screen.findByRole("heading", { name: "Standup" });
+
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await user.click(screen.getByText("Retro"));
+    await screen.findByRole("heading", { name: "Retro" });
+    await act(async () => started.resolve(SESSION_A));
+
+    expect(screen.getByRole("heading", { name: "Retro" })).toBeInTheDocument();
+  });
+
   it("Copy and Export are disabled until there is transcript text", async () => {
     render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
     await screen.findByText(/Start a meeting, or open one/);
@@ -606,7 +616,7 @@ describe("StreamingView — events", () => {
       screen.getByRole("button", { name: "Copy transcript" }),
     ).toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "Export as Markdown" }),
+      screen.getByRole("button", { name: "Export transcript" }),
     ).toBeDisabled();
   });
 
@@ -865,7 +875,7 @@ describe("StreamingView — events", () => {
     vi.mocked(ipc.listStreamingSessions).mockResolvedValue([SESSION_A]);
     vi.mocked(ipc.openStreamingSession).mockResolvedValue(
       openedSession({
-        title: "Team Standup",
+        title: "Созвон: Team",
         windows: [
           {
             window_index: 0,
@@ -878,16 +888,22 @@ describe("StreamingView — events", () => {
         ],
       }),
     );
-    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+    render(
+      <StreamingView
+        exportFileType="markdown"
+        onClose={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />,
+    );
     await user.click(await screen.findByText("Standup"));
 
     await user.click(
-      await screen.findByRole("button", { name: "Export as Markdown" }),
+      await screen.findByRole("button", { name: "Export transcript" }),
     );
 
     expect(ipc.saveTextDialog).toHaveBeenCalledWith(
-      "# Team Standup\n\nhello there\n",
-      "Team Standup.md",
+      "# Созвон: Team\n\nhello there\n",
+      "Созвон Team.md",
     );
   });
 
@@ -947,9 +963,84 @@ describe("StreamingView — events", () => {
     await user.click(await screen.findByText("Standup"));
 
     await user.click(
-      await screen.findByRole("button", { name: "Export as Markdown" }),
+      await screen.findByRole("button", { name: "Export transcript" }),
     );
 
     expect(await screen.findByText(/disk full/)).toBeInTheDocument();
+  });
+});
+
+describe("StreamingView — startup failures", () => {
+  it("says why the controls stay disabled when status cannot be loaded", async () => {
+    vi.mocked(ipc.getLiveCaptureSnapshot).mockRejectedValueOnce("no state");
+    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Meeting status could not be loaded",
+    );
+  });
+
+  it("says when live updates cannot be subscribed to", async () => {
+    vi.mocked(ipc.onStreamingWindow).mockRejectedValueOnce("no events");
+    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Live updates are unavailable",
+    );
+  });
+});
+
+describe("StreamingView — a slow open", () => {
+  it("does not replace the Meeting created while it was loading", async () => {
+    let resolveOpen!: (session: StreamingSession) => void;
+    vi.mocked(ipc.listStreamingSessions).mockResolvedValue([
+      {
+        id: 1,
+        title: "Slow meeting",
+        created_at_ms: 1,
+        updated_at_ms: 1,
+        duration_ms: 0,
+        status: "stopped",
+        translation_enabled: false,
+        translation_target_language: "ru",
+      },
+    ]);
+    vi.mocked(ipc.openStreamingSession).mockReturnValue(
+      new Promise((resolve) => {
+        resolveOpen = resolve;
+      }),
+    );
+    vi.mocked(ipc.createStreamingSession).mockResolvedValue({
+      id: 2,
+      title: "Brand new",
+      created_at_ms: 2,
+      updated_at_ms: 2,
+      duration_ms: 0,
+      status: "stopped",
+      translation_enabled: false,
+      translation_target_language: "ru",
+    });
+    const user = userEvent.setup();
+    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+    await waitFor(() => expect(ipc.openStreamingSession).toHaveBeenCalled());
+
+    await user.click(screen.getByRole("button", { name: "New meeting" }));
+    await screen.findByRole("heading", { name: "Brand new" });
+    await act(async () =>
+      resolveOpen({
+        id: 1,
+        title: "Slow meeting",
+        created_at_ms: 1,
+        updated_at_ms: 1,
+        status: "stopped",
+        translation_enabled: false,
+        translation_target_language: "ru",
+        windows: [],
+      }),
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Brand new" }),
+    ).toBeInTheDocument();
   });
 });

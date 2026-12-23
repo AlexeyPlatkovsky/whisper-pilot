@@ -124,7 +124,7 @@ describe("StatusColorsSection — revert", () => {
     );
     expect(
       document.documentElement.style.getPropertyValue("--status-color-ready"),
-    ).toBe("#5A7684");
+    ).toBe("");
     expect(
       screen.queryByRole("button", { name: "Revert Ready to default color" }),
     ).not.toBeInTheDocument();
@@ -266,7 +266,7 @@ describe("StatusColorsSection — picker popover", () => {
       document.documentElement.style.getPropertyValue(
         "--status-color-finished",
       ),
-    ).toBe("#46704C");
+    ).toBe("");
     expect(screen.getByText("#46704C")).toBeInTheDocument();
   });
 
@@ -280,10 +280,7 @@ describe("StatusColorsSection — picker popover", () => {
     await user.type(hexInput, "#b82b2f");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    expect(ipc.setSetting).toHaveBeenCalledWith(
-      "status_colors",
-      savedMapping({}),
-    );
+    expect(ipc.setSetting).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("button", { name: "Revert Error to default color" }),
     ).not.toBeInTheDocument();
@@ -325,7 +322,7 @@ describe("StatusColorsSection — picker popover", () => {
     );
     expect(
       document.documentElement.style.getPropertyValue("--status-color-error"),
-    ).toBe("#B82B2F");
+    ).toBe("");
 
     // Action A's persist now fails late; the stale response must not revert
     // B's mapping nor surface an error.
@@ -335,7 +332,7 @@ describe("StatusColorsSection — picker popover", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(
       document.documentElement.style.getPropertyValue("--status-color-error"),
-    ).toBe("#B82B2F");
+    ).toBe("");
     expect(screen.getByRole("button", { name: /Error/ })).toHaveTextContent(
       "#B82B2F",
     );
@@ -386,7 +383,7 @@ describe("StatusColorsSection — reset all", () => {
     );
     expect(
       document.documentElement.style.getPropertyValue("--status-color-ready"),
-    ).toBe("#5A7684");
+    ).toBe("");
     expect(screen.queryByText("#112233")).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });

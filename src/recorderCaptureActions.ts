@@ -5,6 +5,7 @@ import {
   startRecorderSession,
   type RecorderSession,
 } from "./ipc";
+import { isCancelledStart } from "./liveCaptureState";
 
 export async function createRecorderDraftAction({
   onCreated,
@@ -40,7 +41,7 @@ export async function startRecorderCaptureAction({
     }
     onStarted(await startRecorderSession(sessionId));
   } catch (error) {
-    onError(error);
+    if (!isCancelledStart(error)) onError(error);
   }
 }
 

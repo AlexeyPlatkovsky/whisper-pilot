@@ -1,35 +1,31 @@
 //! Transactional Recorder artifact clearing.
 
 use super::{
-    clear_quarantine_path, restore_quarantined_audio, store_error, RecorderAudioWriter,
-    RecorderSessionId, RecorderStore,
+    clear_quarantine_path, restore_quarantined_audio, RecorderAudioWriter, RecorderSessionId,
+    RecorderStore,
 };
+use crate::db;
 use crate::error::{AppError, Result};
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::params;
 use std::path::PathBuf;
 
 /// Clear every recording artifact while retaining its named library row as an empty draft.
 /// Existing audio is first renamed to a same-volume quarantine and restored if the database
 /// transaction fails.
 pub(super) fn clear_recording(store: &RecorderStore, session_id: RecorderSessionId) -> Result<()> {
-    let mut connection = store.connection()?;
-    let transaction = connection
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(store_error)?;
-    let (status, audio_path) = transaction
-        .query_row(
-            "SELECT status, audio_path FROM recorder_sessions WHERE id = ?1",
-            params![session_id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    PathBuf::from(row.get::<_, String>(1)?),
-                ))
-            },
-        )
-        .optional()
-        .map_err(store_error)?
-        .ok_or_else(|| AppError::Store(format!("Recorder session {session_id} was not found")))?;
+    let transaction = db::write(&store.connection)?;
+    let (status, audio_path) = db::row(
+        &transaction,
+        "SELECT status, audio_path FROM recorder_sessions WHERE id = ?1",
+        params![session_id],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                PathBuf::from(row.get::<_, String>(1)?),
+            ))
+        },
+    )?
+    .ok_or_else(|| db::not_found(format_args!("Recorder session {session_id}")))?;
     if matches!(status.as_str(), "recording" | "finalizing") {
         return Err(AppError::Store(format!(
             "Recorder session {session_id} cannot be cleared while capture is active"
@@ -73,28 +69,22 @@ pub(super) fn clear_recording(store: &RecorderStore, session_id: RecorderSession
     }
 
     let database_result = (|| -> Result<()> {
-        transaction
-            .execute(
-                "DELETE FROM recorder_polished WHERE session_id = ?1",
-                params![session_id],
-            )
-            .map_err(store_error)?;
-        transaction
-            .execute(
-                "DELETE FROM recorder_segments WHERE session_id = ?1",
-                params![session_id],
-            )
-            .map_err(store_error)?;
-        transaction
-            .execute(
-                "UPDATE recorder_sessions
-                 SET status = 'completed', is_draft = 1, duration_ms = 0,
-                     recovery_reason = NULL
-                 WHERE id = ?1",
-                params![session_id],
-            )
-            .map_err(store_error)?;
-        transaction.commit().map_err(store_error)
+        transaction.execute(
+            "DELETE FROM recorder_polished WHERE session_id = ?1",
+            params![session_id],
+        )?;
+        transaction.execute(
+            "DELETE FROM recorder_segments WHERE session_id = ?1",
+            params![session_id],
+        )?;
+        transaction.execute(
+            "UPDATE recorder_sessions
+             SET status = 'completed', is_draft = 1, duration_ms = 0,
+                 recovery_reason = NULL, refine_from_sample = NULL
+             WHERE id = ?1",
+            params![session_id],
+        )?;
+        Ok(transaction.commit()?)
     })();
     if let Err(error) = database_result {
         return match restore_quarantined_audio(&quarantined) {

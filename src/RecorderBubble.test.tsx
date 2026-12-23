@@ -135,6 +135,7 @@ describe("RecorderBubble", () => {
       liveHandler?.({
         phase: "capturing",
         source: "streaming",
+        revision: 99,
         error: "Device disconnected",
       });
     });

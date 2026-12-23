@@ -46,6 +46,8 @@ unbounded transcript memory. If Stop finds the bounded audio queue full, the
 capture pump returns immediately and a detached sender delivers an explicit
 zero-sample terminal-gap marker once queue space opens; the original capture
 timeline is therefore never silently truncated.
+If macOS itself ends the stream (display lost, access revoked, sharing stopped),
+the ScreenCaptureKit delegate reports it and the session fails with that reason.
 
 The macOS-only **system-audio loopback** uses the `screencapturekit` crate.
 Its `SCStreamOutputTrait::did_output_sample_buffer` callback reinterprets the
@@ -53,7 +55,7 @@ requested mono `AudioBufferList` bytes as little-endian f32 and forwards them
 unchanged. `screencapturekit`'s mandatory `apple-metal`
 dependency links `libswift_Concurrency.dylib`, an OS-provided Swift
 runtime library that exists only in the dyld shared cache (no standalone
-file, unlike the sherpa-onnx/onnxruntime dylibs WP-60 bundles) — `build.rs`
+file, unlike the llama.cpp dylibs that are bundled) — `build.rs`
 adds a fixed `-Wl,-rpath,/usr/lib/swift` link arg so the binary resolves it
 without bundling, and `tests/packaging.rs`'s WP-60 regression test carries
 an explicit `OS_PROVIDED_DYLIBS` exemption (plus its own rpath assertion)
@@ -74,17 +76,16 @@ decode it.
 ## Meeting Decode/Session Pipeline (WP-68/WP-71, `streaming_session.rs`)
 
 Decodes the continuous sample stream `streaming_audio.rs` produces into
-non-overlapping logical utterances. After at least two seconds of speech, a
-trailing 600 ms quiet run commits a natural phrase; the energy threshold adapts
-to the preceding second of speech, so a noisy pause remains detectable after
-both short and long utterances without classifying steady room noise as speech.
-Uninterrupted speech is capped at 20 seconds (`WINDOW_SECONDS`) and uses
-a short quiet boundary near that cap when available. This avoids mechanical
-seven-second word splits while keeping memory and latency bounded.
-A conservative energy/stationarity gate prevents confidently steady low-level
-noise from triggering partials, Stop-tail decode, or a forced hard-cap commit;
-a noise-only hard-cap span is discarded while its sample-clock time is retained.
-Varying low-gain audio fails safe toward ASR so quiet speech is not deleted.
+non-overlapping logical utterances. `streaming_session/speech.rs` scores every
+32 ms with the Silero VAD model, which runs on the CPU through whisper.cpp and
+is compiled into the app, so nothing has to be downloaded. Silence before
+speech is dropped except for a 256 ms lead-in, and its sample-clock time is
+retained. After at least two seconds, a pause of about 600 ms commits an
+utterance. Speech without pauses is capped at 20 seconds and cut in the
+quietest moment of the last two; without one it is cut at the cap. If the
+detector cannot be loaded, all audio counts as speech. Why Silero replaced the
+loudness thresholds is measured in
+[live speech detection](../validation/live-speech-detection.md).
 Once the unstable suffix reaches two seconds, local decode emits a transient
 partial and revises it for each additional two seconds. Replaceable partials
 use deterministic greedy decoding; committed, stop-tail, Recorder-final and
@@ -94,12 +95,11 @@ The Meeting renderer treats the complete replaceable hypothesis as unstable
 and renders it italic at 80% opacity. No prefix becomes visually final before
 the backend commits the acoustic window. A committed window replaces the
 hypothesis with one normal-weight committed
-`streaming_window`. On Stop, a meaningful trailing suffix of at least 500 ms
-is decoded and committed exactly once; silence and sub-threshold callback
-noise are discarded. One session decodes every result through a
-single `WhisperState` (WP-82): `run_windowed_decode` builds one
+`streaming_window`. On Stop, a trailing suffix with at least 100 ms
+of speech is decoded and committed exactly once, padded with silence to 500 ms. One session decodes every result through a
+single `WhisperState` (WP-82): `run_windowed_decode_from` builds one
 `WhisperSessionDecoder` when the loop starts and reuses it via
-`transcribe::transcribe_with_state_and_prompt_profile`, because each state owns a full GPU
+`transcribe::transcribe_with_state`, because each state owns a full GPU
 backend plus its KV/compute buffers — one state per window was one backend
 init/free cycle per window. State reuse across calls is upstream's own
 `whisper_full` pattern (each call clears results, recomputes the mel, and
@@ -120,11 +120,13 @@ Each window gets its own language detection, unlike Transcription's
 once-per-file detection (ADR-012), since a live session has no single fixed
 language the way a finished file does. After a forced hard boundary, the next
 decode prepends 750 ms of the previous audio while its persisted logical span
-still begins at the non-overlapping sample boundary. Whisper removes only full
+still begins at the non-overlapping sample boundary. When a pause follows the
+boundary, nothing is replayed. Whisper removes only full
 segments whose model timestamps prove they fall wholly inside those 750 ms; a
 boundary-crossing segment is preserved. Qwen exposes no reliable model
 timestamps, so ambiguous repeated text is always preserved and its explicit
-context instruction remains the only duplicate-avoidance hint.
+context instruction remains the only duplicate-avoidance hint. GigaAM has
+neither timestamps nor a context prompt, so nothing is replayed to it (ADR-022).
 
 **Fail-open per window** (mirroring diarization, ADR-013): a window whose
 decode errors is skipped — logged, no text emitted for that span — rather
@@ -135,35 +137,21 @@ Capture-clock discontinuities are persisted as failed windows. If a meaningful
 prefix before a discontinuity is shorter than the 500 ms minimum decode tail,
 that prefix is folded into the failed span rather than silently discarded.
 
-**Mutual exclusion** (`WhisperUsageGuard`, backed by a new `AppState.
-whisper_busy: AtomicU8`): a Transcription run and a Meeting
-cannot run concurrently. Both use the one cached Metal context, with a fresh
-Whisper state for each whole-file Transcription run and a reused state for each
-Meeting. Concurrent native model work remains intentionally
-serialized. `transcribe_meeting` acquires this guard for its whole duration,
-released on drop;
-Meeting's session start claims the same guard before model load and keeps the
-same `recorder_asr_mutation` barrier from local ASR selection through that
-successful claim. This prevents a concurrent model-selection/deletion change
-from observing an idle decoder and removing a bundle that Meeting is starting.
-This
-guard is deliberately not narrowed to "only block the _other_ kind" — two
-concurrent Transcription runs are serialized by the same guard, a small,
-disclosed safety tightening beyond WP-68's literal Meeting-vs-Transcription
-ask, since the underlying safety property (one decode at a time against the
-shared context) does not depend on which caller is asking.
+**Mutual exclusion** (`model_claim.rs`): one user at a time holds the speech
+model, because two decodes would compete for the GPU. Transcription, Meeting,
+Recorder and a change of the model in Settings each take a `ModelClaim` before
+they read which model is selected. Whoever comes second gets a message that says
+what is running. The claim belongs to the worker that decodes and frees the model
+when it is dropped, also after an error or a panic. A panic also ends the capture
+in the coordinator, so that the next one can start without a restart.
 
 Wired to Tauri IPC via `start_streaming_session`/`stop_streaming_session` in
 `commands/streaming.rs` (WP-73) — see the Meeting Runtime & UI section below for the
 command/event layer that ties this module to `streaming_audio.rs` and
 `streaming_store.rs`.
 
-**Latency is not measured against real hardware.** The feasibility spike
-WP-68's own DoD requires — measuring real per-window decode latency across
-supported Mac hardware — needs a person running this with a downloaded
-model, which this environment cannot do. `WindowResult.decode_ms` exists so
-that measurement is possible once someone can run it; `WINDOW_SECONDS`
-itself is not yet the finalized, measured threshold.
+**Decode latency on other Mac models has not been measured.** WP-68 asked for
+it.
 
 ## Meeting Persistence (WP-68/WP-72, `streaming_store.rs`)
 
@@ -171,11 +159,9 @@ A legacy `StreamingSession` entity (Meeting UI) is separate from the legacy
 `Meeting` entity (Transcription UI; WP-68 D5): no
 backing file, a possibly-mixed per-window language rather than one per-file
 language, and no diarization — none of which fit the `meetings` table's
-shape. `streaming_store.rs` opens its own `Connection` to the same
-`whisperpilot.sqlite3` file `store.rs` uses (SQLite supports multiple
-connections to one file; `store::shared_database_path` is the one shared
-path constant) and owns two new tables, `streaming_sessions` and
-`streaming_segments`, parallel to but independent of `meetings`/`segments`.
+shape. Its tables, `streaming_sessions` and `streaming_segments`, are in the same
+file and independent of `meetings`/`segments`; see
+[the shared database](transcription.md#the-shared-database-dbrs).
 
 **Incremental save, not replace-wholesale.** Unlike `Store::replace_segments`
 (delete-all-then-reinsert, appropriate for a finished file decoded once),
@@ -188,6 +174,8 @@ committed by the time the next one starts decoding. Each append also
 advances `streaming_sessions.updated_at_ms` in the same transaction, so a
 session that stalls (capture keeps running but decode stops producing
 windows) is distinguishable from one making progress.
+A quit or crash leaves the row `ACTIVE`, so launch sets every such row to
+`STOPPED` (without touching `updated_at_ms`) and it can be resumed again.
 Sidebar duration is not inferred from `updated_at_ms - created_at_ms`:
 `list_sessions` derives it from the maximum persisted `end_ms`. This keeps a
 cleared session at zero and a resumed session aligned to its new audio timeline
@@ -229,6 +217,10 @@ that populate this table.
 segments, translations, MFU, and accepted Prettify output in one transaction.
 The session row, title, and translation preferences remain,
 so the cleared history item can be resumed without stale derived content.
+A phrase saved after Resume deletes the accepted Prettify text in the same
+transaction, because that text would hide it. The MFU stays; `covers_until_ms`
+records the audio it summarizes, and the panel marks it outdated once speech
+follows. Silent windows and a failed start change neither.
 
 ## Meeting Runtime & UI (WP-68/WP-73, `start_streaming_session` /
 
@@ -236,10 +228,11 @@ so the cleared history item can be resumed without stale derived content.
 
 Starting a session ties `streaming_audio.rs` (capture), `streaming_
 session.rs` (decode/mutual-exclusion), and `streaming_store.rs`
-(persistence) together through `whisper_busy` and the backend-owned
-`LiveCaptureRuntimeCoordinator`. The coordinator holds the macOS capture
+(persistence) together through the model claim and the backend-owned
+`LiveCaptureCoordinator`. The coordinator holds the macOS capture
 runtime and a typed `idle → starting → capturing → stopping/error` snapshot
-with monotonic generation and revision numbers. `get_live_capture_snapshot`
+with monotonic generation and revision numbers, and the time at which the clock
+of the recording starts, so that a view opened later shows the same time. `get_live_capture_snapshot`
 plus `live_capture_state` let any newly mounted renderer subscribe first and
 then reconcile the current snapshot without an event/query race. View changes,
 hidden windows and webview remounts therefore cannot orphan capture or unlock
@@ -248,21 +241,19 @@ initial snapshot has hydrated. Stop remains available while the backend is in
 `starting`; cancellation then stays visibly `stopping` until any asynchronous
 setup resource has been released and the session's stopped status is durable.
 
-`start_streaming_session` claims `whisper_busy`, then either creates a fresh
-session row (no `session_id` argument) or **resumes** a previously-stopped
-one: given a `session_id`, `streaming::resume_streaming_session` validates
-the session exists and is `STOPPED` (rejecting an already-`ACTIVE` one —
-resuming it would double-capture), computes the window index to continue
-counting from (one past the last persisted window, or 0 if none was ever
-saved) and the last persisted `end_ms`, and flips its status back to `ACTIVE`
-via the new `StreamingStore::mark_active`. Either way it then starts capture
-and spawns two `spawn_
-blocking` tasks: one runs `run_windowed_decode_from` with the persisted index
-and timeline offset so both indexes and sample-derived timestamps continue
-strictly after the prior take, the other (`drive_streaming_
-results`) consumes its `WindowResult`s — persisting each via `append_window`
-and emitting `streaming_window` — until the results channel disconnects, at
-which point it marks the session stopped and releases `whisper_busy`.
+`start_streaming_session` claims the speech model and announces `starting`. A
+given session is **resumed**: `streaming::resume_streaming_session` accepts only a
+`STOPPED` one, marks it `ACTIVE`, and returns the next window index and the last
+saved `end_ms`, so that indexes and times continue after the previous take.
+Without an id it creates a session first. Then the model is loaded and the capture
+opened. An error in any of these steps ends in one place, which marks the session
+stopped and either shows the error or, when the user pressed Stop meanwhile, goes
+back to `idle`. The steps that Recorder shares are in `commands/live_capture.rs`.
+
+A running Meeting has two workers (`commands/streaming_capture.rs`): one runs
+`run_windowed_decode_from`, the other saves each `WindowResult` with
+`append_window`, then emits `streaming_window`. When the results end, the second
+one marks the session stopped, announces `idle` and drops the claim.
 `src/StreamingView.tsx`'s Start action resumes the currently-open session
 when it's a past, stopped one (and relabels itself "Resume" accordingly).
 Databases from before ADR-021 may keep an unused
@@ -274,7 +265,7 @@ separate `handleStartNew` that never passes a `session_id`.
 its runtime and lets it drop. Dropping the held `streaming_audio::
 StreamingSession` stops the system-audio stream, which cascades through the
 capture pump → sample channel → decode loop → results channel, ending
-`drive_streaming_results` on its own. `SCStream` (`screencapturekit`) is
+both workers on its own. `SCStream` (`screencapturekit`) is
 `Send`/`Sync` (explicitly documented in the crate), so storing the capture in
 `AppState`'s standard mutex needs no additional unsafe code.
 
@@ -298,26 +289,31 @@ it (its header also carries the same Toggle-sidebar/New/Settings icon group
 as Transcription's) renders `SettingsScreen` as a fixed-position `.settings-overlay`
 layered on top rather than replacing the tree — swapping to `SettingsScreen`
 outright would unmount `StreamingView` and drop a live recording's in-flight
-state; the overlay keeps it mounted underneath. `StreamingView` owns: the
-session list (rename/delete, styled with legacy `wp-meeting-row` classes,
-mirroring Transcription's), Start/Stop/Craft/Copy/Export/Delete in the header's Main Actions
-row, a live transcript that appends `streaming_window` events for whichever
-session is currently open (`upsertWindow` replaces rather than duplicates a
-resent `window_index`, and ignores events for a session that isn't the open
-one — stale events from a just-stopped session are possible during the
-transition), an Audio Source chip in the info bar for the `streaming_sources`
-indicator showing the active System Audio source, a header
-status widget (WP-76) cycling Ready → Starting… → On Air → Crafting
-MFU…/MFU Failed (WP-77) → Prettifying…/Prettify Failed (WP-75) (elapsed
-timer, `h:mm:ss` past one hour) as `isRunning`/`busy`/`craftingId`/
-`craftFailed`/`prettifyingId`/`prettifyFailed` change, driven by a single
-`src/streamingStatus.ts` resolver (mirroring `meetingStatus.ts`'s one-table
-approach) that both the header widget and the sidebar row's status dot read,
-reusing `App.tsx`'s existing `.wp-status`/`.wp-tone--*` pattern; a Craft
-button (WP-77, in the header's Main Actions row) that generates structured
-MFU into a `.wp-mfu` panel — see Structured MFU above; and a Prettify
-button (WP-75, in the transcript panel's own header actions, alongside its
-Accept/Cancel/Revert controls) — see Transcript Prettify below. A fail-open
+state; the overlay keeps it mounted underneath.
+
+The screen's state is one reducer, `src/streamingScreen.ts`: the open meeting
+with its windows, partial text, MFU and Prettify results; the last capture
+snapshot from Rust; the running model job; and the error on screen. Whatever
+belongs to the open meeting is replaced together with its id, and an event or
+a result that carries another meeting's id cannot reach it. The status widget
+and the elapsed clock are derived from this state. `src/useStreamingScreen.ts`
+holds the event subscriptions (`src/useIpcListeners.ts`) and the actions. Only
+the latest open, create or start request decides which meeting is shown: a
+meeting opened while another one is starting stays on screen. `StreamingView`
+itself holds only the dialogs, the sidebar and the layout.
+
+A stopped meeting can be corrected in place. Phrases are editable in the plain
+view (`src/EditableText.tsx`, shared with Recorder): neither while Prettify or
+Live Translation is on screen, nor during capture or a model job. The store
+accepts a correction only for a decoded window of a stopped session and drops
+an accepted Prettify text, which would hide it; a translation notices the
+changed source by itself. The MFU fields (`src/MfuPanel.tsx`, shared with
+Transcription) are editable too and are saved half a second after typing.
+`src/useStreamingEdits.ts` keeps the writes in order, and Craft, Prettify,
+Clear, Start and opening a meeting wait for them. A phrase that cannot be saved
+returns to its stored text with an error.
+
+A fail-open
 window renders as `[unavailable]`, not blank space, so a decode failure reads
 differently from genuine silence — same distinction `outcome_ok` preserves
 in storage.
@@ -335,9 +331,8 @@ boundary + length heuristic. A paragraph preferentially closes at terminal
 punctuation after either the soft character target or four acoustic windows.
 If ASR emits no terminal punctuation at all, a twelve-window hard ceiling keeps
 the render tree and visible block bounded; this is the only path allowed to cut
-without a semantic boundary. Windows carry no pause/VAD signal
-of their own to split on (they're fixed-size slices of continuous audio, not
-silence-delimited — see Meeting Decode/Session Pipeline above). Each
+without a semantic boundary. A window's end alone is not a paragraph break,
+because a 600 ms pause also separates sentences of one thought. Each
 window keeps its own span (fail-open styling, per-window tooltip) inside its
 paragraph, so this is purely a rendering grouping, not a change to the
 underlying transcript data. Prettify's LLM cleanup does not yet also emit

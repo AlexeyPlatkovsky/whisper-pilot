@@ -1,13 +1,18 @@
 import { Icon } from "./Icon";
-import { sourcesLabel } from "./streamingText";
+import type { StreamingWindow } from "./ipc";
+import { formatDetectedLanguage } from "./meetingUtils";
+import { detectedLanguages, sourcesLabel } from "./streamingText";
 
 export function StreamingInfoBar({
   sources,
+  windows,
   durationLabel,
 }: {
   sources: { mic: boolean; system_audio: boolean } | null;
+  windows: StreamingWindow[];
   durationLabel: string;
 }) {
+  const heard = detectedLanguages(windows).map(formatDetectedLanguage);
   return (
     <div className="wp-info-bar">
       <div className="wp-info-left">
@@ -20,7 +25,7 @@ export function StreamingInfoBar({
       <div className="wp-info-right">
         <span className="wp-info-meta">
           <Icon name="globe" size={14} />
-          Auto-detect (EN/RU/TR)
+          {heard.join(", ") || "Auto-detect"}
         </span>
         <span className="wp-info-meta">{durationLabel}</span>
       </div>

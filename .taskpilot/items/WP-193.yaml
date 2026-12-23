@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-193
+title: State the language of the interface
+priority: low
+type: task
+status: done
+created_at: '2026-12-23T13:02:17Z'
+updated_at: '2026-12-23T13:02:20Z'
+parent_id: WP-154
+description: 'Goal: index.html said that the page is Russian while the whole interface is English, so a screen reader read it with Russian rules. DoD: lang is en.'

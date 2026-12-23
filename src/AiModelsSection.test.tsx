@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AiModelsSection } from "./AiModelsSection";
 import * as ipc from "./ipc";
@@ -10,6 +10,7 @@ vi.mock("./ipc", () => ({
   downloadModel: vi.fn(),
   deleteModel: vi.fn(),
   onModelDownloadProgress: vi.fn(async () => () => {}),
+  onModelsChanged: vi.fn(async () => () => {}),
   getSettings: vi.fn(),
   setSetting: vi.fn(),
 }));
@@ -48,23 +49,17 @@ const QWEN_ASR_17_DOWNLOADED = {
   supports_mixed_language: true,
 };
 
-const CAMPPLUS_DOWNLOADED = {
-  id: "diarization-campplus",
+const SPEAKERS = "Pyannote 3.0 + WeSpeaker";
+const SPEAKERS_DOWNLOADED = {
+  id: "pyannote-wespeaker",
   task: "diarization",
-  label: "CAM++",
+  label: SPEAKERS,
   downloaded: true,
-  size_bytes: 36_555_422,
-  recommended: false,
-};
-
-const TITANET_NOT_DOWNLOADED = {
-  id: "diarization-titanet-large",
-  task: "diarization",
-  label: "TitaNet-large",
-  downloaded: false,
-  size_bytes: 108_363_937,
+  size_bytes: 32_692_760,
   recommended: true,
 };
+
+const SPEAKERS_NOT_DOWNLOADED = { ...SPEAKERS_DOWNLOADED, downloaded: false };
 
 /** Hand back the progress callback the component registered on mount. */
 function captureProgressHandler(): (p: ipc.ModelDownloadProgress) => void {
@@ -74,6 +69,16 @@ function captureProgressHandler(): (p: ipc.ModelDownloadProgress) => void {
     return () => {};
   });
   return (p) => handler(p);
+}
+
+/** The backend announces how a download ended; the call itself may be gone. */
+function captureChangeHandler(): (change: ipc.ModelsChanged) => void {
+  let handler: (change: ipc.ModelsChanged) => void = () => {};
+  vi.mocked(ipc.onModelsChanged).mockImplementation(async (h) => {
+    handler = h;
+    return () => {};
+  });
+  return (change) => act(() => handler(change));
 }
 
 beforeEach(() => {
@@ -126,13 +131,13 @@ describe("AiModelsSection", () => {
     document.documentElement.dataset.theme = "dark";
     vi.mocked(ipc.listTaskModels).mockResolvedValue([
       TRANSCRIPTION_DOWNLOADED,
-      TITANET_NOT_DOWNLOADED,
+      SPEAKERS_NOT_DOWNLOADED,
     ]);
 
     render(<AiModelsSection />);
 
     const download = await screen.findByRole("button", {
-      name: /download titanet-large/i,
+      name: /download pyannote/i,
     });
     const remove = screen.getByRole("button", {
       name: /delete whisper large-v3-turbo/i,
@@ -217,6 +222,8 @@ describe("AiModelsSection", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /permission denied/i,
     );
+    // Some files may be gone all the same.
+    expect(ipc.listTaskModels).toHaveBeenCalledTimes(2);
   });
 
   it("shows a progress bar while downloading and Ready after success", async () => {
@@ -224,12 +231,8 @@ describe("AiModelsSection", () => {
       .mockResolvedValueOnce([TRANSCRIPTION_NOT_DOWNLOADED])
       .mockResolvedValueOnce([TRANSCRIPTION_DOWNLOADED]);
     const progressHandler = captureProgressHandler();
-    let resolveDownload: () => void = () => {};
-    vi.mocked(ipc.downloadModel).mockReturnValue(
-      new Promise<void>((resolve) => {
-        resolveDownload = resolve;
-      }),
-    );
+    const announce = captureChangeHandler();
+    vi.mocked(ipc.downloadModel).mockReturnValue(new Promise(() => {}));
     const user = userEvent.setup();
 
     render(<AiModelsSection />);
@@ -248,8 +251,9 @@ describe("AiModelsSection", () => {
       expect(screen.getByRole("progressbar")).toHaveAttribute("value", "0.5"),
     );
 
-    resolveDownload();
+    announce({ id: "transcription", error: null });
     expect(await screen.findByText("Ready")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   // The bytes landing is not the end of the job: the backend still hashes the
@@ -313,9 +317,8 @@ describe("AiModelsSection", () => {
     vi.mocked(ipc.listTaskModels).mockResolvedValue([
       TRANSCRIPTION_NOT_DOWNLOADED,
     ]);
-    vi.mocked(ipc.downloadModel).mockRejectedValue(
-      new Error("model download failed: connection reset"),
-    );
+    const announce = captureChangeHandler();
+    vi.mocked(ipc.downloadModel).mockRejectedValue(new Error("failed"));
     const user = userEvent.setup();
 
     render(<AiModelsSection />);
@@ -324,6 +327,8 @@ describe("AiModelsSection", () => {
         name: /download whisper large-v3-turbo/i,
       }),
     );
+
+    announce({ id: "transcription", error: "connection reset" });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /connection reset/i,
@@ -437,70 +442,55 @@ describe("AiModelsSection", () => {
   });
 
   describe("diarization model selection", () => {
-    it("renders None plus one radio per downloaded-state variant, disabling the undownloaded one", async () => {
+    it("offers None at once and the model only when it is downloaded", async () => {
       vi.mocked(ipc.listTaskModels).mockResolvedValue([
-        CAMPPLUS_DOWNLOADED,
-        TITANET_NOT_DOWNLOADED,
+        SPEAKERS_NOT_DOWNLOADED,
       ]);
 
       render(<AiModelsSection />);
 
-      const none = await screen.findByRole("radio", { name: "None" });
-      const campplus = screen.getByRole("radio", { name: "CAM++" });
-      const titanet = screen.getByRole("radio", { name: "TitaNet-large" });
-      expect(none).toBeEnabled();
-      expect(campplus).toBeEnabled();
-      expect(titanet).toBeDisabled();
-    });
-
-    it("shows a Recommended badge on the recommended variant", async () => {
-      vi.mocked(ipc.listTaskModels).mockResolvedValue([
-        CAMPPLUS_DOWNLOADED,
-        TITANET_NOT_DOWNLOADED,
-      ]);
-
-      render(<AiModelsSection />);
-
-      expect(await screen.findByText("Recommended")).toBeInTheDocument();
+      expect(await screen.findByRole("radio", { name: "None" })).toBeEnabled();
+      expect(screen.getByRole("radio", { name: SPEAKERS })).toBeDisabled();
+      expect(screen.getByText("Recommended")).toBeInTheDocument();
     });
 
     it("selects None by default when active_model_diarization is none", async () => {
-      vi.mocked(ipc.listTaskModels).mockResolvedValue([CAMPPLUS_DOWNLOADED]);
+      vi.mocked(ipc.listTaskModels).mockResolvedValue([SPEAKERS_DOWNLOADED]);
 
       render(<AiModelsSection />);
 
       expect(await screen.findByRole("radio", { name: "None" })).toBeChecked();
-      expect(screen.getByRole("radio", { name: "CAM++" })).not.toBeChecked();
+      expect(screen.getByRole("radio", { name: SPEAKERS })).not.toBeChecked();
     });
 
-    it("selecting a downloaded variant persists it via setSetting", async () => {
-      vi.mocked(ipc.listTaskModels).mockResolvedValue([CAMPPLUS_DOWNLOADED]);
+    it("selecting the downloaded model persists it via setSetting", async () => {
+      vi.mocked(ipc.listTaskModels).mockResolvedValue([SPEAKERS_DOWNLOADED]);
       vi.mocked(ipc.setSetting).mockResolvedValue({
         theme: "system",
         ui_language: "en",
-        active_model_diarization: "campplus",
+        active_model_diarization: "pyannote-wespeaker",
         export_file_type: "plain_text",
       });
       const user = userEvent.setup();
 
       render(<AiModelsSection />);
-      await user.click(await screen.findByRole("radio", { name: "CAM++" }));
+      await user.click(await screen.findByRole("radio", { name: SPEAKERS }));
 
       expect(ipc.setSetting).toHaveBeenCalledWith(
         "active_model.diarization",
-        "campplus",
+        "pyannote-wespeaker",
       );
-      expect(screen.getByRole("radio", { name: "CAM++" })).toBeChecked();
+      expect(screen.getByRole("radio", { name: SPEAKERS })).toBeChecked();
     });
 
     // Turning diarization off again is the user's escape hatch when a model
     // misbehaves on their audio, so it has to persist like any other choice.
     it("selecting None turns diarization off and persists it", async () => {
-      vi.mocked(ipc.listTaskModels).mockResolvedValue([CAMPPLUS_DOWNLOADED]);
+      vi.mocked(ipc.listTaskModels).mockResolvedValue([SPEAKERS_DOWNLOADED]);
       vi.mocked(ipc.getSettings).mockResolvedValue({
         theme: "system",
         ui_language: "en",
-        active_model_diarization: "campplus",
+        active_model_diarization: "pyannote-wespeaker",
         export_file_type: "plain_text",
       });
       vi.mocked(ipc.setSetting).mockResolvedValue({
@@ -513,7 +503,7 @@ describe("AiModelsSection", () => {
 
       render(<AiModelsSection />);
       await waitFor(() =>
-        expect(screen.getByRole("radio", { name: "CAM++" })).toBeChecked(),
+        expect(screen.getByRole("radio", { name: SPEAKERS })).toBeChecked(),
       );
       await user.click(screen.getByRole("radio", { name: "None" }));
 
@@ -525,14 +515,14 @@ describe("AiModelsSection", () => {
     });
 
     it("reverts the selection and shows an error when persisting fails", async () => {
-      vi.mocked(ipc.listTaskModels).mockResolvedValue([CAMPPLUS_DOWNLOADED]);
+      vi.mocked(ipc.listTaskModels).mockResolvedValue([SPEAKERS_DOWNLOADED]);
       vi.mocked(ipc.setSetting).mockRejectedValue(
         new Error("unknown diarization model id"),
       );
       const user = userEvent.setup();
 
       render(<AiModelsSection />);
-      await user.click(await screen.findByRole("radio", { name: "CAM++" }));
+      await user.click(await screen.findByRole("radio", { name: SPEAKERS }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
         /unknown diarization model id/i,
@@ -540,12 +530,12 @@ describe("AiModelsSection", () => {
       expect(await screen.findByRole("radio", { name: "None" })).toBeChecked();
     });
 
-    it("reverts the selection to None after deleting the currently active variant", async () => {
+    it("reverts the selection to None after deleting the active model", async () => {
       vi.mocked(ipc.getSettings)
         .mockResolvedValueOnce({
           theme: "system",
           ui_language: "en",
-          active_model_diarization: "campplus",
+          active_model_diarization: "pyannote-wespeaker",
           export_file_type: "plain_text",
         })
         .mockResolvedValueOnce({
@@ -555,21 +545,22 @@ describe("AiModelsSection", () => {
           export_file_type: "plain_text",
         });
       vi.mocked(ipc.listTaskModels)
-        .mockResolvedValueOnce([CAMPPLUS_DOWNLOADED, TITANET_NOT_DOWNLOADED])
-        .mockResolvedValueOnce([
-          { ...CAMPPLUS_DOWNLOADED, downloaded: false },
-          TITANET_NOT_DOWNLOADED,
-        ]);
+        .mockResolvedValueOnce([SPEAKERS_DOWNLOADED])
+        .mockResolvedValueOnce([SPEAKERS_NOT_DOWNLOADED]);
       vi.mocked(ipc.deleteModel).mockResolvedValue(undefined);
       const user = userEvent.setup();
 
       render(<AiModelsSection />);
-      expect(await screen.findByRole("radio", { name: "CAM++" })).toBeChecked();
+      expect(
+        await screen.findByRole("radio", { name: SPEAKERS }),
+      ).toBeChecked();
 
-      await user.click(screen.getByRole("button", { name: "Delete CAM++" }));
+      await user.click(
+        screen.getByRole("button", { name: `Delete ${SPEAKERS}` }),
+      );
       await user.click(await screen.findByRole("button", { name: "Delete" }));
 
-      expect(ipc.deleteModel).toHaveBeenCalledWith("diarization-campplus");
+      expect(ipc.deleteModel).toHaveBeenCalledWith("pyannote-wespeaker");
       expect(await screen.findByRole("radio", { name: "None" })).toBeChecked();
     });
   });

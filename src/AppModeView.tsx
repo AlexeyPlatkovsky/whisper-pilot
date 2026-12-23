@@ -1,15 +1,20 @@
-import type { Dispatch, SetStateAction } from "react";
-import { RecorderView } from "./RecorderView";
+import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { ExportFileType } from "./export";
+import { RecorderView, type RecorderPolishing } from "./RecorderView";
 import { SettingsLayer } from "./SettingsLayer";
 import { StreamingView } from "./StreamingView";
+import type { StreamingJobs } from "./useStreamingScreen";
 
 /** Owns mutually exclusive top-level workspace modes; App retains their state. */
 export function AppModeView({
   mode,
+  exportFileType,
   settingsOpen,
   meetingTranscriptionActive,
   recorderStartPending,
   onRecorderStartPendingChange,
+  recorderPolishing,
+  streamingJobsRef,
   onSelectMeeting,
   onCloseStreaming,
   onSelectStreaming,
@@ -18,10 +23,13 @@ export function AppModeView({
   onCloseSettings,
 }: {
   mode: "recorder" | "streaming" | "settings";
+  exportFileType: ExportFileType;
   settingsOpen: boolean;
   meetingTranscriptionActive: boolean;
   recorderStartPending: boolean;
   onRecorderStartPendingChange: Dispatch<SetStateAction<boolean>>;
+  recorderPolishing: RecorderPolishing;
+  streamingJobsRef: RefObject<StreamingJobs>;
   onSelectMeeting: () => void;
   onCloseStreaming: () => void;
   onSelectStreaming: () => void;
@@ -33,12 +41,14 @@ export function AppModeView({
     return (
       <>
         <RecorderView
+          exportFileType={exportFileType}
           onSelectMeeting={onSelectMeeting}
           onSelectStreaming={onSelectStreaming}
           onOpenSettings={onOpenSettings}
           meetingTranscriptionActive={meetingTranscriptionActive}
           recorderStartPending={recorderStartPending}
           onRecorderStartPendingChange={onRecorderStartPendingChange}
+          polishing={recorderPolishing}
         />
         <SettingsLayer open={settingsOpen} overlay onClose={onCloseSettings} />
       </>
@@ -48,10 +58,13 @@ export function AppModeView({
     return (
       <>
         <StreamingView
+          exportFileType={exportFileType}
+          settingsOpen={settingsOpen}
           onClose={onCloseStreaming}
           onOpenSettings={onOpenSettings}
           meetingTranscriptionActive={meetingTranscriptionActive}
           onSelectRecorder={onSelectRecorder}
+          jobsRef={streamingJobsRef}
         />
         <SettingsLayer open={settingsOpen} overlay onClose={onCloseSettings} />
       </>

@@ -1,91 +1,83 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  exportFileExtension,
-  renderForExport,
-  renderMarkdown,
-  renderPlainText,
+  copyContent,
+  exportContent,
+  exportFileName,
+  meetingText,
+  transcriptionText,
+  type ExportDocument,
 } from "./export";
-import type { MeetingMfu, Segment, StreamingWindow } from "./ipc";
-// WP-94/WP-103: Streaming Copy/Export paired original+translation renderer —
-// kept as a separate import so the block above (Meeting's existing renderer)
-// is untouched.
-import { hasStreamingTranslations, renderStreamingPaired } from "./export";
+import type {
+  Segment,
+  StreamingTranslationTargetLanguage,
+  StreamingWindow,
+} from "./ipc";
 import {
   TRANSLATION_FAILED_PLACEHOLDER,
   TRANSLATION_PLACEHOLDER,
   type TranslationEntry,
 } from "./streamingText";
 
+vi.mock("./ipc", () => ({ saveTextDialog: vi.fn() }));
+
 const SEGMENTS: Segment[] = [
   { start_ms: 0, end_ms: 1_000, text: "Hello" },
   { start_ms: 65_000, end_ms: 70_000, text: "there", speaker_id: 2 },
 ];
 
-const MFU: MeetingMfu = {
-  meeting_id: 1,
-  summary: "Summary text",
-  decisions: "",
-  action_items: "Do the thing",
-  open_questions: "",
-  participants: "Alice",
+const DOCUMENT: ExportDocument = {
+  title: "Standup",
+  text: "Hello there",
+  mfu: {
+    summary: "Summary text",
+    decisions: "",
+    action_items: "Do the thing",
+    open_questions: "",
+    participants: "Alice",
+  },
+  cues: [{ start_ms: 0, end_ms: 1_000, text: "Hello there" }],
 };
 
 const label = (id: number) => `Speaker ${id + 1}`;
 
-describe("renderPlainText", () => {
-  it("preserves today's existing rendering: speaker-prefixed lines, no headers, no mfu", () => {
-    const text = renderPlainText(SEGMENTS, label);
-
-    expect(text).toBe("Hello\nSpeaker 3: there");
-  });
-
-  it("renders an empty transcript as an empty string", () => {
-    expect(renderPlainText([], label)).toBe("");
-  });
-});
-
-describe("renderMarkdown", () => {
-  it("renders a transcript heading, bold speaker labels, and bracketed m:ss timestamps", () => {
-    const text = renderMarkdown(SEGMENTS, null, label);
-
-    expect(text).toBe(
-      ["# Transcript", "", "[0:00] Hello", "**Speaker 3** [1:05]: there"].join(
-        "\n",
-      ),
+describe("transcriptionText", () => {
+  it("names the speaker of each line and adds times in Markdown", () => {
+    expect(transcriptionText("plain_text", SEGMENTS, label)).toBe(
+      "Hello\nSpeaker 3: there",
     );
-  });
-
-  it("appends only the mfu sections that have content, each under its own heading", () => {
-    const text = renderMarkdown(SEGMENTS, MFU, label);
-
-    expect(text).toContain("## MFU");
-    expect(text).toContain("### Summary\n\nSummary text");
-    expect(text).toContain("### Action Items\n\nDo the thing");
-    expect(text).toContain("### Participants\n\nAlice");
-    expect(text).not.toContain("### Decisions");
-    expect(text).not.toContain("### Open Questions");
-  });
-
-  it("omits the MFU section entirely when mfu is null", () => {
-    expect(renderMarkdown(SEGMENTS, null, label)).not.toContain("## MFU");
-  });
-});
-
-describe("renderForExport", () => {
-  it("dispatches to plain text or markdown by file type", () => {
-    expect(renderForExport("plain_text", SEGMENTS, MFU, label)).toBe(
-      renderPlainText(SEGMENTS, label),
-    );
-    expect(renderForExport("markdown", SEGMENTS, MFU, label)).toBe(
-      renderMarkdown(SEGMENTS, MFU, label),
+    expect(transcriptionText("markdown", SEGMENTS, label)).toBe(
+      "[0:00] Hello\n\n**Speaker 3** [1:05]: there",
     );
   });
 });
 
-describe("exportFileExtension", () => {
-  it("maps plain_text to txt and markdown to md", () => {
-    expect(exportFileExtension("plain_text")).toBe("txt");
-    expect(exportFileExtension("markdown")).toBe("md");
+describe("exportContent", () => {
+  it("writes the text alone, or a Markdown document with the filled MFU sections", () => {
+    expect(exportContent("plain_text", DOCUMENT)).toBe("Hello there");
+    expect(exportContent("markdown", DOCUMENT)).toBe(
+      "# Standup\n\nHello there\n\n## MFU\n\n### Summary\n\nSummary text\n\n### Action Items\n\nDo the thing\n\n### Participants\n\nAlice\n",
+    );
+    expect(exportContent("markdown", { ...DOCUMENT, mfu: null })).toBe(
+      "# Standup\n\nHello there\n",
+    );
+  });
+
+  it("writes subtitles to a file and never to the clipboard", () => {
+    expect(exportContent("srt", DOCUMENT)).toContain("-->");
+    expect(copyContent("srt", DOCUMENT)).toBe("Hello there");
+    expect(copyContent("vtt", DOCUMENT)).toBe("Hello there");
+    expect(copyContent("markdown", DOCUMENT)).toContain("# Standup");
+  });
+});
+
+describe("exportFileName", () => {
+  it.each([
+    ["Созвон с командой", "markdown", "Созвон с командой.md"],
+    ["Q3: plan / fact?", "plain_text", "Q3 plan fact.txt"],
+    ["..", "srt", "transcript.srt"],
+    ["v1.2", "vtt", "v1.2.vtt"],
+  ] as const)("%s as %s", (title, type, expected) => {
+    expect(exportFileName(title, type)).toBe(expected);
   });
 });
 
@@ -95,7 +87,7 @@ describe("exportFileExtension", () => {
 // same-render-path guarantee) lives in StreamingView.pairedExport.test.tsx.
 // WP-103 moved translation from one entry per paragraph to one entry per
 // *window* — a paragraph here is just its own windows, and
-// `renderStreamingPaired` derives both the original and translated text by
+// `meetingText` derives both the original and translated text by
 // mapping each window through its own entry.
 
 function win(
@@ -122,7 +114,15 @@ function entry(
   return { status, sourceText, translatedText };
 }
 
-describe("renderStreamingPaired", () => {
+function renderStreamingPaired(
+  paragraphs: StreamingWindow[][],
+  entries: Map<number, TranslationEntry>,
+  language: StreamingTranslationTargetLanguage,
+) {
+  return meetingText(paragraphs, { entries, language });
+}
+
+describe("meetingText with a translation", () => {
   it("@WP-94-happy-paired-export: pairs each paragraph's original with its translation, in screen order, labelled by source side and target language", () => {
     const paragraphs = [[win(0, "Привет всем.")], [win(6, "Вторая часть.")]];
     const translations = new Map<number, TranslationEntry>([
@@ -390,18 +390,5 @@ describe("renderStreamingPaired", () => {
 
   it("renders an empty string for an empty paragraph list", () => {
     expect(renderStreamingPaired([], new Map(), "en")).toBe("");
-  });
-});
-
-describe("hasStreamingTranslations", () => {
-  it("@WP-94-off-byte-identical: is false for an empty translations map (Live Translation off, or on with nothing recorded yet)", () => {
-    expect(hasStreamingTranslations(new Map())).toBe(false);
-  });
-
-  it("is true once at least one window has a translation entry", () => {
-    const translations = new Map<number, TranslationEntry>([
-      [0, entry("pending", "text")],
-    ]);
-    expect(hasStreamingTranslations(translations)).toBe(true);
   });
 });

@@ -4,7 +4,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const MODEL_ENV: &str = "WHISPERPILOT_TEST_LLM_MODEL";
 const FAST_MODEL_FILENAME: &str = "Qwen3.5-4B-Q4_K_M.gguf";
@@ -230,9 +230,9 @@ fn qwen_fast_compares_current_and_literal_few_shot_prompts() {
         .map(|case| {
             runtime
                 .infer(
-                    Path::new(&model),
                     LlmJobKind::Prettify,
                     &build_prettify_prompt(&case.original),
+                    || Ok(PathBuf::from(&model)),
                 )
                 .map(|raw| strip_internal_reasoning(&raw))
                 .map_err(|error| error.to_string())
@@ -251,9 +251,9 @@ fn qwen_fast_compares_current_and_literal_few_shot_prompts() {
         .map(|case| {
             runtime
                 .infer(
-                    Path::new(&model),
                     LlmJobKind::Prettify,
                     &candidate_prompt(&case.original),
+                    || Ok(PathBuf::from(&model)),
                 )
                 .map(|raw| strip_internal_reasoning(&raw))
                 .map_err(|error| error.to_string())

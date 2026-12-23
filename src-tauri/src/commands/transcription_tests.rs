@@ -1,124 +1,6 @@
 use super::*;
 use std::sync::Arc;
 
-#[test]
-fn qwen_file_windows_overlap_without_moving_the_logical_timeline() {
-    let sample_rate = crate::audio::SAMPLE_RATE as usize;
-    let windows = qwen_window_plan(sample_rate * 61);
-
-    assert_eq!(windows.len(), 3);
-    assert_eq!(windows[0], (0, sample_rate * 30, 0, sample_rate * 30));
-    assert_eq!(
-        windows[1],
-        (
-            sample_rate * 29,
-            sample_rate * 59,
-            sample_rate * 30,
-            sample_rate * 59
-        )
-    );
-    assert_eq!(
-        windows[2],
-        (
-            sample_rate * 58,
-            sample_rate * 61,
-            sample_rate * 59,
-            sample_rate * 61
-        )
-    );
-}
-
-#[test]
-fn qwen_window_segments_keep_relative_timestamps_after_decode_start_offset() {
-    let sample_rate = crate::audio::SAMPLE_RATE as usize;
-    let mut committed = Vec::new();
-
-    place_qwen_window_segments(
-        &mut committed,
-        vec![
-            segment(500, 1_200, "boundary"),
-            segment(1_500, 2_600, "new"),
-        ],
-        sample_rate * 29,
-        sample_rate * 30,
-        sample_rate * 59,
-    );
-
-    assert_eq!(
-        committed
-            .iter()
-            .map(|segment| (segment.start_ms, segment.end_ms, segment.text.as_str()))
-            .collect::<Vec<_>>(),
-        vec![(30_000, 30_200, "boundary"), (30_500, 31_600, "new")]
-    );
-}
-
-#[test]
-fn qwen_window_segments_discard_completed_overlap_and_clip_to_logical_end() {
-    let sample_rate = crate::audio::SAMPLE_RATE as usize;
-    let mut committed = Vec::new();
-
-    place_qwen_window_segments(
-        &mut committed,
-        vec![segment(0, 900, "old"), segment(29_500, 31_500, "tail")],
-        sample_rate * 29,
-        sample_rate * 30,
-        sample_rate * 59,
-    );
-
-    assert_eq!(
-        committed
-            .iter()
-            .map(|segment| (segment.start_ms, segment.end_ms, segment.text.as_str()))
-            .collect::<Vec<_>>(),
-        vec![(58_500, 59_000, "tail")]
-    );
-}
-
-#[test]
-fn qwen_window_segments_deduplicate_repeated_overlap_output() {
-    let sample_rate = crate::audio::SAMPLE_RATE as usize;
-    let mut committed = vec![segment(29_500, 30_000, "Repeated phrase")];
-
-    place_qwen_window_segments(
-        &mut committed,
-        vec![
-            segment(500, 1_500, " repeated   PHRASE "),
-            segment(1_600, 2_000, "fresh"),
-        ],
-        sample_rate * 29,
-        sample_rate * 30,
-        sample_rate * 59,
-    );
-
-    assert_eq!(
-        committed
-            .iter()
-            .map(|segment| (segment.start_ms, segment.end_ms, segment.text.as_str()))
-            .collect::<Vec<_>>(),
-        vec![
-            (29_500, 30_000, "Repeated phrase"),
-            (30_600, 31_000, "fresh")
-        ]
-    );
-}
-
-// EP: "none" is the sole class that skips diarization; every other
-// string (however it got there) names a variant to run.
-#[test]
-fn diarization_variant_to_run_skips_when_setting_is_none() {
-    assert_eq!(diarization_variant_to_run("none"), None);
-}
-
-#[test]
-fn diarization_variant_to_run_passes_through_a_real_variant() {
-    assert_eq!(diarization_variant_to_run("campplus"), Some("campplus"));
-    assert_eq!(
-        diarization_variant_to_run("titanet-large"),
-        Some("titanet-large")
-    );
-}
-
 fn sample_meeting_dto() -> MeetingDto {
     MeetingDto {
         id: 1,
@@ -131,6 +13,7 @@ fn sample_meeting_dto() -> MeetingDto {
         status: "transcribed".to_string(),
         segments: Vec::new(),
         mfu: None,
+        speaker_names: Default::default(),
         source_missing: false,
     }
 }
@@ -158,34 +41,6 @@ fn transcribe_meeting_result_omits_diarization_warning_key_when_none() {
     let json = serde_json::to_value(&original).unwrap();
 
     assert!(json.get("diarization_warning").is_none());
-}
-
-#[tokio::test]
-async fn meeting_start_claims_busy_before_releasing_asr_selection_barrier() {
-    let state = AppState::default();
-    let dir = tempfile::tempdir().expect("temporary settings directory");
-    let held_mutation = state.recorder_asr_mutation.lock().await;
-
-    let blocked = tokio::time::timeout(
-        std::time::Duration::from_millis(20),
-        resolve_meeting_asr_and_claim(&state, dir.path()),
-    )
-    .await;
-    assert!(
-        blocked.is_err(),
-        "selection must wait for a concurrent ASR mutation before it can read settings"
-    );
-
-    drop(held_mutation);
-    let (_settings, _spec, usage) = resolve_meeting_asr_and_claim(&state, dir.path())
-        .await
-        .expect("default ASR selection can claim the Meeting slot");
-    assert_eq!(
-        crate::streaming_session::current_whisper_user(&state.whisper_busy),
-        Some(crate::streaming_session::WhisperUser::Meeting),
-        "the mutation barrier is released only after the Meeting ownership claim"
-    );
-    drop(usage);
 }
 
 fn segment(start_ms: u64, end_ms: u64, text: &str) -> transcribe::Segment {
@@ -288,7 +143,7 @@ async fn persist_transcript_then_diarize_persists_the_transcript_before_diarizat
         Some(Box::pin(async move {
             // Reads the store from inside the diarization pass itself.
             *seen.lock().unwrap() = Some(crate::meetings::open_meeting(&path, id).unwrap());
-            Ok((Ok(Vec::new()), None))
+            Ok(Ok(Vec::new()))
         })),
     )
     .await
@@ -321,10 +176,9 @@ async fn persist_transcript_then_diarize_keeps_the_persisted_transcript_when_dia
             segment(0, 1_000, "hello"),
             segment(2_000, 3_000, "world"),
         ]),
-        diarization(Ok((
-            Err(AppError::Diarization("engine exploded".to_string())),
-            None,
-        ))),
+        diarization(Ok(Err(AppError::Diarization(
+            "engine exploded".to_string(),
+        )))),
     )
     .await
     .unwrap();
@@ -362,7 +216,7 @@ async fn persist_transcript_then_diarize_writes_speaker_ids_onto_the_persisted_t
             segment(0, 1_000, "hello"),
             segment(2_000, 3_000, "world"),
         ]),
-        diarization(Ok((Ok(turns), None))),
+        diarization(Ok(Ok(turns))),
     )
     .await
     .unwrap();
@@ -414,14 +268,11 @@ async fn persist_transcript_then_diarize_warns_instead_of_failing_when_the_speak
             // The meeting disappears after the transcript was persisted but
             // before the speaker ids can be written back to it.
             crate::meetings::delete_meeting(&path, id).unwrap();
-            Ok((
-                Ok(vec![diarize::SpeakerTurn {
-                    start_ms: 0,
-                    end_ms: 1_000,
-                    speaker: 1,
-                }]),
-                None,
-            ))
+            Ok(Ok(vec![diarize::SpeakerTurn {
+                start_ms: 0,
+                end_ms: 1_000,
+                speaker: 1,
+            }]))
         })),
     )
     .await
@@ -450,7 +301,7 @@ async fn persist_transcript_then_diarize_skips_diarization_when_the_first_persis
         transcription(vec![segment(0, 1_000, "hello")]),
         Some(Box::pin(async move {
             flag.store(true, std::sync::atomic::Ordering::SeqCst);
-            Ok((Ok(Vec::new()), None))
+            Ok(Ok(Vec::new()))
         })),
     )
     .await

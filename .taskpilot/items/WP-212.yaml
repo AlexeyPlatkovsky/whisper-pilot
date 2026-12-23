@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-212
+title: A dropped file changes what an open confirmation is about
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T13:47:40Z'
+updated_at: '2026-12-23T13:47:43Z'
+parent_id: WP-154
+description: 'Goal: a file dropped while Replace or Transcribe again waited for an answer opened another item, and the answer then went to that one. DoD: no drops under a dialog, the replacement keeps its item, test.'

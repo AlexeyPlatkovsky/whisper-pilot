@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-202
+title: Model jobs collide with each other and with a continued capture
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T13:34:37Z'
+updated_at: '2026-12-23T13:34:40Z'
+parent_id: WP-154
+description: 'Goal: Continue or Resume during Prettify or Craft MFU let the late result hide or miss the new speech; a change of mode forgot a running job, so its old MFU could be saved over the new one; Accept ended a running Craft on the screen; a Prettify was thrown away when another recording was open. DoD: jobs live in App and belong to their item, which cannot be continued until they end; the store refuses a prettified text of a live recording; tests, docs.'

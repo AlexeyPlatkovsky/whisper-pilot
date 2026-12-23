@@ -10,7 +10,7 @@ use std::process::Command;
 
 /// The cargo profile directory (`target/debug`, `target/release`, …) — the
 /// parent of the `deps/` directory this test binary was built into, which is
-/// also where `sherpa-rs-sys` copies the native dylibs.
+/// also where `llama-cpp-sys-2` puts the native dylibs.
 fn profile_dir() -> PathBuf {
     let exe = std::env::current_exe().expect("current_exe");
     exe.parent()
@@ -76,7 +76,7 @@ fn bundle_stages_native_dylibs_after_cargo_build() {
 ///
 /// Taken from the binary rather than from whatever `lib*.dylib` files sit in
 /// the profile directory: that directory also holds this crate's own `cdylib`
-/// output and sherpa's unused C++ API, neither of which belongs in the bundle.
+/// output, which does not belong in the bundle.
 fn rpath_dependencies_of_app_binary() -> Vec<String> {
     let binary = app_binary();
     let out = Command::new("otool")
@@ -139,8 +139,8 @@ fn rpaths_of(binary: &Path) -> Vec<String> {
 
 /// `@rpath` dylibs this app never bundles because they're OS-provided,
 /// resolved instead via a fixed system `LC_RPATH` (see `add_rpaths` in
-/// `build.rs`) rather than `Contents/Frameworks`. Unlike sherpa-onnx/
-/// onnxruntime, these have shipped as part of the OS since Swift ABI
+/// `build.rs`) rather than `Contents/Frameworks`. Unlike llama.cpp's, these
+/// have shipped as part of the OS since Swift ABI
 /// stability (macOS 10.14.4+, well below this app's deployment target) and
 /// exist only in the dyld shared cache — there is no standalone file on disk
 /// to bundle even if we wanted to.
@@ -152,7 +152,7 @@ const OS_PROVIDED_DYLIB_RPATH: &str = "/usr/lib/swift";
 
 /// The bundler only copies what the config names, so an `@rpath` dependency
 /// the config omits — and that isn't `OS_PROVIDED_DYLIBS` — is one that will
-/// be missing from the `.app`. This is what catches a sherpa-onnx upgrade
+/// be missing from the `.app`. This is what catches a llama.cpp upgrade
 /// that renames or adds a dylib.
 #[test]
 fn bundle_config_declares_every_native_dylib() {

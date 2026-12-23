@@ -228,42 +228,16 @@ describe("Recorder mode", () => {
     ).toBeInTheDocument();
   });
 
-  it("releases Recorder listeners registered before a later subscription fails", async () => {
-    const liveUnlisten: () => void = vi.fn();
-    const sessionUnlisten: () => void = vi.fn();
-    vi.mocked(ipc.onLiveCaptureState).mockResolvedValueOnce(liveUnlisten);
-    vi.mocked(ipc.onRecorderSessionChanged).mockResolvedValueOnce(
-      sessionUnlisten,
-    );
+  it("says so when live updates cannot be received", async () => {
     vi.mocked(ipc.onRecorderSegmentCommitted).mockRejectedValueOnce(
       new Error("segment listener unavailable"),
     );
 
-    const { unmount } = renderRecorder();
+    renderRecorder();
 
-    await waitFor(() =>
-      expect(ipc.onRecorderSegmentCommitted).toHaveBeenCalledOnce(),
-    );
-    expect(liveUnlisten).toHaveBeenCalledOnce();
-    expect(sessionUnlisten).toHaveBeenCalledOnce();
-    unmount();
-    expect(liveUnlisten).toHaveBeenCalledOnce();
-    expect(sessionUnlisten).toHaveBeenCalledOnce();
-  });
-
-  it("releases a listener that resolves after Recorder unmounts", async () => {
-    const registration = deferred<() => void>();
-    const liveUnlisten: () => void = vi.fn();
-    vi.mocked(ipc.onLiveCaptureState).mockReturnValueOnce(registration.promise);
-
-    const { unmount } = renderRecorder();
-    await waitFor(() => expect(ipc.onLiveCaptureState).toHaveBeenCalledOnce());
-
-    unmount();
-    await act(async () => registration.resolve(liveUnlisten));
-
-    expect(liveUnlisten).toHaveBeenCalledOnce();
-    expect(ipc.onRecorderSessionChanged).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText("Error: segment listener unavailable"),
+    ).toBeInTheDocument();
   });
 
   it("opens the first persisted recording on mount", async () => {
@@ -456,7 +430,7 @@ describe("Recorder mode", () => {
     await user.click(
       await screen.findByRole("button", { name: "Open Voice note" }),
     );
-    await user.click(screen.getByRole("button", { name: "Start" }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(ipc.startRecorderSession).toHaveBeenCalledWith(SESSION.id);
   });
@@ -472,8 +446,32 @@ describe("Recorder mode", () => {
       await screen.findByRole("button", { name: "Open Voice note" }),
     );
 
-    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Recover" })).toBeEnabled();
+  });
+
+  it("keeps another opened recording on screen while one is being recovered", async () => {
+    const recoverable = { ...SESSION, status: "recoverable" as const };
+    const recovery = deferred<RecorderSession>();
+    vi.mocked(ipc.listRecorderSessions).mockResolvedValue([
+      recoverable,
+      SECOND_SESSION,
+    ]);
+    vi.mocked(ipc.openRecorderSession).mockImplementation(async (id) =>
+      id === SECOND_SESSION.id ? SECOND_SESSION : recoverable,
+    );
+    vi.mocked(ipc.recoverRecorderSession).mockReturnValue(recovery.promise);
+    const user = userEvent.setup();
+    renderRecorder();
+    await user.click(await screen.findByRole("button", { name: "Recover" }));
+    expect(screen.queryByText(/Editable/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Open Second note" }));
+    await screen.findByText("Second phrase");
+
+    await act(async () => recovery.resolve(SESSION));
+
+    expect(screen.getByText("Second phrase")).toBeInTheDocument();
+    expect(screen.queryByText("Committed phrase")).toBeNull();
   });
 
   it("guards Recorder Start synchronously while permission preflight is pending", async () => {
@@ -493,12 +491,15 @@ describe("Recorder mode", () => {
       start.click();
     });
 
-    expect(ipc.getMicrophonePermissionStatus).toHaveBeenCalledOnce();
     expect(start).toBeDisabled();
+    await waitFor(() =>
+      expect(ipc.getMicrophonePermissionStatus).toHaveBeenCalled(),
+    );
     await act(async () => resolvePermission("authorized"));
     await waitFor(() =>
       expect(ipc.startRecorderSession).toHaveBeenCalledOnce(),
     );
+    expect(ipc.getMicrophonePermissionStatus).toHaveBeenCalledOnce();
   });
 
   it("keeps Recorder Start pending when the workspace unmounts during preflight", async () => {
@@ -529,7 +530,7 @@ describe("Recorder mode", () => {
     }
     const user = userEvent.setup();
     render(<Harness />);
-    const start = await screen.findByRole("button", { name: "Start" });
+    const start = await screen.findByRole("button", { name: "Continue" });
     await waitFor(() => expect(start).toBeEnabled());
     await user.click(start);
     await user.click(screen.getByRole("button", { name: "Transcription" }));
@@ -537,7 +538,9 @@ describe("Recorder mode", () => {
       screen.getByRole("button", { name: "Return to Recorder" }),
     );
 
-    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    expect(
+      await screen.findByRole("button", { name: "Continue" }),
+    ).toBeDisabled();
     await act(async () => resolvePermission("authorized"));
     await waitFor(() =>
       expect(ipc.startRecorderSession).toHaveBeenCalledOnce(),
@@ -580,10 +583,10 @@ describe("Recorder mode", () => {
     ).toHaveTextContent("Committed phrase");
 
     await user.click(screen.getByRole("button", { name: "Rename Voice note" }));
-    const title = screen.getByRole("textbox", { name: "Recorder title" });
+    const title = screen.getByRole("textbox", { name: "Recording title" });
     await user.clear(title);
     await user.type(title, "Renamed note");
-    await user.click(screen.getByRole("button", { name: "Save rename" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(ipc.renameRecorderSession).toHaveBeenCalledWith(1, "Renamed note");
 
     await user.click(
@@ -705,7 +708,7 @@ describe("Recorder mode", () => {
       error: null,
     });
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Start" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled(),
     );
 
     act(() => {
@@ -718,7 +721,7 @@ describe("Recorder mode", () => {
         error: null,
       });
     });
-    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
 
     view.rerender(
       <RecorderView
@@ -728,7 +731,7 @@ describe("Recorder mode", () => {
         meetingTranscriptionActive
       />,
     );
-    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
 
     view.unmount();
     vi.mocked(ipc.getLiveCaptureSnapshot).mockResolvedValue({
@@ -746,7 +749,7 @@ describe("Recorder mode", () => {
     const user = userEvent.setup();
     renderRecorder();
 
-    const start = await screen.findByRole("button", { name: "Start" });
+    const start = await screen.findByRole("button", { name: "Continue" });
     await waitFor(() => expect(start).toBeEnabled());
     expect(ipc.requestMicrophonePermission).not.toHaveBeenCalled();
     await user.click(start);
@@ -1021,7 +1024,9 @@ describe("Recorder mode", () => {
       });
     });
     expect(screen.getByRole("status")).toHaveTextContent("Error");
-    expect(screen.getByRole("status")).toHaveClass("wp-status--error");
+    expect(within(screen.getByRole("status")).getByText("Error")).toHaveClass(
+      "wp-status--error",
+    );
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Microphone disconnected",
     );
@@ -1150,6 +1155,58 @@ describe("Recorder mode", () => {
     );
   });
 
+  it("plays the audio from a paragraph or a phrase and marks what is heard", async () => {
+    const second = {
+      ...SESSION.segments[0],
+      id: 2,
+      start_sample: 96_000,
+      end_sample: 192_000,
+      text: "Second phrase",
+    };
+    const recording = {
+      ...SESSION,
+      sample_rate: 48_000,
+      segments: [
+        {
+          ...SESSION.segments[0],
+          id: 1,
+          start_sample: 0,
+          end_sample: 96_000,
+          text: "First phrase",
+        },
+        second,
+      ],
+    };
+    vi.mocked(ipc.openRecorderSession).mockResolvedValue(recording);
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockReturnValue(
+      false,
+    );
+    const user = userEvent.setup();
+    renderRecorder();
+    const phrase = await screen.findByText("Second phrase");
+    const player =
+      screen.getByLabelText<HTMLAudioElement>("Recording playback");
+
+    await user.keyboard("{Alt>}");
+    await user.click(phrase);
+    await user.keyboard("{/Alt}");
+    expect(player.currentTime).toBe(2);
+    expect(phrase).toHaveAttribute("aria-readonly", "true");
+    fireEvent.timeUpdate(player);
+    expect(phrase).toHaveClass("is-playing");
+
+    await user.click(screen.getByRole("button", { name: "Play from 0:00" }));
+    fireEvent.timeUpdate(player);
+    expect(player.currentTime).toBe(0);
+    expect(phrase).not.toHaveClass("is-playing");
+    expect(screen.getByText("First phrase")).toHaveClass("is-playing");
+    expect(play).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
+  });
+
   it("hides playback and WAV export when a completed recording has no audio path", async () => {
     const sessionWithoutAudio = { ...SESSION, audio_path: "" };
     vi.mocked(ipc.listRecorderSessions).mockResolvedValue([
@@ -1168,6 +1225,77 @@ describe("Recorder mode", () => {
     expect(
       screen.queryByRole("button", { name: "Export WAV" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("does not rewrite the segment being typed in, which would move the caret", async () => {
+    const user = userEvent.setup();
+    renderRecorder();
+    await user.click(
+      await screen.findByRole("button", { name: "Open Voice note" }),
+    );
+    const segment = await screen.findByRole("textbox", {
+      name: "Transcript segment 101",
+    });
+    await user.click(segment);
+    (segment.firstChild as Text).data = "Typed";
+    const writes: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => writes.push(...records));
+    observer.observe(segment, {
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+
+    fireEvent.input(segment);
+    await act(async () => {});
+
+    writes.push(...observer.takeRecords());
+    expect(writes).toHaveLength(0);
+    expect(segment).toHaveTextContent("Typed");
+  });
+
+  it("keeps the transcript read-only while the recording is live", async () => {
+    vi.mocked(ipc.openRecorderSession).mockResolvedValue({
+      ...SESSION,
+      status: "recording",
+    });
+    vi.mocked(ipc.getLiveCaptureSnapshot).mockResolvedValue({
+      phase: "capturing",
+      session_id: 1,
+      source: "recorder",
+      generation: 1,
+      revision: 1,
+      error: null,
+    });
+    renderRecorder();
+    const segment = await screen.findByRole("textbox", {
+      name: "Transcript segment 101",
+    });
+
+    fireEvent.click(segment);
+    fireEvent.keyDown(segment, { key: "Enter" });
+
+    expect(segment).toHaveAttribute("aria-readonly", "true");
+    expect(screen.queryByText(/Editable/)).toBeNull();
+  });
+
+  it("saves a pending edit before continuing the recording", async () => {
+    const user = userEvent.setup();
+    const save = deferred<RecorderSegment>();
+    vi.mocked(ipc.updateRecorderSegment).mockReturnValue(save.promise);
+    renderRecorder();
+    const segment = await screen.findByRole("textbox", {
+      name: "Transcript segment 101",
+    });
+    await user.click(segment);
+    segment.textContent = "Corrected";
+    fireEvent.input(segment);
+
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(ipc.startRecorderSession).not.toHaveBeenCalled();
+    save.resolve({ ...FIRST_SEGMENT, text: "Corrected" });
+    await waitFor(() => expect(ipc.startRecorderSession).toHaveBeenCalled());
   });
 
   it("edits, copies and exports the reopened recording", async () => {
@@ -1247,7 +1375,9 @@ describe("Recorder mode", () => {
     fireEvent.blur(segment);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("save failed");
-    expect(segment).toHaveTextContent("Committed phrase");
+    expect(
+      screen.getByRole("textbox", { name: "Transcript segment 101" }),
+    ).toHaveTextContent("Committed phrase");
   });
 
   it("serializes repeated saves of one segment so the newest edit wins", async () => {
@@ -1426,7 +1556,7 @@ describe("Recorder mode", () => {
     await act(async () => resolvePolish("Polished committed phrase."));
   });
 
-  it("discards a polish result when the user switches sessions while it is generated", async () => {
+  it("saves a polish result for its own recording when another one is open", async () => {
     const user = userEvent.setup();
     let resolvePolish!: (text: string) => void;
     vi.mocked(ipc.listRecorderSessions).mockResolvedValue([
@@ -1452,6 +1582,10 @@ describe("Recorder mode", () => {
     await user.click(screen.getByRole("button", { name: "Open Second note" }));
     await act(async () => resolvePolish("Polish for the first session"));
 
+    expect(ipc.acceptRecorderPolish).toHaveBeenCalledExactlyOnceWith(
+      SESSION.id,
+      "Polish for the first session",
+    );
     expect(
       screen.getByRole("textbox", { name: "Transcript segment 202" }),
     ).toHaveTextContent("Second phrase");

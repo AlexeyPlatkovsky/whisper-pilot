@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-219
+title: Views keep an old status after a failed capture or start
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T13:59:08Z'
+updated_at: '2026-12-23T13:59:10Z'
+parent_id: WP-154
+description: 'Goal: a meeting whose capture failed was read before its final status was saved, and a recording whose continue failed stayed locked as recording until it was opened again. DoD: both announce the final state.'

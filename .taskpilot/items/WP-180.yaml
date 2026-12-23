@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-180
+title: Export every mode in the same formats, with subtitles
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T12:22:37Z'
+updated_at: '2026-12-23T12:22:39Z'
+parent_id: WP-154
+description: 'Goal: Transcription, Meeting and Recorder each rendered and named exported files in their own way; Meeting ignored the export setting and dropped Cyrillic letters from file names; there were no subtitles. One export for all modes: plain text, Markdown with MFU, SRT, WebVTT. DoD: unit tests for formats, names and cue cutting; UI tests; docs/architecture/platform.md and docs/design.md; all checks pass.'

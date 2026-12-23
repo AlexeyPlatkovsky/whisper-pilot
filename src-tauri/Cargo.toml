@@ -1,8 +1,8 @@
 [package]
 name = "whisper-pilot"
-version = "1.21.0"
+version = "1.37.8"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.96"
 
 [lib]
 name = "whisperpilot_lib"
@@ -23,27 +23,21 @@ hound = "3"
 # still build, so the target-specific section below adds the gtk3 backend there
 # (the CI installs libgtk-3-dev).
 rfd = { version = "0.15", default-features = false }
-anyhow = "1"
 thiserror = "2"
-dirs-next = "2"
 log = "0.4"
 env_logger = "0.11"
 reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
 sha2 = "0.10"
 futures-util = "0.3"
 fs2 = "0.4"
-sherpa-rs = { version = "0.6.8", features = ["download-binaries"] }
-# The current ort 2.x line needs Rust 1.88; this pinned 1.16.3 tag declares
-# Rust 1.70 and dynamically loads the ONNX Runtime dylib WP-60 already bundles.
-ort = { git = "https://github.com/pykeio/ort.git", tag = "v1.16.3", default-features = false, features = ["load-dynamic"] }
-ndarray = "0.15"
-tar = "0.4"
-bzip2 = "0.4"
-# Only for `_exit` in the diarization worker's orphan watch (ADR-013): it must
-# terminate without running the native runtime's static destructors underneath
-# a thread still inside inference, and without SIGABRT's crash reports.
+# Runs GigaAM. Linked statically together with its ONNX Runtime, so there is no
+# library to bundle.
+sherpa-onnx = "2.0.4"
+# Finds who speaks when (ADR-024). `cpu` is pure Rust and calls Accelerate.
+speakrs = { version = "0.8.1", default-features = false, features = ["cpu"] }
+# For the diarization worker: `_exit` when the app is gone, and its CPU time.
 libc = "0.2"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 encoding_rs = "0.8"
 rubato = { version = "1.0.1", default-features = false }
 
@@ -56,17 +50,24 @@ rubato = { version = "1.0.1", default-features = false }
 # compatibility libraries — see streaming_audio.rs's module doc comment.
 [target.'cfg(target_os = "macos")'.dependencies]
 whisper-rs = { version = "0.16", features = ["metal"] }
-llama-cpp-2 = { version = "0.1", default-features = false, features = ["metal", "dynamic-link", "mtmd"] }
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["metal", "dynamic-link", "mtmd"] }
 screencapturekit = "8.0.1"
 cpal = "0.17.3"
 objc2 = { version = "0.6.4", default-features = false, features = ["std"] }
 block2 = { version = "0.6.2", default-features = false, features = ["std"] }
-objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat", "block2"] }
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = [
+    "std", "AVCaptureDevice", "AVMediaFormat", "block2",
+    # Decoding of audio and video files (audio/native.rs).
+    "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "objc2-core-media",
+] }
+objc2-avf-audio = { version = "0.3.2", default-features = false, features = ["std", "AVAudioSettings"] }
+objc2-core-media = { version = "0.3.2", default-features = false, features = ["std", "CMBase", "CMSampleBuffer", "CMBlockBuffer"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDictionary", "NSError", "NSString", "NSURL", "NSValue"] }
 tauri-plugin-global-shortcut = "2.3.2"
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 rfd = { version = "0.15", default-features = false, features = ["gtk3"] }
 whisper-rs = { version = "0.16" }
-llama-cpp-2 = { version = "0.1", default-features = false }
+llama-cpp-2 = { version = "0.1.161", default-features = false }
 
 # brotli 8.x (via tauri-codegen) requires alloc-no-stdlib ^2, but transitive deps
 # allow >=2.0.4,<4 and Cargo otherwise picks 3.0.0, splitting the type identity.
@@ -75,7 +76,19 @@ alloc-no-stdlib = "=2.0.4"
 alloc-stdlib = "=0.2.2"
 
 [dev-dependencies]
+dirs-next = "2"
 tempfile = "3"
 
 [profile.dev]
 incremental = true
+
+# Without optimization the search for speakers takes 19 times as long.
+[profile.dev.package]
+speakrs.opt-level = 3
+matrixmultiply.opt-level = 3
+rustfft.opt-level = 3
+
+# `strip` of macOS 27 can leave a macro library that the system refuses to load
+# ("mis-aligned LINKEDIT string pool"), and the release build then fails.
+[profile.release.build-override]
+strip = false

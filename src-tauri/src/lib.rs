@@ -5,22 +5,29 @@ pub mod asr;
 pub mod audio;
 pub mod bubble_window;
 mod commands;
+mod db;
 pub mod diarize;
 pub mod diarize_process;
 pub mod error;
 mod events;
+pub mod gigaam_asr;
+mod library_search;
 pub mod live_capture;
 pub mod llm;
 pub mod meetings;
 pub mod microphone_audio;
 pub mod microphone_permission;
+mod model_claim;
 pub mod models;
+mod native_logs;
 #[cfg(target_os = "macos")]
 pub mod qwen_gguf_asr;
 pub mod recorder_audio;
 pub mod recorder_shortcut;
 pub mod recorder_store;
+mod recording_windows;
 pub mod settings;
+mod speech_model;
 mod state;
 pub mod store;
 pub mod streaming;
@@ -55,9 +62,18 @@ pub fn run() {
     );
     builder
         .setup(|app| {
+            commands::streaming::streaming_library::reconcile_interrupted_meetings(app.handle());
             #[cfg(target_os = "macos")]
             {
-                commands::recorder::setup_recorder(app)?;
+                if let Err(error) = commands::menu::setup(app.handle()) {
+                    // The buttons on the screen do the same.
+                    log::error!("The menu bar has no app commands: {error}");
+                }
+                if let Err(error) = commands::recorder::setup_recorder(app) {
+                    // Transcription and Meeting work without it; opening
+                    // Recorder shows the storage error itself.
+                    log::error!("Recorder is unavailable: {error}");
+                }
                 if let Err(error) = commands::bubble::setup_bubble(app) {
                     // The bubble is an optional recovery surface. A failure to
                     // create it must leave the primary application usable;
@@ -80,6 +96,9 @@ pub fn run() {
             commands::meetings::clear_meeting,
             commands::meetings::update_segment,
             commands::meetings::update_mfu,
+            commands::meetings::name_speaker,
+            commands::meetings::list_transcript_phrases,
+            commands::meetings::search_library,
             commands::transcription::set_meeting_source,
             commands::transcription::transcribe_meeting,
             commands::transcription::diarize_meeting,
@@ -88,11 +107,13 @@ pub fn run() {
             commands::streaming::streaming_library::rename_streaming_session,
             commands::streaming::streaming_library::delete_streaming_session,
             commands::streaming::streaming_library::clear_streaming_session,
+            commands::streaming::streaming_library::update_streaming_window,
+            commands::streaming::streaming_library::update_streaming_mfu,
             commands::streaming::streaming_library::list_streaming_translations,
             commands::streaming::streaming_library::create_streaming_session,
             commands::streaming::start_streaming_session,
             commands::streaming::stop_streaming_session,
-            commands::streaming::streaming_lifecycle::get_live_capture_snapshot,
+            commands::live_capture::get_live_capture_snapshot,
             commands::recorder::library::get_microphone_permission_status,
             commands::recorder::library::request_microphone_permission,
             commands::recorder::library::show_recorder_workspace,

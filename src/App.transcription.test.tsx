@@ -1,17 +1,19 @@
 import { mockCreateIpc } from "./test/ipcMock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { App } from "./App";
 import * as ipc from "./ipc";
-import type { Meeting, TranscribeMeetingResult } from "./ipc";
+import type { Settings, Meeting, TranscribeMeetingResult } from "./ipc";
 import {
   TRANSCRIPTION_DOWNLOADED,
+  EMPTY_MEETING,
   HELLO_SEGMENT,
   transcribedMeeting,
   transcribeResult,
   waitForAddFileEnabled,
   chooseAndTranscribe,
+  confirmReplace,
   resetAppMocks,
 } from "./test/appTestHarness";
 
@@ -476,7 +478,7 @@ describe("App — transcript panel while its own meeting is transcribing", () =>
     source_missing: false,
   };
 
-  it("disables the existing segments and speaker names once the meeting is reopened mid-run", async () => {
+  function showBoth(prepare = () => {}) {
     vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
     vi.mocked(ipc.listMeetings).mockResolvedValue(
       [RUNNER, OTHER].map((m) => ({
@@ -493,13 +495,79 @@ describe("App — transcript panel while its own meeting is transcribing", () =>
     vi.mocked(ipc.transcribeMeeting).mockReturnValue(
       new Promise<TranscribeMeetingResult>(() => {}),
     );
-    const user = userEvent.setup();
+    prepare();
     render(<App />);
+  }
+
+  const openItem = (user: UserEvent, { title }: Meeting) =>
+    user.click(screen.getByRole("button", { name: `Open ${title}` }));
+
+  it("saves a pending edit before the meeting is read again", async () => {
+    showBoth();
+    const calls: string[] = [];
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Hello"));
+    await user.type(await screen.findByDisplayValue("Hello"), "!");
+    await openItem(user, OTHER);
+    vi.mocked(ipc.updateSegment).mockImplementation(async (id, _, text) => {
+      calls.push(`save ${id} ${text}`);
+      return RUNNER;
+    });
+    vi.mocked(ipc.openMeeting).mockImplementation(async (id) => {
+      calls.push(`open ${id}`);
+      return { ...RUNNER };
+    });
+
+    await openItem(user, RUNNER);
+
+    await waitFor(() => expect(calls).toEqual(["save 1 Hello!", "open 1"]));
+  });
+
+  it("keeps the clock of a run when another item starts a job", async () => {
+    showBoth(() => {
+      // The transcription model stands in for a language model.
+      vi.mocked(ipc.getSettings).mockResolvedValue({
+        active_model_llm: TRANSCRIPTION_DOWNLOADED.id,
+      } as Settings);
+      vi.mocked(ipc.openMeeting).mockImplementation(async (id) =>
+        id === OTHER.id ? { ...OTHER, segments: [HELLO_SEGMENT] } : RUNNER,
+      );
+    });
+    vi.mocked(ipc.generateMfu).mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    await screen.findByText("Hello");
+    const transcribe = screen.getByRole("button", { name: "Transcribe" });
+    await waitFor(() => expect(transcribe).toBeEnabled());
+    await user.click(transcribe);
+    await confirmReplace(user);
+    await openItem(user, OTHER);
+    await screen.findByRole("heading", { name: OTHER.title });
+
+    const later = Date.now() + 65_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      await user.click(screen.getByRole("button", { name: "Craft MFU" }));
+      const timer = () => document.querySelector(".wp-status-timer");
+      expect(timer()).toHaveTextContent("00:00");
+      await openItem(user, RUNNER);
+      await screen.findByRole("heading", { name: RUNNER.title });
+      await waitFor(() => expect(timer()).toHaveTextContent(/^01:0/), {
+        timeout: 3_000,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("disables the existing segments and speaker names once the meeting is reopened mid-run", async () => {
+    showBoth();
+    const user = userEvent.setup();
 
     await screen.findByText("Hello");
     const transcribe = screen.getByRole("button", { name: "Transcribe" });
     await waitFor(() => expect(transcribe).not.toBeDisabled());
     await user.click(transcribe);
+    await confirmReplace(user);
 
     // Leave, then come back while the run on RUNNER is still going.
     await user.click(
@@ -523,3 +591,69 @@ describe("App — transcript panel while its own meeting is transcribing", () =>
 
 // Every IPC call the workspace makes can fail. None of these failures may lose
 // the workspace: the app reports what went wrong and stays usable.
+
+describe("App — replacing a transcript", () => {
+  async function transcribeOnce() {
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    const user = userEvent.setup();
+    render(<App />);
+    await waitForAddFileEnabled();
+    await chooseAndTranscribe(user);
+    await screen.findByText("Hello");
+    vi.mocked(ipc.setMeetingSource).mockClear();
+    vi.mocked(ipc.transcribeMeeting).mockClear();
+    return user;
+  }
+
+  it("asks before transcribing again and does nothing on Cancel", async () => {
+    const user = await transcribeOnce();
+
+    await user.click(screen.getByRole("button", { name: "Transcribe" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    expect(ipc.transcribeMeeting).not.toHaveBeenCalled();
+    expect(screen.getByText("Hello")).toBeInTheDocument();
+  });
+
+  it("asks before another file replaces the transcript", async () => {
+    const user = await transcribeOnce();
+
+    await user.click(screen.getByRole("button", { name: "Choose file" }));
+    expect(
+      await screen.findByRole("alertdialog", { name: "Replace transcript" }),
+    ).toHaveTextContent("Replace the source file?");
+    expect(ipc.setMeetingSource).not.toHaveBeenCalled();
+    await confirmReplace(user);
+
+    await waitFor(() =>
+      expect(ipc.setMeetingSource).toHaveBeenCalledWith(
+        EMPTY_MEETING.id,
+        expect.any(String),
+      ),
+    );
+  });
+});
+
+describe("App — a failed re-run", () => {
+  it("keeps the previous transcript on screen", async () => {
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    vi.mocked(ipc.transcribeMeeting)
+      .mockResolvedValueOnce(
+        transcribeResult(transcribedMeeting([HELLO_SEGMENT])),
+      )
+      .mockRejectedValueOnce(new Error("decode blew up"));
+    const user = userEvent.setup();
+    render(<App />);
+    await waitForAddFileEnabled();
+    await chooseAndTranscribe(user);
+    await screen.findByText("Hello");
+
+    await user.click(screen.getByRole("button", { name: "Transcribe" }));
+    await confirmReplace(user);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "decode blew up",
+    );
+    expect(screen.getByText("Hello")).toBeInTheDocument();
+  });
+});

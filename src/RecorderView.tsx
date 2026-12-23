@@ -1,56 +1,80 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type Dispatch,
+  type SetStateAction,
 } from "react";
 import {
   acceptRecorderPolish,
   clearRecorderRecording,
-  collapseToBubble,
   deleteRecorderSession,
   exportRecorderWav,
   generateRecorderPolish,
   listRecorderSessions,
+  onRecorderError,
+  onRecorderPartial,
+  onRecorderSegmentCommitted,
+  onRecorderSessionChanged,
   openRecorderSession,
   recoverRecorderSession,
   renameRecorderSession,
   revertRecorderPolish,
-  saveTextDialog,
   stopRecorderSession,
-  updateRecorderSegment,
-  type LiveCaptureSnapshot,
-  type RecorderSegment,
   type RecorderSession,
   type RecorderSessionSummary,
   type RecorderStatus,
 } from "./ipc";
 import {
-  filterRecorderSessions,
+  POLISHING,
   persistedRecorderStatus,
   recorderCaptureStatus,
   resolveRecorderError,
   resolveRecorderStatus,
 } from "./recorderStatus";
-import { RecorderDialogs, type RecorderDialogTarget } from "./RecorderDialogs";
+import { ActionIcon } from "./ActionIcon";
+import { CopyButton } from "./CopyButton";
+import { LibraryDialogs, type LibraryDialog } from "./LibraryDialogs";
+import { LibraryHeader } from "./LibraryHeader";
+import { LibrarySidebar } from "./LibrarySidebar";
 import { RecorderInfoBar } from "./RecorderInfoBar";
-import { RecorderSidebar } from "./RecorderSidebar";
-import { RecorderHeader } from "./RecorderHeader";
 import {
   createRecorderDraftAction,
   runRecorderAction,
   startRecorderCaptureAction,
 } from "./recorderCaptureActions";
 import { RecorderTranscriptPanel } from "./RecorderTranscriptPanel";
-import { formatElapsedClock } from "./format";
-import { type StablePartial } from "./partialStability";
-import { useRecorderEventListeners } from "./useRecorderEventListeners";
+import { copyContent, saveExport, type ExportFileType } from "./export";
+import { formatDuration, formatElapsedClock } from "./format";
+import { useElapsedSeconds } from "./useElapsedSeconds";
+import { useFollowTail } from "./useFollowTail";
+import { useIpcListeners } from "./useIpcListeners";
+import { useLiveCapture } from "./useLiveCapture";
+import { usePartialText } from "./usePartialText";
+import { useRecorderEdits } from "./useRecorderEdits";
+import { useRecordingPlayback } from "./useRecordingPlayback";
 import { groupWindowsIntoParagraphs } from "./paragraphs";
-const AUTOSCROLL_RESUME_THRESHOLD_PX = 48;
+
+/** The Prettify of a recording. It goes on while another mode is on screen, and
+ * its failure waits until the recording is open again. */
+interface Polishing {
+  /** The recording that is being polished. */
+  id: number | null;
+  errors: Record<number, string>;
+}
+
+export type RecorderPolishing = [
+  Polishing,
+  Dispatch<SetStateAction<Polishing>>,
+];
+
+export const NO_POLISHING: Polishing = { id: null, errors: {} };
 
 interface RecorderViewProps {
+  polishing?: RecorderPolishing;
+  exportFileType?: ExportFileType;
   onSelectMeeting: () => void;
   onSelectStreaming: () => void;
   onOpenSettings: () => void;
@@ -65,39 +89,24 @@ export function RecorderView({
   onOpenSettings,
   meetingTranscriptionActive,
   recorderStartPending = false,
+  exportFileType = "plain_text",
   onRecorderStartPendingChange = () => {},
+  polishing,
 }: RecorderViewProps) {
+  const [error, setError] = useState<string | null>(null);
   const [sessions, setSessions] = useState<RecorderSessionSummary[]>([]);
   const [sessionsHydrated, setSessionsHydrated] = useState(false);
   const [active, setActive] = useState<RecorderSession | null>(null);
-  const [snapshot, setSnapshot] = useState<LiveCaptureSnapshot | null>(null);
-  const [partial, setPartial] = useState("");
-  const [partialDisplay, setPartialDisplay] = useState<StablePartial>({
-    stable: "",
-    unstable: "",
-  });
-  const [error, setError] = useState<string | null>(null);
+  const snapshot = useLiveCapture((reason) => setError(String(reason)));
+  const { partial, showPartial, clearPartial } = usePartialText();
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [search, setSearch] = useState("");
-  const [renameTarget, setRenameTarget] = useState<RecorderDialogTarget | null>(
-    null,
-  );
-  const [renameDraft, setRenameDraft] = useState("");
-  const [renameError, setRenameError] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<RecorderDialogTarget | null>(
-    null,
-  );
-  const [clearPending, setClearPending] = useState(false);
-  const [polishingId, setPolishingId] = useState<number | null>(null);
+  const [dialog, setDialog] = useState<LibraryDialog | null>(null);
+  const ownPolishing = useState(NO_POLISHING);
+  const [{ id: polishingId, errors: polishErrors }, setPolishing] =
+    polishing ?? ownPolishing;
   const [creatingDraft, setCreatingDraft] = useState(false);
   const [startPending, setStartPending] = useState(false);
-  const [segmentEdits, setSegmentEdits] = useState<Record<number, string>>({});
-  const [editingSegmentId, setEditingSegmentId] = useState<number | null>(null);
-  const [elapsed, setElapsed] = useState(0);
-  const partialCursor = useRef<{ sessionId: number | null; revision: number }>({
-    sessionId: null,
-    revision: -1,
-  });
+  const partialRevision = useRef(-1);
   const activeId = useRef<number | null>(null);
   const libraryRevision = useRef(0);
   const initialSelectionAttempted = useRef(false);
@@ -106,20 +115,24 @@ export function RecorderView({
   // still resolving. Keep the invalidation scoped to that id so a later open
   // for a different row remains valid.
   const deletedSessionIds = useRef(new Set<number>());
-  const openGenerations = useRef(new Map<number, number>());
   const activeStatus = useRef<RecorderStatus | null>(null);
-  const previousPartial = useRef("");
-  const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
-  const autoScrollEnabledRef = useRef(true);
   const startPendingRef = useRef(false);
-  const segmentEditVersions = useRef<Map<number, number>>(new Map());
-  const segmentSaveChains = useRef<Map<number, Promise<void>>>(new Map());
-
-  const resetPartial = useCallback(() => {
-    previousPartial.current = "";
-    setPartial("");
-    setPartialDisplay({ stable: "", unstable: "" });
-  }, []);
+  const { edits, edit, saveEdit, discardEdits, flushEdits } = useRecorderEdits({
+    onSaved: (sessionId, stored) =>
+      setActive((current) =>
+        current?.id === sessionId
+          ? {
+              ...current,
+              segments: current.segments.map((segment) =>
+                segment.id === stored.id ? stored : segment,
+              ),
+            }
+          : current,
+      ),
+    onError: (sessionId, reason) => {
+      if (activeId.current === sessionId) setError(String(reason));
+    },
+  });
 
   const upsertSession = useCallback((session: RecorderSessionSummary) => {
     if (deletedSessionIds.current.has(session.id)) return;
@@ -132,20 +145,16 @@ export function RecorderView({
 
   const displaySession = useCallback(
     (session: RecorderSession) => {
-      if (activeId.current !== session.id) {
-        autoScrollEnabledRef.current = true;
-        setSegmentEdits({});
-        setEditingSegmentId(null);
-      }
+      if (activeId.current !== session.id) discardEdits();
       if (activeId.current !== session.id || session.status !== "recording") {
-        resetPartial();
-        partialCursor.current = { sessionId: session.id, revision: -1 };
+        clearPartial();
+        partialRevision.current = -1;
       }
       activeId.current = session.id;
       activeStatus.current = session.status;
       setActive(session);
     },
-    [resetPartial],
+    [clearPartial, discardEdits],
   );
 
   useEffect(() => {
@@ -170,69 +179,95 @@ export function RecorderView({
     };
   }, []);
 
-  useRecorderEventListeners({
-    activeId,
-    activeStatus,
-    openRequest,
-    deletedSessionIds,
-    previousPartial,
-    partialCursor,
-    setSnapshot,
-    upsertSession,
-    displaySession,
-    setActive,
-    resetPartial,
-    setPartialDisplay,
-    setPartial,
-    setError,
-  });
-
-  useEffect(() => {
-    const sessionId = snapshot?.session_id;
-    if (
-      snapshot?.source !== "recorder" ||
-      sessionId === null ||
-      sessionId === undefined
-    ) {
-      return;
-    }
-    let cancelled = false;
-    const request = ++openRequest.current;
-    const generation = (openGenerations.current.get(sessionId) ?? 0) + 1;
-    openGenerations.current.set(sessionId, generation);
-    void openRecorderSession(sessionId)
-      .then((session) => {
-        if (
-          !cancelled &&
-          request === openRequest.current &&
-          openGenerations.current.get(sessionId) === generation &&
-          !deletedSessionIds.current.has(sessionId) &&
-          session.id === sessionId
-        ) {
-          displaySession(session);
+  useIpcListeners(
+    () => [
+      () =>
+        onRecorderSessionChanged((session) => {
+          if (deletedSessionIds.current.has(session.id)) return;
           upsertSession(session);
-        }
-      })
-      .catch((reason) => {
-        if (
-          !cancelled &&
-          request === openRequest.current &&
-          openGenerations.current.get(sessionId) === generation &&
-          !deletedSessionIds.current.has(sessionId)
-        ) {
-          setError(String(reason));
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    displaySession,
-    snapshot?.generation,
-    snapshot?.session_id,
-    snapshot?.source,
-    upsertSession,
-  ]);
+          if (
+            activeId.current === session.id ||
+            session.status === "recording"
+          ) {
+            openRequest.current += 1;
+            displaySession(session);
+          }
+        }),
+      () =>
+        onRecorderSegmentCommitted((segment) => {
+          if (activeId.current !== segment.session_id) return;
+          setActive((current) => {
+            if (current?.id !== segment.session_id) return current;
+            const others = current.segments.filter(
+              ({ id }) => id !== segment.id,
+            );
+            return { ...current, segments: [...others, segment] };
+          });
+          clearPartial();
+        }),
+      () =>
+        onRecorderPartial(({ session_id, revision, text }) => {
+          if (
+            activeId.current !== session_id ||
+            activeStatus.current !== "recording" ||
+            revision <= partialRevision.current
+          )
+            return;
+          partialRevision.current = revision;
+          showPartial(text);
+        }),
+      () =>
+        onRecorderError(({ session_id, message }) => {
+          if (session_id === undefined || session_id === activeId.current)
+            setError(message);
+        }),
+    ],
+    (reason) => setError(String(reason)),
+  );
+
+  /** Null when it fails, or when another choice was made meanwhile. */
+  const openSession = useCallback(
+    async (id: number) => {
+      initialSelectionAttempted.current = true;
+      const request = ++openRequest.current;
+      const isWanted = () =>
+        request === openRequest.current && !deletedSessionIds.current.has(id);
+      try {
+        const session = await openRecorderSession(id);
+        if (!isWanted()) return null;
+        displaySession(session);
+        return session;
+      } catch (reason) {
+        if (isWanted()) setError(String(reason));
+        return null;
+      }
+    },
+    [displaySession],
+  );
+
+  const openId = active?.id;
+  const polishError = openId === undefined ? undefined : polishErrors[openId];
+  useEffect(() => {
+    if (openId === undefined || polishError === undefined) return;
+    setError(polishError);
+    setPolishing(({ id, errors: { [openId]: _shown, ...errors } }) => ({
+      id,
+      errors,
+    }));
+  }, [openId, polishError, setPolishing]);
+
+  // A start that fails deletes the recording it has created.
+  const capturedId =
+    snapshot?.source === "recorder" &&
+    (snapshot.phase === "capturing" || snapshot.phase === "stopping")
+      ? snapshot.session_id
+      : null;
+  useEffect(() => {
+    if (capturedId === null) return;
+    void openSession(capturedId).then(
+      (session) => session && upsertSession(session),
+    );
+  }, [capturedId, openSession, snapshot?.generation, upsertSession]);
 
   const ownsCapture =
     snapshot?.source === "recorder" &&
@@ -242,7 +277,10 @@ export function RecorderView({
     snapshot === null ||
     meetingTranscriptionActive ||
     (snapshot.phase !== "idle" && snapshot.phase !== "error");
-  const selectedSessionCanStart = !active || active.status === "completed";
+  const activePolishing = active !== null && polishingId === active.id;
+  // A prettified text that comes after more speech would hide it.
+  const selectedSessionCanStart =
+    !active || (active.status === "completed" && !activePolishing);
   const canStart =
     selectedSessionCanStart &&
     !captureBusy &&
@@ -250,67 +288,18 @@ export function RecorderView({
     !recorderStartPending;
   const canStop = ownsCapture && snapshot?.phase === "capturing";
 
-  const handleTranscriptScroll = useCallback(
-    (event: React.UIEvent<HTMLDivElement>) => {
-      const container = event.currentTarget;
-      const distanceFromBottom = Math.max(
-        0,
-        container.scrollHeight - container.clientHeight - container.scrollTop,
-      );
-      autoScrollEnabledRef.current =
-        distanceFromBottom <= AUTOSCROLL_RESUME_THRESHOLD_PX;
-    },
-    [],
+  const { containerRef, onScroll } = useFollowTail(
+    active?.id ?? null,
+    ownsCapture,
+    [active?.segments, partial],
   );
 
-  useLayoutEffect(() => {
-    const container = transcriptScrollRef.current;
-    if (!ownsCapture || !autoScrollEnabledRef.current || !container) return;
-    container.scrollTop = container.scrollHeight;
-  }, [active?.segments, ownsCapture, partial]);
-
-  useEffect(() => {
-    if (!canStop) {
-      setElapsed(Math.floor((active?.duration_ms ?? 0) / 1_000));
-      return;
-    }
-    const startedAt = Date.now() - (active?.duration_ms ?? 0);
-    const update = () =>
-      setElapsed(Math.floor((Date.now() - startedAt) / 1_000));
-    update();
-    const timer = window.setInterval(update, 1_000);
-    return () => window.clearInterval(timer);
-  }, [active?.duration_ms, canStop]);
-
-  const openSession = useCallback(
-    async (id: number) => {
-      initialSelectionAttempted.current = true;
-      const request = ++openRequest.current;
-      const generation = (openGenerations.current.get(id) ?? 0) + 1;
-      openGenerations.current.set(id, generation);
-      setError(null);
-      try {
-        const session = await openRecorderSession(id);
-        if (
-          request === openRequest.current &&
-          openGenerations.current.get(id) === generation &&
-          !deletedSessionIds.current.has(id) &&
-          session.id === id
-        ) {
-          displaySession(session);
-        }
-      } catch (reason) {
-        if (
-          request === openRequest.current &&
-          openGenerations.current.get(id) === generation &&
-          !deletedSessionIds.current.has(id)
-        ) {
-          setError(String(reason));
-        }
-      }
-    },
-    [displaySession],
+  const playback = useRecordingPlayback(active);
+  const recordedMs = active?.duration_ms ?? 0;
+  const recordingSeconds = useElapsedSeconds(
+    canStop ? (snapshot.started_at_ms ?? null) : null,
   );
+  const elapsed = canStop ? recordingSeconds : Math.floor(recordedMs / 1000);
 
   useEffect(() => {
     if (
@@ -322,7 +311,8 @@ export function RecorderView({
     }
     initialSelectionAttempted.current = true;
     if (ownsCapture || activeId.current !== null) return;
-    const first = sessions[0];
+    const first =
+      sessions.find(({ id }) => id === snapshot.session_id) ?? sessions[0];
     if (first) void openSession(first.id);
   }, [openSession, ownsCapture, sessions, sessionsHydrated, snapshot]);
 
@@ -334,7 +324,6 @@ export function RecorderView({
       onCreated: (draft) => {
         openRequest.current += 1;
         deletedSessionIds.current.delete(draft.id);
-        autoScrollEnabledRef.current = true;
         displaySession(draft);
         upsertSession(draft);
       },
@@ -349,6 +338,8 @@ export function RecorderView({
     setStartPending(true);
     onRecorderStartPendingChange(true);
     setError(null);
+    // The backend refuses edits once the session is live.
+    await flushEdits();
     await startRecorderCaptureAction({
       sessionId: active?.id,
       onStarted: (session) => {
@@ -364,40 +355,13 @@ export function RecorderView({
 
   const stop = () => runRecorderAction(stopRecorderSession, setError);
 
-  function openRename(id: number, title: string) {
-    setRenameTarget({ id, title });
-    setRenameDraft(title);
-    setRenameError(null);
+  async function rename(id: number, title: string) {
+    const renamed = await renameRecorderSession(id, title);
+    upsertSession(renamed);
+    if (activeId.current === id) displaySession(renamed);
   }
 
-  async function saveRename(event?: React.FormEvent) {
-    event?.preventDefault();
-    if (!renameTarget) return;
-    const title = renameDraft.trim();
-    if (!title) {
-      setRenameError("Title cannot be empty.");
-      return;
-    }
-    try {
-      const renamed = await renameRecorderSession(renameTarget.id, title);
-      upsertSession(renamed);
-      if (activeId.current === renamed.id) displaySession(renamed);
-      setRenameTarget(null);
-    } catch (reason) {
-      setRenameError(String(reason));
-    }
-  }
-
-  function openDelete(target: { id: number; title: string }) {
-    setDeleteTarget(target);
-  }
-
-  function closeDelete() {
-    setDeleteTarget(null);
-  }
-
-  async function deleteSession(target: RecorderDialogTarget) {
-    const id = target.id;
+  async function remove(id: number) {
     // Guard the in-flight initial list before the destructive IPC awaits.
     // Otherwise an old list response can resurrect an item just deleted here.
     libraryRevision.current += 1;
@@ -405,21 +369,15 @@ export function RecorderView({
     try {
       await deleteRecorderSession(id);
       deletedSessionIds.current.add(id);
-      openGenerations.current.set(
-        id,
-        (openGenerations.current.get(id) ?? 0) + 1,
-      );
       setSessions((items) => items.filter((item) => item.id !== id));
       if (activeId.current === id) {
         activeId.current = null;
         activeStatus.current = null;
         setActive(null);
-        resetPartial();
+        clearPartial();
       }
-      setDeleteTarget(null);
     } catch (reason) {
       setError(String(reason));
-      closeDelete();
       if (activeId.current === id) {
         try {
           const refreshed = await openRecorderSession(id);
@@ -432,89 +390,43 @@ export function RecorderView({
     }
   }
 
-  async function commitEdit(segment: RecorderSegment, text: string) {
-    if (!active) return;
-    const sessionId = active.id;
-    const revision = segmentEditVersions.current.get(segment.id) ?? 0;
-    const previous =
-      segmentSaveChains.current.get(segment.id) ?? Promise.resolve();
-    const request = previous
-      .catch(() => {})
-      .then(() => updateRecorderSegment(sessionId, segment.id, text));
-    const tail = request.then(
-      () => {},
-      () => {},
-    );
-    segmentSaveChains.current.set(segment.id, tail);
-    try {
-      const updated = await request;
-      setActive((current) =>
-        current && current.id === sessionId
-          ? {
-              ...current,
-              segments: current.segments.map((item) =>
-                item.id === segment.id ? updated : item,
-              ),
-            }
-          : current,
-      );
-      if (segmentEditVersions.current.get(segment.id) === revision) {
-        setSegmentEdits((current) => {
-          const next = { ...current };
-          delete next[segment.id];
-          return next;
-        });
-      }
-    } catch (reason) {
-      if (
-        activeId.current === sessionId &&
-        segmentEditVersions.current.get(segment.id) === revision
-      ) {
-        setSegmentEdits((current) => {
-          const next = { ...current };
-          delete next[segment.id];
-          return next;
-        });
-        setError(String(reason));
-      }
-    } finally {
-      if (segmentSaveChains.current.get(segment.id) === tail) {
-        segmentSaveChains.current.delete(segment.id);
-      }
-    }
-  }
-
   const transcriptParagraphs = useMemo(
     () =>
       groupWindowsIntoParagraphs(
         (active?.segments ?? []).map((segment) => ({
           ...segment,
-          text: segmentEdits[segment.id] ?? segment.text,
           outcome_ok: true,
         })),
       ),
-    [active?.segments, segmentEdits],
+    [active?.segments],
   );
   const rawTranscript = useMemo(
     () =>
       transcriptParagraphs
         .map((paragraph) =>
           paragraph
-            .map((segment) => segment.text.trim())
+            .map((segment) => (edits[segment.id] ?? segment.text).trim())
             .filter(Boolean)
             .join(" "),
         )
         .filter(Boolean)
         .join("\n\n"),
-    [transcriptParagraphs],
+    [edits, transcriptParagraphs],
   );
-  const transcript = active?.polished_text ?? rawTranscript;
-  const hasPendingSegmentEdits = Object.keys(segmentEdits).length > 0;
+  const exportDocument = {
+    title: active?.title ?? "",
+    text: active?.polished_text ?? rawTranscript,
+    cues: (active?.segments ?? []).map((segment) => ({
+      start_ms: (segment.start_sample / active!.sample_rate) * 1000,
+      end_ms: (segment.end_sample / active!.sample_rate) * 1000,
+      text: edits[segment.id] ?? segment.text,
+    })),
+  };
+  const hasPendingSegmentEdits = Object.keys(edits).length > 0;
   const destructiveDisabled =
     active?.status === "recording" ||
     active?.status === "finalizing" ||
     (ownsCapture && active?.id === snapshot?.session_id);
-  const activePolishing = polishingId === active?.id;
   // The model is process-wide single-flight even though the visible status is
   // owned by the recording which started the operation.
   const polishBusy = polishingId !== null;
@@ -522,20 +434,17 @@ export function RecorderView({
   const snapshotWidget = recorderCaptureStatus(snapshot);
   const effectiveError = resolveRecorderError(error, snapshot, active);
 
-  const filteredSessions = useMemo(
-    () => filterRecorderSessions(sessions, search),
-    [search, sessions],
-  );
-
   async function recover() {
     if (!active) return;
+    const sessionId = active.id;
     setError(null);
     try {
-      const recovered = await recoverRecorderSession(active.id);
-      displaySession(recovered);
+      // Rebuilding the text can take minutes; the user may open another row.
+      const recovered = await recoverRecorderSession(sessionId);
+      if (activeId.current === sessionId) displaySession(recovered);
       upsertSession(recovered);
     } catch (reason) {
-      setError(String(reason));
+      if (activeId.current === sessionId) setError(String(reason));
     }
   }
 
@@ -546,123 +455,158 @@ export function RecorderView({
     if (!active) return;
     setError(null);
     try {
-      await saveTextDialog(transcript, `${active.title}.txt`);
+      await saveExport(exportFileType, exportDocument);
     } catch (reason) {
       setError(String(reason));
     }
   }
 
-  async function prettify() {
+  async function polish(job: (id: number) => Promise<RecorderSession>) {
     if (!active) return;
-    const sessionId = active.id;
+    const { id } = active;
     setError(null);
-    setPolishingId(sessionId);
+    setPolishing(({ errors }) => ({ id, errors }));
     try {
-      const candidate = await generateRecorderPolish(sessionId);
-      if (activeId.current !== sessionId) return;
-      const updated = await acceptRecorderPolish(sessionId, candidate);
-      if (activeId.current === sessionId) {
-        setSegmentEdits({});
+      const updated = await job(id);
+      if (activeId.current === id) {
+        discardEdits();
         displaySession(updated);
         upsertSession(updated);
       }
+      setPolishing(({ errors }) => ({ id: null, errors }));
     } catch (reason) {
-      if (activeId.current === sessionId) setError(String(reason));
-    } finally {
-      setPolishingId((current) => (current === sessionId ? null : current));
+      setPolishing(({ errors }) => ({
+        id: null,
+        errors: { ...errors, [id]: String(reason) },
+      }));
     }
   }
 
-  async function restoreOriginal() {
-    if (!active) return;
-    const sessionId = active.id;
-    setError(null);
-    setPolishingId(sessionId);
-    try {
-      const updated = await revertRecorderPolish(sessionId);
-      if (activeId.current === sessionId) {
-        displaySession(updated);
-        upsertSession(updated);
-      }
-    } catch (reason) {
-      if (activeId.current === sessionId) setError(String(reason));
-    } finally {
-      setPolishingId((current) => (current === sessionId ? null : current));
-    }
-  }
+  const prettify = () =>
+    polish(async (id) =>
+      acceptRecorderPolish(id, await generateRecorderPolish(id)),
+    );
+  const restoreOriginal = () => polish(revertRecorderPolish);
 
-  async function clearRecording() {
-    if (!active) return;
-    const sessionId = active.id;
+  async function clear(id: number) {
     setError(null);
     try {
-      const cleared = await clearRecorderRecording(sessionId);
-      if (activeId.current === sessionId) {
-        setSegmentEdits({});
+      const cleared = await clearRecorderRecording(id);
+      if (activeId.current === id) {
+        discardEdits();
         displaySession(cleared);
       }
       upsertSession(cleared);
-      setClearPending(false);
     } catch (reason) {
       setError(String(reason));
-      setClearPending(false);
     }
   }
 
+  const text = copyContent(exportFileType, exportDocument);
+  const changeDisabled = !active || destructiveDisabled;
+  const isTextBusy = polishBusy || hasPendingSegmentEdits;
+  const ask = (kind: LibraryDialog["kind"]) =>
+    active && setDialog({ kind, id: active.id, title: active.title });
+
   return (
     <div className="app recorder-view">
-      <RecorderHeader
-        active={active}
+      <LibraryHeader
+        noun="recording"
+        title={active?.title ?? "New recording"}
+        status={widget}
+        timer={formatElapsedClock(elapsed)}
         sidebarOpen={sidebarOpen}
-        captureReady={snapshot !== null}
-        newRecordingDisabled={ownsCapture || creatingDraft}
-        destructiveDisabled={destructiveDisabled}
-        widget={widget}
-        elapsedLabel={formatElapsedClock(elapsed)}
-        transcript={transcript}
-        rawTranscript={rawTranscript}
-        canStart={canStart}
-        canStop={canStop}
-        polishBusy={polishBusy}
-        hasPendingSegmentEdits={hasPendingSegmentEdits}
-        onCollapse={() => void collapseToBubble()}
+        newDisabled={ownsCapture || creatingDraft}
+        settingsDisabled={snapshot === null}
+        editDisabled={changeDisabled}
         onToggleSidebar={() => setSidebarOpen((value) => !value)}
-        onNewRecording={() => void newRecording()}
+        onNew={() => void newRecording()}
         onOpenSettings={onOpenSettings}
-        onRename={openRename}
-        onDelete={(id, title) => openDelete({ id, title })}
-        onStart={() => void start()}
-        onStop={() => void stop()}
-        onPrettify={() => void prettify()}
-        onExport={() => void exportTranscript()}
-        onClear={() => setClearPending(true)}
-        onError={setError}
+        onRename={() => ask("rename")}
+        onDelete={() => ask("delete")}
+      >
+        <ActionIcon
+          icon="record"
+          label={active && !active.is_draft ? "Continue" : "Start"}
+          onClick={() => void start()}
+          disabled={!canStart}
+        />
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="square"
+          label="Stop"
+          onClick={() => void stop()}
+          disabled={!canStop}
+        />
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="sparkles"
+          label="Prettify transcript"
+          accent
+          onClick={() => void prettify()}
+          disabled={
+            changeDisabled ||
+            isTextBusy ||
+            // The result would miss, and then hide, what is said next.
+            startPending ||
+            recorderStartPending ||
+            !rawTranscript.trim()
+          }
+        />
+        <span className="wp-sep" />
+        <CopyButton
+          text={text}
+          resetKey={active?.id ?? null}
+          onError={setError}
+          onCopied={() => setError(null)}
+          disabled={!exportDocument.text.trim()}
+        />
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="download"
+          label="Export transcript"
+          onClick={() => void exportTranscript()}
+          disabled={!exportDocument.text.trim()}
+        />
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="eraser"
+          label="Clear recording"
+          onClick={() => ask("clear")}
+          disabled={changeDisabled || isTextBusy || active.is_draft}
+        />
+      </LibraryHeader>
+      <RecorderInfoBar
+        active={active}
+        audioRef={playback.audioRef}
+        onPlayed={playback.onPlayed}
+        onExportWav={() => void exportWav()}
       />
-
-      <RecorderInfoBar active={active} onExportWav={() => void exportWav()} />
 
       <div className="wp-main">
         {sidebarOpen && (
-          <RecorderSidebar
-            sessions={sessions}
-            filteredSessions={filteredSessions}
+          <LibrarySidebar
+            mode="recorder"
+            noun="recording"
+            items={sessions}
             activeId={active?.id ?? null}
-            search={search}
-            onSearchChange={setSearch}
+            durationOf={({ duration_ms }) => formatDuration(duration_ms)}
+            statusOf={(session) => {
+              if (snapshotWidget && session.id === snapshot?.session_id)
+                return snapshotWidget;
+              if (session.id === polishingId) return POLISHING;
+              return session.id === active?.id
+                ? widget
+                : persistedRecorderStatus(session.status, session.is_draft);
+            }}
+            onOpen={(id) => {
+              setError(null);
+              void openSession(id);
+            }}
+            onRename={(item) => setDialog({ kind: "rename", ...item })}
+            onDelete={(item) => setDialog({ kind: "delete", ...item })}
             onSelectMeeting={onSelectMeeting}
             onSelectStreaming={onSelectStreaming}
-            onOpenSession={(id) => void openSession(id)}
-            onRename={openRename}
-            onDelete={(id, title) => openDelete({ id, title })}
-            statusFor={(session) =>
-              snapshot?.source === "recorder" &&
-              session.id === snapshot.session_id &&
-              snapshotWidget !== null
-                ? snapshotWidget
-                : session.id === active?.id
-                  ? widget
-                  : persistedRecorderStatus(session.status, session.is_draft)
-            }
           />
         )}
 
@@ -670,47 +614,39 @@ export function RecorderView({
           active={active}
           transcriptParagraphs={transcriptParagraphs}
           partial={partial}
-          partialDisplay={partialDisplay}
           effectiveError={effectiveError}
           ownsCapture={ownsCapture}
           polishBusy={polishBusy}
-          editingSegmentId={editingSegmentId}
-          transcriptScrollRef={transcriptScrollRef}
-          onScroll={handleTranscriptScroll}
-          onRestoreOriginal={() => void restoreOriginal()}
-          onEditingChange={setEditingSegmentId}
-          onCommitEdit={(segment, text) => void commitEdit(segment, text)}
-          onEditChange={(segmentId, text) => {
-            segmentEditVersions.current.set(
-              segmentId,
-              (segmentEditVersions.current.get(segmentId) ?? 0) + 1,
-            );
-            setSegmentEdits((current) => ({ ...current, [segmentId]: text }));
-          }}
-          onRecover={() => void recover()}
-          onRetryDelete={() =>
-            active && void deleteSession({ id: active.id, title: active.title })
+          editable={
+            active?.status === "completed" &&
+            !destructiveDisabled &&
+            !startPending &&
+            !activePolishing
           }
+          edits={edits}
+          containerRef={containerRef}
+          onScroll={onScroll}
+          playingId={playback.playingId}
+          onPlayFrom={playback.playFrom}
+          onRestoreOriginal={() => void restoreOriginal()}
+          onEdit={edit}
+          onSaveEdit={(segmentId, text) =>
+            active && saveEdit(active.id, segmentId, text)
+          }
+          onRecover={() => void recover()}
+          onRetryDelete={() => active && void remove(active.id)}
         />
       </div>
 
-      <RecorderDialogs
-        renameTarget={renameTarget}
-        renameDraft={renameDraft}
-        renameError={renameError}
-        onRenameDraftChange={(value) => {
-          setRenameDraft(value);
-          setRenameError(null);
-        }}
-        onRenameCancel={() => setRenameTarget(null)}
-        onSaveRename={(event) => void saveRename(event)}
-        deleteTarget={deleteTarget}
-        onDeleteCancel={closeDelete}
-        onDelete={(target) => void deleteSession(target)}
-        clearPending={clearPending}
-        active={active}
-        onClearCancel={() => setClearPending(false)}
-        onClear={() => void clearRecording()}
+      <LibraryDialogs
+        dialog={dialog}
+        noun="recording"
+        deleteWarning="This permanently removes the recording, its transcript, and its app-owned audio."
+        clearWarning="Audio and all transcript text will be permanently removed. The empty recording will stay in the list."
+        onClose={() => setDialog(null)}
+        onRename={rename}
+        onDelete={remove}
+        onClear={clear}
       />
     </div>
   );

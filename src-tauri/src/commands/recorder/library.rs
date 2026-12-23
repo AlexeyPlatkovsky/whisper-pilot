@@ -2,15 +2,17 @@
 
 use super::export;
 use super::{ensure_recorder_session_is_not_live, RecorderSessionDto, RecorderSessionSummaryDto};
-use crate::asr::{self, AsrLanguage, AsrMode};
+use crate::asr::{self, AsrMode};
 use crate::commands::recorder_dto::open_dto;
 use crate::error::{AppError, Result};
 use crate::microphone_permission::{self, MicrophonePermissionStatus};
 use crate::recorder_audio::export_caf_to_wav;
 use crate::recorder_store::{
-    NewRecorderSession, RecorderSegment, RecorderSessionId, RecorderStore,
+    NewRecorderSession, RecorderSegment, RecorderSessionId, RecorderStatus, RecorderStore,
 };
 use crate::state::{app_data_dir, now_ms};
+use crate::transcribe::UNDETECTED_LANGUAGE;
+#[cfg(target_os = "macos")]
 use tauri::{Emitter, Manager};
 
 #[tauri::command]
@@ -72,14 +74,12 @@ pub(crate) fn open_recorder_session(
 pub(crate) fn create_recorder_draft(app: tauri::AppHandle) -> Result<RecorderSessionDto> {
     let app_support_dir = app_data_dir(&app)?;
     let settings = crate::settings::get_settings(&app_support_dir);
-    let language = AsrLanguage::Auto;
     let asr_spec = asr::resolve_selection(
         settings
             .active_model_transcription
             .as_deref()
             .unwrap_or(asr::DEFAULT_ASR_MODEL_ID),
         AsrMode::Recorder,
-        language,
     )?;
     let now = now_ms()?;
     let session =
@@ -89,7 +89,7 @@ pub(crate) fn create_recorder_draft(app: tauri::AppHandle) -> Result<RecorderSes
             sample_rate: 48_000,
             asr_model_id: asr_spec.model_id.to_string(),
             asr_engine: asr_spec.engine.as_str().to_string(),
-            asr_language: language.code().to_string(),
+            asr_language: UNDETECTED_LANGUAGE.to_string(),
         })?;
     open_dto(&app_support_dir, session.id)
 }
@@ -134,6 +134,15 @@ pub(crate) fn update_recorder_segment(
     text: String,
 ) -> Result<RecorderSegment> {
     let store = RecorderStore::open_runtime(&app_data_dir(&app)?)?;
+    // Until then the rows are provisional: the quality pass replaces them.
+    let completed = store
+        .get_session(session_id)?
+        .is_some_and(|session| session.status == RecorderStatus::Completed);
+    if !completed {
+        return Err(AppError::Store(format!(
+            "Recorder session {session_id} can only be edited once it is completed"
+        )));
+    }
     store.update_segment_text(session_id, segment_id, &text)?;
     store
         .get_segment(session_id, segment_id)?
@@ -141,15 +150,23 @@ pub(crate) fn update_recorder_segment(
 }
 
 #[tauri::command]
-pub(crate) fn recover_recorder_session(
+pub(crate) async fn recover_recorder_session(
     app: tauri::AppHandle,
+    state: tauri::State<'_, crate::state::AppState>,
     id: RecorderSessionId,
 ) -> Result<RecorderSessionDto> {
     ensure_recorder_session_is_not_live(&app, id)?;
-    let app_support_dir = app_data_dir(&app)?;
-    let store = RecorderStore::open_runtime(&app_support_dir)?;
-    store.recover_session(id)?;
-    open_dto(&app_support_dir, id)
+    #[cfg(target_os = "macos")]
+    return super::quality_pass::recover_recorder_impl(app, &state, id).await;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        let app_support_dir = app_data_dir(&app)?;
+        let store = RecorderStore::open_runtime(&app_support_dir)?;
+        store.begin_recovery(id)?;
+        store.mark_completed(id)?;
+        open_dto(&app_support_dir, id)
+    }
 }
 
 #[tauri::command]
@@ -170,6 +187,11 @@ pub(crate) async fn export_recorder_wav(
         return Ok(None);
     };
     let target = path.path().to_path_buf();
-    export_caf_to_wav(&session.audio_path, &target)?;
-    Ok(Some(target.to_string_lossy().into_owned()))
+    // An hour of audio is over 300 MB, and other commands share this thread.
+    tokio::task::spawn_blocking(move || {
+        export_caf_to_wav(&session.audio_path, &target)?;
+        Ok(Some(target.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|error| AppError::Audio(error.to_string()))?
 }

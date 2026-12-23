@@ -34,6 +34,7 @@ jobs:
           - rust-fmt
           - rust-clippy
           - rust-test
+          - dependency-audit
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -64,7 +65,7 @@ jobs:
 
       - name: Install Rust toolchain
         if: matrix.check == 'rust-fmt' || matrix.check == 'rust-clippy' || matrix.check == 'rust-test'
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.97.1
         with:
           components: rustfmt, clippy
 
@@ -74,29 +75,33 @@ jobs:
         with:
           workspaces: src-tauri
 
-      # sherpa-rs-sys downloads onnxruntime/sherpa-onnx libs into
-      # dirs::cache_dir()/sherpa-rs (NOT target/), so rust-cache never
-      # preserves them. On a warm rust-cache hit the build script does not
-      # rerun, the download never happens, and linking fails with
-      # "unable to find library -lonnxruntime". Cache that directory
-      # separately; on a miss, force the build script to rerun so it
-      # re-downloads (this also self-heals a poisoned warm target cache).
+      # sherpa-onnx-sys downloads its static libraries into this directory of
+      # target/. rust-cache keeps the directory and drops the files, which the
+      # build script takes for a finished download, and linking fails. So cache
+      # them separately, and download them again when they are not there.
       - name: Cache sherpa-onnx native libraries
         if: matrix.check == 'rust-clippy' || matrix.check == 'rust-test'
-        id: sherpa-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cache/sherpa-rs
-          key: sherpa-rs-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
-          restore-keys: sherpa-rs-${{ runner.os }}-
+          path: src-tauri/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: sherpa-onnx-${{ runner.os }}-
 
-      - name: Rebuild sherpa-rs-sys on sherpa cache miss
-        if: (matrix.check == 'rust-clippy' || matrix.check == 'rust-test') && steps.sherpa-cache.outputs.cache-hit != 'true'
-        run: cargo clean --manifest-path src-tauri/Cargo.toml -p sherpa-rs-sys
+      - name: Rebuild sherpa-onnx-sys when its libraries are missing
+        if: matrix.check == 'rust-clippy' || matrix.check == 'rust-test'
+        run: |
+          if ! ls src-tauri/target/sherpa-onnx-prebuilt/*/lib/*.a >/dev/null 2>&1; then
+            rm -rf src-tauri/target/sherpa-onnx-prebuilt
+            cargo clean --manifest-path src-tauri/Cargo.toml -p sherpa-onnx-sys
+          fi
 
       - name: Install cargo-nextest
         if: matrix.check == 'rust-test'
         uses: taiki-e/install-action@nextest
+
+      - name: Install cargo-audit
+        if: matrix.check == 'dependency-audit'
+        uses: taiki-e/install-action@cargo-audit
 
       - name: Run ${{ matrix.check }}
         run: |
@@ -149,6 +154,10 @@ jobs:
             rust-test)
               cargo nextest run --manifest-path src-tauri/Cargo.toml
               ;;
+            dependency-audit)
+              cargo audit --file src-tauri/Cargo.lock
+              npm audit --audit-level=high
+              ;;
           esac
 
   report:
@@ -178,6 +187,7 @@ jobs:
               'rust-fmt',
               'rust-clippy',
               'rust-test',
+              'dependency-audit',
             ];
 
             const runUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;

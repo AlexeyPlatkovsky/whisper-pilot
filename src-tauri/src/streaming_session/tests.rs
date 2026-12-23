@@ -1,200 +1,49 @@
+use super::decoder::whisper_streaming_prompt;
+use super::pipeline::{samples_to_ms, Pipeline, MIN_DECODABLE, PARTIAL_STEP};
+use super::speech::{SpeechBuffer, SpeechDetector, FRAME, MAX_UTTERANCE};
 use super::*;
+use crate::audio::SAMPLE_RATE;
+use crate::streaming_audio::CapturedAudioChunk;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::Receiver;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-#[test]
-fn take_window_returns_none_below_the_threshold() {
-    let mut buffer = vec![0.0_f32; WINDOW_SAMPLES - 1];
-    assert!(take_window(&mut buffer).is_none());
-    // Nothing was drained.
-    assert_eq!(buffer.len(), WINDOW_SAMPLES - 1);
-}
+const WINDOW_MS: u64 = 20_000;
 
-#[test]
-fn take_window_drains_exactly_one_window_and_keeps_the_remainder() {
-    let mut buffer = vec![0.0_f32; WINDOW_SAMPLES + 100];
-    let window = take_window(&mut buffer).expect("buffer has a full window");
-    assert_eq!(window.len(), WINDOW_SAMPLES);
-    assert_eq!(buffer.len(), 100);
-}
+/// Loud is speech, so that tests can describe audio by its level.
+struct LevelDetector;
 
-#[test]
-fn take_window_preserves_sample_order() {
-    let mut buffer: Vec<f32> = (0..WINDOW_SAMPLES as u32 + 5).map(|i| i as f32).collect();
-    let window = take_window(&mut buffer).unwrap();
-    assert_eq!(window[0], 0.0);
-    assert_eq!(window[WINDOW_SAMPLES - 1], (WINDOW_SAMPLES - 1) as f32);
-    // Remainder starts where the window left off.
-    assert_eq!(buffer[0], WINDOW_SAMPLES as f32);
-}
-
-#[test]
-fn take_window_can_be_called_repeatedly_on_a_multi_window_buffer() {
-    let mut buffer = vec![0.0_f32; WINDOW_SAMPLES * 2 + 1];
-    assert!(take_window(&mut buffer).is_some());
-    assert!(take_window(&mut buffer).is_some());
-    assert!(take_window(&mut buffer).is_none());
-    assert_eq!(buffer.len(), 1);
-}
-
-#[test]
-fn commit_window_moves_to_the_end_of_a_contiguous_quiet_pause() {
-    let mut buffer = vec![0.05_f32; WINDOW_SAMPLES + 100];
-    let quiet_start = WINDOW_SAMPLES - SAMPLE_RATE as usize / 2;
-    let quiet_pause_samples = VAD_FRAME_SAMPLES * 5;
-    buffer[quiet_start..quiet_start + quiet_pause_samples].fill(0.0);
-
-    let window = take_commit_window(&mut buffer).expect("commit window");
-
-    assert_eq!(window.len(), quiet_start + quiet_pause_samples);
-    assert_eq!(buffer.len(), WINDOW_SAMPLES + 100 - window.len());
-}
-
-#[test]
-fn commit_window_ignores_one_quiet_frame_inside_continuous_speech() {
-    let mut buffer = vec![0.05_f32; WINDOW_SAMPLES + 100];
-    let transient_start = WINDOW_SAMPLES - SAMPLE_RATE as usize / 2;
-    buffer[transient_start..transient_start + VAD_FRAME_SAMPLES].fill(0.0);
-
-    let window = take_commit_window(&mut buffer).expect("commit window");
-
-    assert_eq!(
-        window.len(),
-        WINDOW_SAMPLES,
-        "one quiet 20 ms frame is not a speech pause and must not move the boundary"
-    );
-}
-
-#[test]
-fn commit_window_ends_a_natural_utterance_before_the_hard_window_limit() {
-    let speech_samples = SAMPLE_RATE as usize * 3;
-    let pause_samples = SAMPLE_RATE as usize * 3 / 5;
-    let mut buffer = vec![0.05_f32; speech_samples];
-    buffer.extend(vec![0.0_f32; pause_samples]);
-
-    let window = take_commit_window(&mut buffer).expect("natural pause commits utterance");
-
-    assert_eq!(window.len(), speech_samples + pause_samples);
-    assert!(buffer.is_empty());
-    assert!(window.len() < WINDOW_SAMPLES);
-}
-
-#[test]
-fn commit_window_adapts_to_a_steady_background_noise_floor() {
-    let speech_samples = SAMPLE_RATE as usize * 3;
-    let pause_samples = NATURAL_PAUSE_SAMPLES;
-    let mut buffer = vec![0.04_f32; speech_samples];
-    buffer.extend(vec![0.006_f32; pause_samples]);
-
-    let window = take_commit_window(&mut buffer).expect("background-relative pause commits");
-
-    assert_eq!(window.len(), speech_samples + pause_samples);
-    assert!(buffer.is_empty());
-}
-
-#[test]
-fn commit_window_adapts_after_a_long_utterance() {
-    let speech_samples = SAMPLE_RATE as usize * 12;
-    let pause_samples = NATURAL_PAUSE_SAMPLES;
-    let mut buffer = vec![0.04_f32; speech_samples];
-    buffer.extend(vec![0.006_f32; pause_samples]);
-
-    let window = take_commit_window(&mut buffer)
-        .expect("a noisy pause must still commit after a long utterance");
-
-    assert_eq!(window.len(), speech_samples + pause_samples);
-    assert!(buffer.is_empty());
-}
-
-#[test]
-fn steady_background_noise_without_speech_is_not_a_natural_commit() {
-    let mut buffer = vec![0.006_f32; SAMPLE_RATE as usize * 4];
-
-    assert!(take_commit_window(&mut buffer).is_none());
-    assert_eq!(buffer.len(), SAMPLE_RATE as usize * 4);
-}
-
-#[test]
-fn window_start_ms_is_zero_for_the_first_window() {
-    assert_eq!(window_start_ms(0), 0);
-}
-
-#[test]
-fn window_start_ms_advances_by_the_window_length_each_time() {
-    let first = window_start_ms(0);
-    let second = window_start_ms(1);
-    assert_eq!(second - first, (WINDOW_SECONDS * 1000.0) as u64);
-}
-
-#[test]
-fn whisper_usage_guard_grants_exclusive_access() {
-    let state = AtomicU8::new(IDLE);
-
-    let guard = WhisperUsageGuard::acquire(&state, WhisperUser::Streaming)
-        .expect("idle state must grant the first acquire");
-
-    let contended = WhisperUsageGuard::acquire(&state, WhisperUser::Meeting);
-    assert_eq!(
-        contended.expect_err("a held guard must block a second acquire"),
-        WhisperUser::Streaming,
-        "the error must name who is currently holding it"
-    );
-
-    drop(guard);
-
-    WhisperUsageGuard::acquire(&state, WhisperUser::Meeting)
-        .expect("releasing the first guard must allow a new acquire");
-}
-
-#[test]
-fn whisper_usage_guard_releases_on_drop_even_after_a_contended_attempt() {
-    let state = AtomicU8::new(IDLE);
-    {
-        let _guard = WhisperUsageGuard::acquire(&state, WhisperUser::Streaming).unwrap();
-        assert!(WhisperUsageGuard::acquire(&state, WhisperUser::Streaming).is_err());
+impl SpeechDetector for LevelDetector {
+    fn score(&mut self, frames: &[f32]) -> Vec<f32> {
+        frames
+            .chunks_exact(FRAME)
+            .map(|frame| if frame[0].abs() > 0.01 { 1.0 } else { 0.0 })
+            .collect()
     }
-    assert!(WhisperUsageGuard::acquire(&state, WhisperUser::Streaming).is_ok());
+    fn reset(&mut self) {}
 }
 
-#[test]
-fn try_claim_streaming_then_release_allows_a_later_claim() {
-    let state = AtomicU8::new(IDLE);
-
-    try_claim_streaming(&state).expect("idle state must grant the claim");
-    assert_eq!(
-        try_claim_streaming(&state).expect_err("a held claim must block a second one"),
-        WhisperUser::Streaming
-    );
-
-    release_whisper_busy(&state);
-
-    try_claim_streaming(&state).expect("releasing must allow a new claim");
-}
-
-#[test]
-fn recorder_claim_remains_observable_until_pipeline_release() {
-    let state = AtomicU8::new(IDLE);
-    try_claim_recorder(&state).expect("Recorder claim");
-
-    assert_eq!(current_whisper_user(&state), Some(WhisperUser::Recorder));
-
-    release_whisper_busy(&state);
-    assert_eq!(current_whisper_user(&state), None);
-}
-
-#[test]
-fn try_claim_streaming_names_a_meeting_holder() {
-    let state = AtomicU8::new(IDLE);
-    let _guard = WhisperUsageGuard::acquire(&state, WhisperUser::Meeting).unwrap();
-
-    assert_eq!(
-        try_claim_streaming(&state).expect_err("a Meeting hold must block Streaming"),
-        WhisperUser::Meeting
-    );
-}
-
-#[test]
-fn window_ms_matches_window_seconds_in_milliseconds() {
-    assert_eq!(WINDOW_MS, (WINDOW_SECONDS * 1000.0) as u64);
+fn run_windowed_decode<D: SessionDecoder + 'static>(
+    make_decoder: impl FnOnce() -> crate::error::Result<D>,
+    samples_rx: Receiver<CapturedAudioChunk>,
+    results_tx: ResultSender,
+    window_index: u64,
+) {
+    let pipeline = Pipeline {
+        decoder: make_decoder()
+            .map(|decoder| Box::new(decoder) as Box<dyn SessionDecoder>)
+            .map_err(|error| error.to_string()),
+        audio: SpeechBuffer::new(LevelDetector),
+        results_tx,
+        window_index,
+        timeline_start_ms: window_index * WINDOW_MS,
+        expected_sample: 0,
+        partial_len: 0,
+        context: String::new(),
+        replay: None,
+    };
+    pipeline.run(samples_rx);
 }
 
 #[test]
@@ -214,7 +63,6 @@ fn result_queue_keeps_committed_results_losslessly() {
         window_index,
         start_ms: 0,
         end_ms: 1,
-        decode_ms: 0,
         outcome: Ok(Transcription {
             segments: Vec::new(),
             language: "en".to_string(),
@@ -244,7 +92,6 @@ fn committed_result_queue_overload_is_terminal_and_preserves_accepted_results() 
         window_index,
         start_ms: 0,
         end_ms: 1,
-        decode_ms: 0,
         outcome: Ok(Transcription {
             segments: Vec::new(),
             language: "en".to_string(),
@@ -297,7 +144,6 @@ fn result_queue_conflates_partial_revisions_to_the_latest_value() {
         window_index,
         start_ms: 0,
         end_ms: 1,
-        decode_ms: 0,
         outcome: Ok(Transcription {
             segments: vec![crate::transcribe::Segment {
                 start_ms: 0,
@@ -309,13 +155,13 @@ fn result_queue_conflates_partial_revisions_to_the_latest_value() {
         }),
     };
 
-    assert!(try_send_partial(&tx, partial(0, "first draft")));
-    assert!(try_send_partial(&tx, partial(0, "latest draft")));
+    assert!(tx.send(partial(0, "first draft")).is_ok());
+    assert!(tx.send(partial(0, "latest draft")).is_ok());
 
     let result = rx.recv().expect("latest partial remains available");
     let text = &result.outcome.unwrap().segments[0].text;
     assert_eq!(text, "latest draft");
-    assert!(rx.try_recv().is_err(), "older partial must be replaced");
+    assert!(rx.try_recv().is_none(), "older partial must be replaced");
 }
 
 // Quality results and overload gaps are lossless. They also supersede any
@@ -323,20 +169,18 @@ fn result_queue_conflates_partial_revisions_to_the_latest_value() {
 #[test]
 fn committed_result_supersedes_pending_partial_without_blocking_decoder() {
     let (tx, rx) = result_channel();
-    assert!(try_send_partial(
-        &tx,
-        WindowResult {
+    assert!(tx
+        .send(WindowResult {
             kind: WindowResultKind::Partial,
             window_index: 7,
             start_ms: 0,
             end_ms: 1,
-            decode_ms: 0,
             outcome: Ok(Transcription {
                 segments: Vec::new(),
                 language: "en".to_string(),
             }),
-        },
-    ));
+        })
+        .is_ok());
 
     let started = Instant::now();
     tx.send(WindowResult {
@@ -344,7 +188,6 @@ fn committed_result_supersedes_pending_partial_without_blocking_decoder() {
         window_index: 7,
         start_ms: 0,
         end_ms: 1,
-        decode_ms: 0,
         outcome: Ok(Transcription {
             segments: Vec::new(),
             language: "en".to_string(),
@@ -360,7 +203,10 @@ fn committed_result_supersedes_pending_partial_without_blocking_decoder() {
         rx.recv().expect("committed result").kind,
         WindowResultKind::Committed
     );
-    assert!(rx.try_recv().is_err(), "superseded partial must be removed");
+    assert!(
+        rx.try_recv().is_none(),
+        "superseded partial must be removed"
+    );
 }
 
 // A full renderer queue may discard a provisional revision, but it must
@@ -369,12 +215,12 @@ fn committed_result_supersedes_pending_partial_without_blocking_decoder() {
 fn full_partial_result_queue_does_not_starve_a_later_committed_window() {
     let (samples_tx, samples_rx) = std::sync::mpsc::channel();
     samples_tx
-        .send(captured_chunk(0, vec![0.05_f32; PARTIAL_MIN_SAMPLES]))
+        .send(captured_chunk(0, vec![0.05_f32; PARTIAL_STEP]))
         .expect("first live partial input");
     samples_tx
         .send(captured_chunk(
-            PARTIAL_MIN_SAMPLES as u64,
-            vec![0.05_f32; WINDOW_SAMPLES - PARTIAL_MIN_SAMPLES],
+            PARTIAL_STEP as u64,
+            vec![0.05_f32; MAX_UTTERANCE - PARTIAL_STEP],
         ))
         .expect("later committed input");
     drop(samples_tx);
@@ -386,7 +232,6 @@ fn full_partial_result_queue_does_not_starve_a_later_committed_window() {
             window_index: 41,
             start_ms: 0,
             end_ms: 1,
-            decode_ms: 0,
             outcome: Ok(Transcription {
                 segments: Vec::new(),
                 language: "en".to_string(),
@@ -421,7 +266,8 @@ fn full_partial_result_queue_does_not_starve_a_later_committed_window() {
     };
 
     while !handle.is_finished() {
-        let _ = results_rx.recv_timeout(Duration::from_millis(50));
+        while results_rx.try_recv().is_some() {}
+        std::thread::sleep(Duration::from_millis(5));
     }
     handle
         .join()
@@ -460,7 +306,7 @@ fn two_windows_channel() -> (
     std::sync::mpsc::Receiver<CapturedAudioChunk>,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(captured_chunk(0, vec![0.05_f32; WINDOW_SAMPLES * 2]))
+    tx.send(captured_chunk(0, vec![0.05_f32; MAX_UTTERANCE * 2]))
         .expect("send two windows of samples");
     (tx, rx)
 }
@@ -471,6 +317,47 @@ fn captured_chunk(start_sample: u64, samples: Vec<f32>) -> CapturedAudioChunk {
         captured_end_sample: start_sample.saturating_add(samples.len() as u64),
         samples,
     }
+}
+
+struct NoReplayDecoder {
+    lengths: Arc<std::sync::Mutex<Vec<usize>>>,
+}
+
+impl SessionDecoder for NoReplayDecoder {
+    fn decode_window(
+        &mut self,
+        samples: &[f32],
+        _context: Option<&str>,
+        _profile: SessionDecodeProfile,
+    ) -> crate::error::Result<Transcription> {
+        self.lengths.lock().unwrap().push(samples.len());
+        Ok(Transcription {
+            segments: vec![],
+            language: "en".to_string(),
+        })
+    }
+
+    fn uses_boundary_overlap(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn a_decoder_that_cannot_deduplicate_never_hears_audio_twice() {
+    let lengths = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (samples_tx, samples_rx) = two_windows_channel();
+    let (results_tx, _results_rx) = result_channel();
+    drop(samples_tx);
+
+    let seen = Arc::clone(&lengths);
+    run_windowed_decode(
+        move || Ok(NoReplayDecoder { lengths: seen }),
+        samples_rx,
+        results_tx,
+        0,
+    );
+
+    assert_eq!(*lengths.lock().unwrap(), [MAX_UTTERANCE, MAX_UTTERANCE]);
 }
 
 #[test]
@@ -498,7 +385,7 @@ fn decode_loop_creates_one_decoder_for_a_multi_window_session() {
         1,
         "a session creates its decoder exactly once, however many windows it decodes"
     );
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(results.len(), 2);
     assert!(
         results.iter().all(|r| r.outcome.is_ok()),
@@ -525,7 +412,7 @@ fn decode_loop_fail_opens_every_window_when_decoder_creation_fails() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(
         results.len(),
         2,
@@ -564,7 +451,7 @@ fn disconnect_flushes_meaningful_trailing_audio_exactly_once() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert!(
         results.len() == 1,
         "Stop must commit one meaningful trailing decode, got {} results",
@@ -580,6 +467,61 @@ fn disconnect_flushes_meaningful_trailing_audio_exactly_once() {
         vec![trailing_samples],
         "the trailing samples must reach Whisper exactly once"
     );
+}
+
+#[test]
+fn a_short_last_word_is_decoded_and_a_click_is_not() {
+    let decode_tail = |samples: usize| {
+        let decoded_lengths = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (samples_tx, samples_rx) = std::sync::mpsc::channel();
+        samples_tx
+            .send(captured_chunk(0, vec![0.05_f32; samples]))
+            .unwrap();
+        drop(samples_tx);
+        let (results_tx, results_rx) = result_channel();
+        let decoder = RecordingDecoder {
+            decoded_lengths: Arc::clone(&decoded_lengths),
+        };
+        run_windowed_decode(move || Ok(decoder), samples_rx, results_tx, 0);
+        let _results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
+        let lengths = decoded_lengths.lock().unwrap().clone();
+        lengths
+    };
+
+    // 160 ms of speech, then one frame of it.
+    assert_eq!(decode_tail(FRAME * 5), [SAMPLE_RATE as usize / 2]);
+    assert!(decode_tail(FRAME).is_empty());
+}
+
+#[test]
+fn a_cut_is_not_replayed_ahead_of_audio_that_follows_a_pause() {
+    let decoded = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (samples_tx, samples_rx) = std::sync::mpsc::channel();
+    let second = SAMPLE_RATE as usize;
+    let samples = [
+        vec![0.05_f32; MAX_UTTERANCE],
+        vec![0.0; second * 2],
+        vec![0.05; second],
+    ]
+    .concat();
+    let after_the_cut = second * 3;
+    samples_tx.send(captured_chunk(0, samples)).unwrap();
+    drop(samples_tx);
+    let (results_tx, results_rx) = result_channel();
+    let recorded = Arc::clone(&decoded);
+
+    run_windowed_decode(
+        move || Ok(BoundaryRecordingDecoder { decoded: recorded }),
+        samples_rx,
+        results_tx,
+        0,
+    );
+
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
+    let decoded = decoded.lock().unwrap();
+    assert_eq!((results.len(), decoded.len()), (2, 2));
+    assert!(decoded[1].0 < after_the_cut, "{}", decoded[1].0);
+    assert_eq!(decoded[1].1, 0.0, "it starts with the lead-in");
 }
 
 // WP-113 failure partition: a final buffer can be non-empty without
@@ -613,7 +555,7 @@ fn disconnect_does_not_decode_silence_or_below_threshold_noise() {
             0,
         );
 
-        assert!(results_rx.try_iter().next().is_none());
+        assert!(results_rx.try_recv().is_none());
         assert!(
             decoded_lengths
                 .lock()
@@ -622,76 +564,6 @@ fn disconnect_does_not_decode_silence_or_below_threshold_noise() {
             "silence/noise below the meaningful-audio predicate must be skipped"
         );
     }
-}
-
-#[test]
-fn steady_room_noise_never_emits_a_partial_or_hard_commit() {
-    let decoded_lengths = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let (samples_tx, samples_rx) = std::sync::mpsc::channel();
-    samples_tx
-        .send(captured_chunk(
-            0,
-            vec![0.006_f32; WINDOW_SAMPLES + SAMPLE_RATE as usize],
-        ))
-        .expect("send steady room noise past the hard boundary");
-    drop(samples_tx);
-    let (results_tx, results_rx) = result_channel();
-
-    let decoded = Arc::clone(&decoded_lengths);
-    run_windowed_decode(
-        move || {
-            Ok(RecordingDecoder {
-                decoded_lengths: decoded,
-            })
-        },
-        samples_rx,
-        results_tx,
-        0,
-    );
-
-    assert!(results_rx.try_iter().next().is_none());
-    assert!(
-        decoded_lengths.lock().unwrap().is_empty(),
-        "steady background noise must not invoke the ASR model"
-    );
-}
-
-#[test]
-fn varying_low_gain_speech_reaches_the_decoder() {
-    let decoded_lengths = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let (samples_tx, samples_rx) = std::sync::mpsc::channel();
-    let samples = (0..WINDOW_SAMPLES)
-        .map(|index| {
-            if (index / VAD_FRAME_SAMPLES) % 2 == 0 {
-                0.003_f32
-            } else {
-                0.006_f32
-            }
-        })
-        .collect();
-    samples_tx
-        .send(captured_chunk(0, samples))
-        .expect("send low-gain speech-like signal");
-    drop(samples_tx);
-    let (results_tx, results_rx) = result_channel();
-
-    let decoded = Arc::clone(&decoded_lengths);
-    run_windowed_decode(
-        move || {
-            Ok(RecordingDecoder {
-                decoded_lengths: decoded,
-            })
-        },
-        samples_rx,
-        results_tx,
-        0,
-    );
-
-    assert!(results_rx.try_iter().next().is_some());
-    assert!(
-        !decoded_lengths.lock().unwrap().is_empty(),
-        "ambiguous low-gain audio must fail safe toward ASR, not silent deletion"
-    );
 }
 
 #[test]
@@ -722,7 +594,7 @@ fn capture_gaps_are_explicit_and_keep_the_original_sample_timeline() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(results.len(), 3);
     assert_eq!(results[0].kind, WindowResultKind::Committed);
     assert_eq!((results[0].start_ms, results[0].end_ms), (0, 1_000));
@@ -762,7 +634,7 @@ fn meaningful_short_prefix_before_capture_gap_is_included_in_failed_gap() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     let gap = results
         .iter()
         .find(|result| result.kind == WindowResultKind::Gap)
@@ -787,24 +659,24 @@ fn meaningful_short_prefix_before_capture_gap_is_included_in_failed_gap() {
 fn local_partials_can_revise_without_moving_committed_boundaries() {
     let (samples_tx, samples_rx) = std::sync::mpsc::channel();
     samples_tx
-        .send(captured_chunk(0, vec![0.05_f32; WINDOW_SAMPLES]))
+        .send(captured_chunk(0, vec![0.05_f32; MAX_UTTERANCE]))
         .expect("send first committed window");
     samples_tx
         .send(captured_chunk(
-            WINDOW_SAMPLES as u64,
-            vec![0.05_f32; PARTIAL_MIN_SAMPLES],
+            MAX_UTTERANCE as u64,
+            vec![0.05_f32; PARTIAL_STEP],
         ))
         .expect("send initial partial");
     samples_tx
         .send(captured_chunk(
-            (WINDOW_SAMPLES + PARTIAL_MIN_SAMPLES) as u64,
-            vec![0.05_f32; PARTIAL_STEP_SAMPLES],
+            (MAX_UTTERANCE + PARTIAL_STEP) as u64,
+            vec![0.05_f32; PARTIAL_STEP],
         ))
         .expect("send partial revision");
     samples_tx
         .send(captured_chunk(
-            (WINDOW_SAMPLES + PARTIAL_MIN_SAMPLES + PARTIAL_STEP_SAMPLES) as u64,
-            vec![0.05_f32; WINDOW_SAMPLES - PARTIAL_MIN_SAMPLES - PARTIAL_STEP_SAMPLES],
+            (MAX_UTTERANCE + PARTIAL_STEP + PARTIAL_STEP) as u64,
+            vec![0.05_f32; MAX_UTTERANCE - PARTIAL_STEP - PARTIAL_STEP],
         ))
         .expect("complete second window");
     drop(samples_tx);
@@ -817,7 +689,7 @@ fn local_partials_can_revise_without_moving_committed_boundaries() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(
         results.len(),
         2,
@@ -842,12 +714,12 @@ fn live_partials_use_fast_decode_and_commits_use_quality_decode() {
     let profiles = Arc::new(std::sync::Mutex::new(Vec::new()));
     let (samples_tx, samples_rx) = std::sync::mpsc::channel();
     samples_tx
-        .send(captured_chunk(0, vec![0.05_f32; PARTIAL_MIN_SAMPLES]))
+        .send(captured_chunk(0, vec![0.05_f32; PARTIAL_STEP]))
         .unwrap();
     samples_tx
         .send(captured_chunk(
-            PARTIAL_MIN_SAMPLES as u64,
-            vec![0.05_f32; WINDOW_SAMPLES - PARTIAL_MIN_SAMPLES],
+            PARTIAL_STEP as u64,
+            vec![0.05_f32; MAX_UTTERANCE - PARTIAL_STEP],
         ))
         .unwrap();
     drop(samples_tx);
@@ -875,12 +747,12 @@ fn confirmed_text_is_context_for_the_next_audio_window() {
     let contexts = Arc::new(std::sync::Mutex::new(Vec::new()));
     let (samples_tx, samples_rx) = std::sync::mpsc::channel();
     samples_tx
-        .send(captured_chunk(0, vec![0.05_f32; WINDOW_SAMPLES]))
+        .send(captured_chunk(0, vec![0.05_f32; MAX_UTTERANCE]))
         .unwrap();
     samples_tx
         .send(captured_chunk(
-            WINDOW_SAMPLES as u64,
-            vec![0.05_f32; FINAL_MIN_SAMPLES],
+            MAX_UTTERANCE as u64,
+            vec![0.05_f32; MIN_DECODABLE],
         ))
         .unwrap();
     drop(samples_tx);
@@ -908,7 +780,7 @@ fn confirmed_text_is_context_for_the_next_audio_window() {
 fn committed_boundary_overlap_is_removed_without_rewriting_confirmed_prefix() {
     let (samples_tx, samples_rx) = std::sync::mpsc::channel();
     samples_tx
-        .send(captured_chunk(0, vec![0.05_f32; WINDOW_SAMPLES * 2]))
+        .send(captured_chunk(0, vec![0.05_f32; MAX_UTTERANCE * 2]))
         .unwrap();
     let (results_tx, results_rx) = result_channel();
     drop(samples_tx);
@@ -920,7 +792,7 @@ fn committed_boundary_overlap_is_removed_without_rewriting_confirmed_prefix() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(result_text(&results[0]), "сегодня обсуждаем план релиза");
     assert_eq!(
         result_text(&results[1]),
@@ -933,10 +805,10 @@ fn committed_boundary_overlap_is_removed_without_rewriting_confirmed_prefix() {
 fn hard_boundary_second_decode_includes_audio_from_previous_window() {
     let decoded = Arc::new(std::sync::Mutex::new(Vec::new()));
     let (samples_tx, samples_rx) = std::sync::mpsc::channel();
-    let samples = (0..WINDOW_SAMPLES * 2)
-        .map(|index| 0.02_f32 + index as f32 / (WINDOW_SAMPLES * 4) as f32)
+    let samples = (0..MAX_UTTERANCE * 2)
+        .map(|index| 0.02_f32 + index as f32 / (MAX_UTTERANCE * 4) as f32)
         .collect::<Vec<_>>();
-    let first_non_overlap_sample = samples[WINDOW_SAMPLES];
+    let first_non_overlap_sample = samples[MAX_UTTERANCE];
     samples_tx.send(captured_chunk(0, samples)).unwrap();
     drop(samples_tx);
     let (results_tx, results_rx) = result_channel();
@@ -949,12 +821,12 @@ fn hard_boundary_second_decode_includes_audio_from_previous_window() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     let decoded = decoded.lock().unwrap();
     assert_eq!(results.len(), 2, "overlap must not create a third window");
     assert_eq!(decoded.len(), 2);
     assert!(
-        decoded[1].0 > WINDOW_SAMPLES,
+        decoded[1].0 > MAX_UTTERANCE,
         "the second decode must include a short tail from the first logical window"
     );
     assert!(
@@ -978,7 +850,7 @@ fn genuine_adjacent_repeated_phrase_is_not_removed_as_boundary_overlap() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(result_text(&results[0]), "давайте начнем");
     assert_eq!(result_text(&results[1]), "давайте начнем");
 }
@@ -1001,7 +873,7 @@ fn genuine_repeated_prefix_with_a_continuation_is_not_removed() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(result_text(&results[0]), "сегодня обсуждаем план релиза");
     assert_eq!(
         result_text(&results[1]),
@@ -1029,7 +901,7 @@ impl SessionDecoder for ProfileRecordingDecoder {
         Ok(Transcription {
             segments: vec![crate::transcribe::Segment {
                 start_ms: 0,
-                end_ms: samples_to_ms(samples.len()),
+                end_ms: samples_to_ms(samples.len() as u64),
                 text: "decoded".into(),
                 speaker_id: None,
             }],
@@ -1052,7 +924,7 @@ impl SessionDecoder for ContextRecordingDecoder {
         Ok(Transcription {
             segments: vec![crate::transcribe::Segment {
                 start_ms: 0,
-                end_ms: samples_to_ms(samples.len()),
+                end_ms: samples_to_ms(samples.len() as u64),
                 text: "confirmed phrase".into(),
                 speaker_id: None,
             }],
@@ -1113,7 +985,7 @@ impl SessionDecoder for SequenceDecoder {
         Ok(Transcription {
             segments: vec![crate::transcribe::Segment {
                 start_ms: 0,
-                end_ms: samples_to_ms(samples.len()),
+                end_ms: samples_to_ms(samples.len() as u64),
                 text: self.texts.pop_front().expect("one result per window"),
                 speaker_id: None,
             }],
@@ -1132,7 +1004,7 @@ impl SessionDecoder for TimestampedOverlapDecoder {
         let segments = if self.decode_index == 0 {
             vec![crate::transcribe::Segment {
                 start_ms: 0,
-                end_ms: samples_to_ms(samples.len()),
+                end_ms: samples_to_ms(samples.len() as u64),
                 text: "сегодня обсуждаем план релиза".to_string(),
                 speaker_id: None,
             }]
@@ -1146,7 +1018,7 @@ impl SessionDecoder for TimestampedOverlapDecoder {
                 },
                 crate::transcribe::Segment {
                     start_ms: 700,
-                    end_ms: samples_to_ms(samples.len()),
+                    end_ms: samples_to_ms(samples.len() as u64),
                     text: "на завтра".to_string(),
                     speaker_id: None,
                 },

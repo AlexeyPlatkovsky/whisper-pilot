@@ -25,7 +25,7 @@ checklist), and the build/lint/format/typecheck gates pass.
 | End-to-end pipeline        | file → ffmpeg → Whisper → segments, on a real model                                                              | `cargo test --test pipeline -- --ignored` (needs model + ffmpeg) |
 | Unit/Component (front-end) | IPC bindings, transcript state, editing, save                                                                    | Vitest (`npm run test`)                                          |
 | Typecheck                  | TS ↔ Rust IPC shape agreement                                                                                    | `npm run typecheck`                                              |
-| Source structure           | Production, test, and architecture-document size boundaries                                                     | `npm run lint:source-size`                                      |
+| Source structure           | Production, test, and architecture-document size boundaries                                                      | `npm run lint:source-size`                                       |
 
 The front-end suite grows as the UI does; M1 keeps logic thin and Rust-side.
 
@@ -70,9 +70,6 @@ RSS:
   the previous PCM + synthetic WAV + f32 path (878.91 MiB);
 - blocking Transcription retains one 439.45 MiB f32 allocation, not a
   second full clone;
-- 90%-overlap segmentation would eagerly materialize 7,191 windows (4,389.04
-  MiB); the 32-window iterator caps its input batch at 19.53 MiB, including the
-  tested zero-padded tail;
 - diarization transport serialization and deserialization add at most a 16 KiB
   byte buffer instead of another 439.45 MiB byte vector.
 
@@ -126,8 +123,7 @@ input; it must be run with the real-Metal gate before Recorder release evidence 
 complete.
 
 ASR engine regressions resolve stable IDs rather than catalog order, use one
-selection for every mode, require all files in a model bundle, key caches by
-engine/model/fingerprint, normalize removed selections, and persist immutable
+selection for every mode, require all files in a model bundle, normalize removed selections, and persist immutable
 Recorder session engine identity. The opt-in real Qwen gate covers the 1.7B
 text/projector GGUF pair through the production MTMD decoder when `QWEN3_ASR_GGUF_MODEL`,
 `QWEN3_ASR_GGUF_MMPROJ`, and `QWEN3_ASR_GGUF_TEST_AUDIO` are set. The frozen
@@ -135,7 +131,10 @@ experimental corpus and retired runtime evidence are recorded in
 `docs/validation/phase-4-qwen-asr-qualification.md`; the GGUF runtime has
 real-Metal mixed-language smoke evidence, while equivalent
 full-corpus WER, latency, and sustained-session evidence remains required
-before comparative claims. Unit coverage also pins the upstream prompt shape:
+before comparative claims. The opt-in real GigaAM gates cover silence, degenerate
+lengths, a multi-window file and the live pipeline when `GIGAAM_MODEL_DIR` and
+`GIGAAM_TEST_AUDIO` are set; results are in
+`docs/validation/gigaam-v4-qualification.md`. Unit coverage also pins the upstream prompt shape:
 an always-present plain system context (including the empty case) followed by
 an audio-only user message, with no extra natural-language transcription
 directives.
@@ -197,8 +196,7 @@ Space/Return confirmation, Escape cancellation with focus restoration, and
 modal Tab trapping for delete.
 
 The model-free contracts live in `audio.rs`, `commands/transcription.rs`,
-`diarize/segmentation.rs`, `diarize_process/transport.rs`,
-`streaming_audio.rs`, `streaming_session.rs`, and
+`diarize_process/transport.rs`, `streaming_audio.rs`, `streaming_session.rs`, and
 `tests/llm_runtime_contract.rs`. Real-Metal and real diarization runs remain
 the authority for end-to-end quality and total process RSS.
 
@@ -206,7 +204,9 @@ the authority for end-to-end quality and total process RSS.
 
 - **Local:** the full `cargo test` + Vitest suites; the ignored pipeline test on
   demand.
-- **CI:** hermetic levels only (unit, component, typecheck, build/lint/format).
+- **CI:** hermetic levels only (unit, component, typecheck, build/lint/format),
+  plus `dependency-audit`, which fails on a known vulnerability in a Rust
+  dependency or a high one in an npm package.
   CI does not download models or run the ignored pipeline test.
 
 ## Quality Gates

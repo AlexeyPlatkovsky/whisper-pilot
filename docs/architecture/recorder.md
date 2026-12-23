@@ -21,10 +21,15 @@ device preflight before activating that same row in place. A failed start
 restores the non-live draft state before cleaning temporary audio, so even a
 filesystem cleanup failure cannot leave a phantom active session.
 Starting a completed row continues it in place. The writer copies its valid
-final CAF into a new `.partial`, appends at the same native sample rate, and
-atomically replaces the final CAF only after Stop. Existing segments remain
+final CAF into a `.copying` scratch file, renames the complete copy to
+`.partial`, appends at the same native sample rate, and atomically replaces the
+final CAF only after Stop. Launch removes a leftover `.copying` file. Existing segments remain
 visible while recording; new window timestamps start at the prior audio
-duration, and the final quality pass retranscribes the combined master. A
+duration, and the final quality pass retranscribes only the added audio, so
+earlier rows keep the user's edits. The row stores that resume point as
+`refine_from_sample`; NULL means the whole transcript is final. Segment edits
+are refused until the session is completed, because its new rows are
+provisional. A
 potentially large CAF copy runs on the blocking worker pool rather than a Tauri
 async command executor, so continuing a long note does not stall unrelated IPC.
 A different current microphone sample rate is rejected before capture instead
@@ -32,9 +37,14 @@ of producing a malformed concatenation. Failed startup removes only the new
 partial and restores the completed row and any accepted polish.
 After interruption, the normal Recover action validates and promotes the
 combined partial over the still-safe old final; invalid partial data leaves the
-old final untouched. If failed-start cleanup itself cannot remove the partial,
+old final untouched, and a partial shorter than that final is discarded. Recover
+then runs the quality pass from `refine_from_sample` with the recording's model,
+or the selected one if that is gone. With no usable model the audio is saved and
+the row stays Recoverable for a retry. If failed-start cleanup itself cannot remove the partial,
 the row remains Recoverable rather than claiming the exactly-one-file Completed
 state.
+A failed Recorder setup at launch is logged and the app starts without it;
+Transcription and Meeting do not depend on it.
 Shortcut Start has no preselected draft and retains the stricter boundary: no
 row or audio exists until preflight succeeds. A typed AVFoundation adapter exposes `not_determined`,
 `denied`, `restricted`, `authorized`, and `unavailable` over IPC. Its status
@@ -48,51 +58,60 @@ bounded, preallocated recycle pool; downstream receives only a read-only slice,
 and releasing a chunk returns a capacity-checked buffer to the pool. Exhaustion
 stops delivery as an explicit overload instead of allocating on CoreAudio's
 real-time thread. The native-rate CAF writer is the durability boundary and
-never waits for realtime ASR: its derived 16 kHz feed uses non-blocking
-drop-newest delivery when the decoder falls behind. Such preview gaps do not
-make the recording recoverable because the post-stop quality pass rebuilds the
-complete transcript from the preserved master. The CAF writer encodes that
+never waits for realtime ASR: its derived 16 kHz feed holds a minute of audio
+and uses non-blocking drop-newest delivery when the decoder falls further
+behind. The callback queue before the writer holds 512 buffers, over 5 seconds
+at the usual 512 frames, so a slow disk does not end the recording. A decoder that dies does not
+end the recording either. The post-stop quality pass rebuilds the transcript
+from the preserved master, so a capture is Recoverable only when its audio could
+not be finalized or that pass failed after an earlier error or a loss of live
+audio. The CAF writer encodes that
 master as signed-16 PCM at the same declared rate. An independent, band-limited adapter derives the 16 kHz
 local-ASR stream. Recorder never mixes microphone and system audio. A change
 to the system default does not migrate an active stream; CPAL interruptions and
 bounded-queue overload are surfaced once so the coordinator can end capture as
-a recoverable error.
+a recoverable error. CPAL 0.17.3 ignores errors of the default input, so a watch
+thread also ends capture when input callbacks stop for 3 seconds, or do not
+start within 10. A live but silent microphone keeps calling back.
 
 ASR selection is capability-driven (ADR-019), not inferred from catalog order.
-The static model specification declares engine, runtime, compatible modes,
-streaming, timestamps, language detection, mixed-language support, memory,
-license, and an exact asset fingerprint. `active_model.transcription` is the
+The static model specification declares engine, compatible modes, streaming,
+timestamps, language detection, mixed-language support, memory and license.
+`speech_model.rs` loads any of them and decodes files and live audio with it;
+`AppState` keeps one loaded model for the next use. `active_model.transcription` is the
 single selection for Transcription, local Meeting, and Recorder. Older or unknown
 selections normalize back to Whisper. Qwen3-ASR 1.7B Q8_0 is accepted for all
 three modes with automatic language detection. Unsupported combinations and
 incomplete bundles fail before capture, without implicit fallback.
 
+GigaAM v4 (ADR-022) is accepted for all three modes, recognizes Russian and
+English only, and uses the same natural-utterance windows without a context prompt.
+
 Whisper retains its existing Metal context. Qwen 1.7B uses the existing
 in-process `llama.cpp` backend plus MTMD, with a verified text GGUF and required
 audio projector GGUF. Text LLM and GGUF-ASR caches share the one process-global
 `llama.cpp` backend but own independent models and inference contexts. Transcription
-feeds the GGUF runtime bounded 30-second decode windows. Every window after
-the first advances the logical timeline by 29 seconds and includes one second
-of preceding audio plus up to 240 characters of confirmed transcript context.
-Because Qwen has no model timestamps, the pipeline preserves ambiguous repeated
-phrases instead of risking deletion. Meeting and Recorder reuse the live
+feeds the GGUF runtime windows of up to 30 seconds that end in a pause
+(`recording_windows.rs`) and do not overlap, each with up to 240 characters of
+the text before it. Meeting and Recorder reuse the live
 natural-utterance decoder with a 20-second hard cap. Qwen output has no model
 timestamps, so the surrounding pipeline assigns stable window spans rather
 than presenting them as word timing.
 Every new Recorder row stores `asr_model_id`, `asr_engine`, and `asr_language`, preserving active
 session immutability and historical provenance across settings changes.
-A single async mutation barrier spans ASR selection changes, model loading, and
-deletion. Any active Transcription, Meeting, or Recorder pipeline blocks model
-mutation. Successful Qwen deletion also invalidates both Qwen caches; deleting
-a selected multi-asset bundle first resets every affected mode to Whisper, and
-a partial deletion keeps that safe selection until the bundle is complete.
+Changing or deleting a speech model takes the same claim as a decode (see
+"Mutual exclusion" in [Meeting](meeting.md)), so neither can happen under a
+running Transcription, Meeting or Recorder. A successful deletion unloads the
+model; deleting a selected multi-asset bundle first resets every affected mode to
+Whisper, and a partial deletion keeps that safe selection until the bundle is complete.
 
 An observable `finalizing` session state sits between capture and completion.
 It retains live-source ownership while meaningful tail audio is transcribed,
 the `.caf.partial` file is flushed, synced and closed, the file is atomically
-renamed to `.caf`, and the saved native-rate audio is decoded once more with
-the selected model's quality path. That second pass atomically replaces the
-provisional live segments; if it fails, the live transcript remains usable and
+renamed to `.caf`, and the saved native-rate audio of this capture is decoded
+once more with the selected model's quality path. It reads the file in blocks and
+keeps only the 16 kHz copy in memory. That second pass atomically
+replaces the provisional live segments; if it fails, the live transcript remains usable and
 the finalized audio still completes. The database row then becomes completed. The writer checkpoints
 with at most one second of PCM not yet durable. Startup reconciliation preserves
 and exposes mismatched database/filesystem states rather than deleting them. See
@@ -106,8 +125,10 @@ disappears during a shortcut-started hidden recording, the backend requests Stop
 and completes the same finalization path instead of leaving invisible capture.
 
 Recorder polishing uses the same local-LLM scheduler and safety validators as
-Meeting Prettify. Generation returns a review candidate only. Acceptance
-upserts `recorder_polished`, leaving timestamped `recorder_segments` unchanged;
+Meeting Prettify. The view accepts the generated text for the recording that it
+was made from, whatever is open by then. Acceptance upserts `recorder_polished`,
+leaving timestamped `recorder_segments` unchanged, and is refused while the
+recording is live;
 revert deletes the derived row and immediately restores raw display/copy/export.
 Session deletion cascades to the derived row.
 Clearing an inactive recording atomically renames final and partial CAF

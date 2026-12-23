@@ -1,11 +1,6 @@
 import { useEffect, useState } from "react";
 import { getSettings, setSetting } from "./ipc";
-import type { ExportFileType } from "./export";
-
-const FILE_TYPES: { value: ExportFileType; label: string }[] = [
-  { value: "plain_text", label: "Plain text (.txt)" },
-  { value: "markdown", label: "Markdown (.md)" },
-];
+import { EXPORT_FILE_TYPES, type ExportFileType } from "./export";
 
 export function ExportSection() {
   const [fileType, setFileType] = useState<ExportFileType | null>(null);
@@ -45,7 +40,7 @@ export function ExportSection() {
     <>
       <fieldset className="settings-radio-group">
         <legend>Export file type</legend>
-        {FILE_TYPES.map((t) => (
+        {EXPORT_FILE_TYPES.map((t) => (
           <label key={t.value}>
             <input
               type="radio"

@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { LiveCaptureSnapshot } from "./liveCaptureState";
+export * from "./ipc/menu";
 export * from "./ipc/recorder";
 
 export type { LiveCapturePhase, LiveCaptureSnapshot } from "./liveCaptureState";
@@ -40,6 +42,8 @@ export interface Meeting {
   status: string;
   segments: Segment[];
   mfu?: MeetingMfu;
+  /** Names given to speakers, by speaker id; the others are numbered. */
+  speaker_names?: Record<number, string>;
   /** `true` when an attached source file is no longer readable at its saved
    * path (moved or deleted). `false` when there is no source at all. */
   source_missing: boolean;
@@ -56,6 +60,18 @@ export function listMeetings(): Promise<MeetingSummary[]> {
 export function openMeeting(id: number): Promise<Meeting> {
   return invoke<Meeting>("open_meeting", { id });
 }
+
+/** The transcript in the pieces it was decoded in, not merged by speaker. */
+export function listTranscriptPhrases(id: number): Promise<Segment[]> {
+  return invoke<Segment[]>("list_transcript_phrases", { id });
+}
+
+/** What the backend calls the three modes. */
+export type Library = "meeting" | "streaming" | "recorder";
+
+/** The ids of the items whose text contains `query`. */
+export const searchLibrary = (library: Library, query: string) =>
+  invoke<number[]>("search_library", { library, query });
 
 export function renameMeeting(id: number, title: string): Promise<Meeting> {
   return invoke<Meeting>("rename_meeting", { id, title });
@@ -79,13 +95,47 @@ export function updateSegment(
   return invoke<Meeting>("update_segment", { id, index, text });
 }
 
+/** Names a speaker of the current transcript. */
+export function nameSpeaker(
+  id: number,
+  speakerId: number,
+  name: string,
+): Promise<Meeting> {
+  return invoke<Meeting>("name_speaker", { id, speakerId, name });
+}
+
 /** Auto-save the meeting MFU fields as the user edits them. */
 export function updateMfu(mfu: MeetingMfu): Promise<Meeting> {
   return invoke<Meeting>("update_mfu", { mfu });
 }
 
+/** What the file dialog offers and what can be dropped on the window. */
+export const MEDIA_EXTENSIONS = [
+  ...["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus"],
+  ...["mp4", "mov", "mkv", "webm", "avi", "m4v"],
+];
+
 export function openFileDialog(): Promise<string | null> {
-  return invoke<string | null>("open_file_dialog");
+  return invoke<string | null>("open_file_dialog", {
+    extensions: MEDIA_EXTENSIONS,
+  });
+}
+
+export interface FileDrag {
+  isOver: boolean;
+  dropped: string[];
+}
+
+/** Files from Finder held over the window or dropped on it. */
+export function onFileDrag(
+  handler: (drag: FileDrag) => void,
+): Promise<UnlistenFn> {
+  return getCurrentWebview().onDragDropEvent(({ payload }) =>
+    handler({
+      isOver: payload.type === "enter" || payload.type === "over",
+      dropped: payload.type === "drop" ? payload.paths : [],
+    }),
+  );
 }
 
 /** Attach a source file to a meeting, or clear it when `path` is null. */
@@ -152,6 +202,8 @@ export interface Settings {
   bubble_always_on_top?: boolean;
   bubble_x?: number;
   bubble_y?: number;
+  /** Set when a damaged settings file was replaced in this app run. */
+  recovery_notice?: string;
 }
 
 export function getSettings(): Promise<Settings> {
@@ -198,7 +250,7 @@ export interface TaskModel {
   profile?: "legacy" | "fast" | "quality";
   min_memory_gb?: number;
   license?: string;
-  engine?: "whisper" | "qwen3_asr";
+  engine?: "whisper" | "qwen3_asr" | "gigaam";
   compatible_modes?: Array<"meeting" | "streaming" | "recorder">;
   supports_timestamps?: boolean;
   supports_language_detection?: boolean;
@@ -234,6 +286,20 @@ export function onModelDownloadProgress(
   handler: (progress: ModelDownloadProgress) => void,
 ): Promise<UnlistenFn> {
   return listen<ModelDownloadProgress>("model_download_progress", (event) =>
+    handler(event.payload),
+  );
+}
+
+/** A download ended, well or with an error. */
+export interface ModelsChanged {
+  id: string;
+  error: string | null;
+}
+
+export function onModelsChanged(
+  handler: (change: ModelsChanged) => void,
+): Promise<UnlistenFn> {
+  return listen<ModelsChanged>("models_changed", (event) =>
     handler(event.payload),
   );
 }
@@ -295,6 +361,8 @@ export interface StreamingMfu {
   action_items: string;
   open_questions: string;
   participants: string;
+  /** The Meeting was resumed after this MFU was crafted. */
+  outdated?: boolean;
 }
 
 export interface StreamingSession {
@@ -353,6 +421,21 @@ export function deleteStreamingSession(id: number): Promise<void> {
 
 export function clearStreamingSession(id: number): Promise<StreamingSession> {
   return invoke<StreamingSession>("clear_streaming_session", { id });
+}
+
+export function updateStreamingWindow(
+  id: number,
+  windowIndex: number,
+  text: string,
+): Promise<void> {
+  return invoke("update_streaming_window", { id, windowIndex, text });
+}
+
+export function updateStreamingMfu(
+  id: number,
+  mfu: StreamingMfu,
+): Promise<void> {
+  return invoke("update_streaming_mfu", { id, mfu });
 }
 
 /** Creates a stopped session record. It does not start audio capture. */

@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-173
+title: Settings recommend the transcription model with the weakest results
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T11:59:42Z'
+updated_at: '2026-12-23T11:59:45Z'
+parent_id: WP-154
+description: 'Goal: the Recommended badge points at GigaAM v4 for Russian and English. DoD: one recommended transcription model, default unchanged, reason documented.'

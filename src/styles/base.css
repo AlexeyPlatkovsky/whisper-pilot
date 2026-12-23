@@ -13,6 +13,8 @@
   --muted: var(--wp-text-label);
   --accent: var(--wp-accent);
   --accent-hover: var(--wp-accent-hover);
+  --accent-text: var(--wp-accent-text);
+  --accent-fill: var(--wp-accent-fill);
   --success: var(--wp-success);
   --error: var(--wp-error);
   --selected: var(--wp-selected);
@@ -29,7 +31,7 @@
   --tone-crafting: var(--status-progress);
   --tone-finished: var(--wp-success-text);
   --tone-error: var(--error);
-  --tone-no-model: var(--accent);
+  --tone-no-model: var(--accent-text);
   --tone-unknown: var(--muted);
   color-scheme: light dark;
 }
@@ -51,6 +53,7 @@
     --muted: #7e97a0;
     --accent: #e0764a;
     --accent-hover: #c65d2e;
+    --accent-text: #e0764a;
     --success: #6fa877;
     --error: #e06a6e;
     --selected: #1c2e36;
@@ -82,6 +85,7 @@
   --muted: #7e97a0;
   --accent: #e0764a;
   --accent-hover: #c65d2e;
+  --accent-text: #e0764a;
   --success: #6fa877;
   --error: #e06a6e;
   --selected: #1c2e36;
@@ -129,6 +133,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--wp-space-sm);
   height: var(--wp-header-height);
   /* No left padding: the left group must start at x=0 so its 300px width and
      right-aligned action group line up with the sidebar column below. */
@@ -280,6 +285,7 @@ body {
   align-items: center;
   justify-content: flex-end; /* content right-aligned within the pill */
   gap: 8px;
+  /* Keeps the icons in place while the status changes. */
   min-width: 132px;
   height: 32px;
   padding: 0 var(--wp-space-sm);
@@ -289,6 +295,13 @@ body {
   font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap;
+}
+
+/* In a narrow window the title needs that room more. */
+@media (max-width: 1200px) {
+  .wp-status {
+    min-width: 0;
+  }
 }
 
 .wp-status-label {
@@ -397,28 +410,25 @@ body {
   color: var(--tone);
 }
 
-/* Configurable per-status colors (WP-88). The built-in mapping lives here as
-   the fallback; src/statusColors.ts `applyStatusColors()` writes the saved
-   mapping inline on :root, so a `.wp-status--*` class always resolves to the
-   user's color. These classes must stay AFTER the `.wp-tone--*` classes: a
-   status surface carries both, and the per-status value wins by source order.
-   Keys match the `statusKey` values produced by src/meetingStatus.ts and
-   src/streamingStatus.ts. */
+/* The colour of each status is the theme's own unless the user chose another in
+   Settings: src/statusColors.ts then sets the property inline on :root. These
+   classes must stay AFTER the `.wp-tone--*` classes: an element carries both,
+   and the later one wins. */
 :root {
-  --status-color-no-files: #8a5f10;
-  --status-color-ready: #5a7684;
-  --status-color-transcribing: #176c8f;
-  --status-color-diarizing: #176c8f;
-  --status-color-finished: #46704c;
-  --status-color-error: #b82b2f;
-  --status-color-no-model: #c65d2e;
-  --status-color-unknown: #5a7684;
-  --status-color-starting: #5a7684;
-  --status-color-on-air: #b82b2f;
-  --status-color-crafting-mfu: #176c8f;
-  --status-color-mfu-failed: #b82b2f;
-  --status-color-prettifying: #176c8f;
-  --status-color-prettify-failed: #b82b2f;
+  --status-color-no-files: var(--tone-no-files);
+  --status-color-ready: var(--tone-ready);
+  --status-color-transcribing: var(--tone-transcribing);
+  --status-color-diarizing: var(--tone-diarizing);
+  --status-color-finished: var(--tone-finished);
+  --status-color-error: var(--tone-error);
+  --status-color-no-model: var(--tone-no-model);
+  --status-color-unknown: var(--tone-unknown);
+  --status-color-starting: var(--tone-unknown);
+  --status-color-on-air: var(--tone-error);
+  --status-color-crafting-mfu: var(--tone-crafting);
+  --status-color-mfu-failed: var(--tone-error);
+  --status-color-prettifying: var(--tone-crafting);
+  --status-color-prettify-failed: var(--tone-error);
 }
 
 .wp-status--no-files {
@@ -489,4 +499,3 @@ body {
     animation: none;
   }
 }
-

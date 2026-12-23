@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-216
+title: Clocks jump when another item or mode is opened
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T13:48:06Z'
+updated_at: '2026-12-23T13:48:09Z'
+parent_id: WP-154
+description: 'Goal: Craft MFU on one item reset the clock of a transcription of another; the clock of a live recording started again after a change of mode and jumped with every phrase. DoD: one clock per job, the start time of a capture comes from Rust, tests, docs.'

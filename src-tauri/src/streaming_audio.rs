@@ -97,8 +97,8 @@ struct NativeSampleBuffer {
 #[cfg(target_os = "macos")]
 struct SharedNativeBuffer {
     buffer: Mutex<NativeSampleBuffer>,
-    /// Incremented before attempting the callback-side lock. Therefore a
-    /// contended callback block still becomes an explicit downstream gap.
+    /// Counts blocks that found the buffer locked too, so that each becomes an
+    /// explicit downstream gap.
     next_sample: AtomicU64,
     dropped_callback_blocks: AtomicU64,
 }
@@ -144,14 +144,23 @@ fn drain(buf: &SharedBuffer) -> CapturedAudioChunk {
 /// of blocking the callback thread.
 fn push_pcm_f32le(buf: &SharedBuffer, bytes: &[u8]) -> NativePushOutcome {
     let sample_count = bytes.len() / std::mem::size_of::<f32>();
-    let callback_start = buf
-        .next_sample
-        .fetch_add(sample_count as u64, Ordering::AcqRel);
+    // Counted under the lock when it is free: a drain in between would report
+    // the block as lost and the decoder would then skip it.
+    let count = || {
+        buf.next_sample
+            .fetch_add(sample_count as u64, Ordering::AcqRel)
+    };
     let mut guard = match buf.buffer.try_lock() {
         Ok(guard) => guard,
-        Err(TryLockError::WouldBlock) => return NativePushOutcome::Contended,
-        Err(TryLockError::Poisoned(_)) => return NativePushOutcome::DroppedNewest,
+        Err(error) => {
+            count();
+            return match error {
+                TryLockError::WouldBlock => NativePushOutcome::Contended,
+                TryLockError::Poisoned(_) => NativePushOutcome::DroppedNewest,
+            };
+        }
     };
+    let callback_start = count();
     if guard.samples.is_empty() {
         guard.start_sample = callback_start;
     }
@@ -248,10 +257,23 @@ fn send_terminal_gap_without_blocking(
 mod platform {
     use super::*;
     use screencapturekit::prelude::*;
+    use std::sync::mpsc::{channel, Receiver, Sender};
 
     /// Owns a running `SCStream` capturing system audio only (no video).
     struct SystemAudioCapture {
         stream: SCStream,
+    }
+
+    /// macOS ends a stream when its display goes away, access is revoked or
+    /// the user stops sharing. Only the delegate hears about it.
+    struct StopDelegate {
+        failure_tx: Sender<String>,
+    }
+
+    impl SCStreamDelegateTrait for StopDelegate {
+        fn did_stop_with_error(&self, error: SCError) {
+            let _ = self.failure_tx.send(error.to_string());
+        }
     }
 
     struct SystemAudioHandler {
@@ -286,7 +308,7 @@ mod platform {
     }
 
     impl SystemAudioCapture {
-        fn start(buf: SharedBuffer, sample_rate: u32) -> Result<Self> {
+        fn start(buf: SharedBuffer, sample_rate: u32, failure_tx: Sender<String>) -> Result<Self> {
             use screencapturekit::stream::configuration::audio::{
                 AudioChannelCount, AudioSampleRate,
             };
@@ -310,7 +332,8 @@ mod platform {
                 .with_sample_rate(native_rate)
                 .with_channel_count(AudioChannelCount::Mono);
 
-            let mut stream = SCStream::new(&filter, &config);
+            let mut stream =
+                SCStream::new_with_delegate(&filter, &config, StopDelegate { failure_tx });
             stream.add_output_handler(SystemAudioHandler { buf }, SCStreamOutputType::Audio);
             stream.start_capture().map_err(|error| {
                 AppError::Capture(format!("failed to start system audio: {error}"))
@@ -335,11 +358,17 @@ mod platform {
         capture_thread: Option<std::thread::JoinHandle<()>>,
     }
 
+    pub struct StreamingSessionStart {
+        pub session: StreamingSession,
+        /// Yields a reason if macOS ends the stream; closes with the session.
+        pub failures: Receiver<String>,
+    }
+
     impl StreamingSession {
         pub fn start(
             tx: SyncSender<CapturedAudioChunk>,
             spec: StreamingCaptureSpec,
-        ) -> Result<Self> {
+        ) -> Result<StreamingSessionStart> {
             if spec.microphone || !spec.system_audio {
                 return Err(AppError::Capture(
                     "Streaming capture must use system audio without a microphone".into(),
@@ -348,17 +377,22 @@ mod platform {
             system_audio_capture_spec(spec.sample_rate)?;
 
             let system_buf = new_shared_buffer();
-            let system = SystemAudioCapture::start(system_buf.clone(), spec.sample_rate)?;
+            let (failure_tx, failures) = channel();
+            let system =
+                SystemAudioCapture::start(system_buf.clone(), spec.sample_rate, failure_tx)?;
             let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let capture_thread = {
                 let stop = Arc::clone(&stop);
                 std::thread::spawn(move || run_capture_pump(system_buf, tx, stop))
             };
 
-            Ok(Self {
-                system: Some(system),
-                stop,
-                capture_thread: Some(capture_thread),
+            Ok(StreamingSessionStart {
+                session: Self {
+                    system: Some(system),
+                    stop,
+                    capture_thread: Some(capture_thread),
+                },
+                failures,
             })
         }
     }
@@ -377,7 +411,7 @@ mod platform {
 }
 
 #[cfg(target_os = "macos")]
-pub use platform::StreamingSession;
+pub use platform::{StreamingSession, StreamingSessionStart};
 
 #[cfg(test)]
 mod tests {

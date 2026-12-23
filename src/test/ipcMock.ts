@@ -1,5 +1,8 @@
 import { vi } from "vitest";
 export const mockCreateIpc = () => ({
+  MEDIA_EXTENSIONS: ["mp3", "mp4"],
+  onFileDrag: vi.fn(async () => () => {}),
+  onMenuCommand: vi.fn(async () => () => {}),
   openFileDialog: vi.fn(async () => "/path/to/meeting.mp3"),
   setMeetingSource: vi.fn(),
   transcribeMeeting: vi.fn(),
@@ -8,8 +11,11 @@ export const mockCreateIpc = () => ({
   deleteMeeting: vi.fn(),
   clearMeeting: vi.fn(),
   listMeetings: vi.fn(),
+  searchLibrary: vi.fn(async () => []),
   openMeeting: vi.fn(),
   renameMeeting: vi.fn(),
+  listTranscriptPhrases: vi.fn(async () => []),
+  nameSpeaker: vi.fn(),
   updateSegment: vi.fn(),
   updateMfu: vi.fn(),
   generateMfu: vi.fn(),
@@ -18,6 +24,7 @@ export const mockCreateIpc = () => ({
   downloadModel: vi.fn(),
   deleteModel: vi.fn(),
   onModelDownloadProgress: vi.fn(async () => () => {}),
+  onModelsChanged: vi.fn(async () => () => {}),
   onTranscriptionPhase: vi.fn(async () => () => {}),
   onTranscriptionProgress: vi.fn(async () => () => {}),
   getSettings: vi.fn(async () => ({
@@ -40,6 +47,8 @@ export const mockCreateIpc = () => ({
   renameStreamingSession: vi.fn(),
   deleteStreamingSession: vi.fn(),
   clearStreamingSession: vi.fn(),
+  updateStreamingWindow: vi.fn(),
+  updateStreamingMfu: vi.fn(),
   createStreamingSession: vi.fn(),
   startStreamingSession: vi.fn(),
   stopStreamingSession: vi.fn(),

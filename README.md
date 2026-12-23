@@ -1,6 +1,6 @@
 # WhisperPilot
 
-![Version](https://img.shields.io/badge/version-1.21.0-6f55ff?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.37.8-6f55ff?style=flat-square)
 ![macOS](https://img.shields.io/badge/platform-macOS%2013%2B-111827?style=flat-square&logo=apple)
 ![Local-first](https://img.shields.io/badge/privacy-local--first-0f766e?style=flat-square)
 ![License](https://img.shields.io/badge/license-Apache--2.0-2563eb?style=flat-square)
@@ -40,8 +40,8 @@ or WAV audio.
 ## Local models and settings
 
 Choose the local transcription and text models that fit your hardware. The app
-uses Whisper large-v3-turbo by default and also supports Qwen3-ASR 1.7B Q8_0
-for Transcription, Meeting, and Recorder. Appearance and status colors are
+uses Whisper large-v3-turbo by default. GigaAM v4 is recommended for Russian and
+English; Qwen3-ASR 1.7B Q8_0 is also supported. The choice applies to Transcription, Meeting, and Recorder. Appearance and status colors are
 configured in Settings.
 
 ![Model settings](images/settings%20models.jpg)
@@ -51,11 +51,7 @@ configured in Settings.
 ## Requirements
 
 - Apple Silicon Mac running macOS 13 or later
-- [`ffmpeg`](https://ffmpeg.org/) on `PATH`:
-
-  ```sh
-  brew install ffmpeg
-  ```
+- Optional: [`ffmpeg`](https://ffmpeg.org/) (`brew install ffmpeg`) for media files macOS cannot read
 
 ## Run from source
 
@@ -86,3 +82,8 @@ for the complete technical description.
 ## License
 
 [Apache License 2.0](LICENSE)
+
+Speaker detection downloads
+[speakrs-models](https://huggingface.co/avencera/speakrs-models) by Avencera, licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They are conversions of the pyannote and
+WeSpeaker models.

@@ -16,12 +16,6 @@ pub enum MicrophonePermissionStatus {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MicrophonePermissionIntent {
-    Query,
-    Request,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MicrophonePermissionDecision {
     Return(MicrophonePermissionStatus),
     RequestSystemPrompt,
@@ -45,16 +39,16 @@ pub fn microphone_permission_status_from_request(granted: bool) -> MicrophonePer
     }
 }
 
+/// What a request leads to: macOS asks the user only once.
 pub fn decide_microphone_permission(
     platform_available: bool,
     current_status: MicrophonePermissionStatus,
-    intent: MicrophonePermissionIntent,
 ) -> MicrophonePermissionDecision {
     if !platform_available {
         return MicrophonePermissionDecision::Return(MicrophonePermissionStatus::Unavailable);
     }
-    match (intent, current_status) {
-        (MicrophonePermissionIntent::Request, MicrophonePermissionStatus::NotDetermined) => {
+    match current_status {
+        MicrophonePermissionStatus::NotDetermined => {
             MicrophonePermissionDecision::RequestSystemPrompt
         }
         _ => MicrophonePermissionDecision::Return(current_status),
@@ -138,11 +132,7 @@ async fn request_system_microphone_permission() -> MicrophonePermissionStatus {
 /// Callers must bind this function to an explicit Recorder user action.
 pub async fn request_microphone_permission() -> MicrophonePermissionStatus {
     let current_status = system_microphone_permission_status();
-    match decide_microphone_permission(
-        cfg!(target_os = "macos"),
-        current_status,
-        MicrophonePermissionIntent::Request,
-    ) {
+    match decide_microphone_permission(cfg!(target_os = "macos"), current_status) {
         MicrophonePermissionDecision::Return(status) => status,
         MicrophonePermissionDecision::RequestSystemPrompt => {
             request_system_microphone_permission().await

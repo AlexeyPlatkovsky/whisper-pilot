@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -102,9 +103,21 @@ function snapshotHas(file) {
   }
 }
 
+const lockFile = ".agentkit-lock.json";
+const managedFiles = snapshotHas(lockFile)
+  ? JSON.parse(content(lockFile)).files
+  : {};
+
+// agentkit copies follow the kit's limits, not ours, until someone edits them here.
+function vendored(file, text) {
+  const sha256 = createHash("sha256").update(text).digest("hex");
+  return managedFiles[file]?.sha256 === sha256;
+}
+
 const errors = [];
 for (const file of staged ? stagedFiles() : allFiles()) {
   const text = content(file);
+  if (vendored(file, text)) continue;
   const normalized = text.endsWith("\n") ? text.slice(0, -1) : text;
   const lines = normalized ? normalized.split(/\r?\n/) : [];
 

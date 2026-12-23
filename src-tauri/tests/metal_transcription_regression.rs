@@ -70,8 +70,8 @@ fn generated_speech() -> (tempfile::TempDir, PathBuf) {
     (dir, path)
 }
 
-/// C-1/C-2: Meeting must return speech on Metal, and Streaming's native
-/// progress callback must remain alive throughout a real synchronous decode.
+/// C-1/C-2: a file must give speech on Metal, and the progress callback must
+/// stay alive for the whole native decode.
 #[test]
 #[ignore = "loads the production Whisper model and performs a real Metal decode"]
 fn meeting_transcription_uses_metal_and_produces_speech_segments() {
@@ -121,31 +121,23 @@ fn meeting_transcription_uses_metal_and_produces_speech_segments() {
         "speech fixture is silent (peak amplitude {peak})"
     );
 
-    let transcription = whisperpilot_lib::transcribe::transcribe(&ctx, &samples)
-        .expect("Metal transcription must complete");
+    PROGRESS_CALLBACK_DROPPED.store(false, Ordering::SeqCst);
+    PROGRESS_AFTER_DROP.store(false, Ordering::SeqCst);
+    PROGRESS_CALLS.store(0, Ordering::SeqCst);
+    let probe = ProgressLifetimeProbe;
+    let transcription = whisperpilot_lib::transcribe::transcribe(&ctx, &samples, move |_percent| {
+        std::hint::black_box(&probe);
+        PROGRESS_CALLS.fetch_add(1, Ordering::SeqCst);
+        if PROGRESS_CALLBACK_DROPPED.load(Ordering::SeqCst) {
+            PROGRESS_AFTER_DROP.store(true, Ordering::SeqCst);
+        }
+    })
+    .expect("Metal transcription must complete");
     assert!(
         !transcription.segments.is_empty(),
         "Metal transcription returned no speech segments; native log was:\n{}",
         WHISPER_LOGS.lock().expect("Whisper log lock").join("")
     );
-
-    PROGRESS_CALLBACK_DROPPED.store(false, Ordering::SeqCst);
-    PROGRESS_AFTER_DROP.store(false, Ordering::SeqCst);
-    PROGRESS_CALLS.store(0, Ordering::SeqCst);
-    let mut streaming_state = ctx.create_state().expect("create Streaming decoder state");
-    let probe = ProgressLifetimeProbe;
-    whisperpilot_lib::transcribe::transcribe_with_state(
-        &mut streaming_state,
-        &samples,
-        move |_percent| {
-            std::hint::black_box(&probe);
-            PROGRESS_CALLS.fetch_add(1, Ordering::SeqCst);
-            if PROGRESS_CALLBACK_DROPPED.load(Ordering::SeqCst) {
-                PROGRESS_AFTER_DROP.store(true, Ordering::SeqCst);
-            }
-        },
-    )
-    .expect("Streaming-style Metal transcription must complete");
     assert!(
         PROGRESS_CALLS.load(Ordering::SeqCst) > 0,
         "the real Whisper decode did not invoke its progress callback"

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 const CAF_HEADER_LEN: u64 = 68;
 const DATA_CHUNK_SIZE_OFFSET: u64 = 56;
 const PCM_BYTES_PER_SAMPLE: u64 = 2;
+const READ_BLOCK_SAMPLES: usize = 48_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecorderAudioMetadata {
@@ -22,12 +23,6 @@ pub struct RecorderAudioMetadata {
     pub frames: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecorderAudio {
-    pub metadata: RecorderAudioMetadata,
-    pub samples: Vec<i16>,
-}
-
 pub struct RecorderAudioWriter {
     final_path: PathBuf,
     partial_path: PathBuf,
@@ -35,13 +30,19 @@ pub struct RecorderAudioWriter {
     sample_rate: u32,
     frames: u64,
     unsynced_samples: u64,
-    checkpoint_count: u64,
 }
 
 impl RecorderAudioWriter {
     pub fn partial_path_for(final_path: &Path) -> PathBuf {
         let mut value = final_path.as_os_str().to_os_string();
         value.push(".partial");
+        PathBuf::from(value)
+    }
+
+    /// Scratch name for a continuation copy. Never the only copy of anything.
+    pub fn copying_path_for(final_path: &Path) -> PathBuf {
+        let mut value = final_path.as_os_str().to_os_string();
+        value.push(".copying");
         PathBuf::from(value)
     }
 
@@ -69,7 +70,6 @@ impl RecorderAudioWriter {
             sample_rate,
             frames: 0,
             unsynced_samples: 0,
-            checkpoint_count: 1,
         })
     }
 
@@ -97,12 +97,17 @@ impl RecorderAudioWriter {
                 metadata.sample_rate
             )));
         }
+        // `.partial` must never hold less than the final: recovery promotes it.
+        let copying_path = Self::copying_path_for(final_path);
+        if copying_path.exists() {
+            std::fs::remove_file(&copying_path)?;
+        }
         let mut partial = OpenOptions::new()
             .create_new(true)
             .read(true)
             .write(true)
-            .open(&partial_path)?;
-        let copied = (|| -> Result<u64> {
+            .open(&copying_path)?;
+        let copied = (|| -> Result<()> {
             write_header(&mut partial, sample_rate, -1)?;
             let copied = std::io::copy(&mut source.take(pcm_bytes), &mut partial)?;
             if copied != pcm_bytes {
@@ -112,11 +117,12 @@ impl RecorderAudioWriter {
             }
             partial.flush()?;
             partial.sync_data()?;
-            Ok(copied)
+            std::fs::rename(&copying_path, &partial_path)?;
+            Ok(())
         })();
         if let Err(error) = copied {
             drop(partial);
-            let _ = std::fs::remove_file(&partial_path);
+            let _ = std::fs::remove_file(&copying_path);
             return Err(error);
         }
 
@@ -127,7 +133,6 @@ impl RecorderAudioWriter {
             sample_rate,
             frames: metadata.frames,
             unsynced_samples: 0,
-            checkpoint_count: 1,
         })
     }
 
@@ -169,12 +174,7 @@ impl RecorderAudioWriter {
         self.file_mut()?.flush()?;
         self.file_mut()?.sync_data()?;
         self.unsynced_samples = 0;
-        self.checkpoint_count = self.checkpoint_count.saturating_add(1);
         Ok(())
-    }
-
-    pub fn checkpoint_count(&self) -> u64 {
-        self.checkpoint_count
     }
 
     pub fn unsynced_samples(&self) -> u64 {
@@ -213,6 +213,10 @@ impl RecorderAudioWriter {
     }
 }
 
+pub(crate) fn ms_to_samples(ms: u64, sample_rate: u32) -> u64 {
+    ms.saturating_mul(u64::from(sample_rate)) / 1_000
+}
+
 fn write_header(file: &mut File, sample_rate: u32, data_chunk_size: i64) -> Result<()> {
     file.write_all(b"caff")?;
     file.write_all(&1_u16.to_be_bytes())?;
@@ -232,16 +236,38 @@ fn write_header(file: &mut File, sample_rate: u32, data_chunk_size: i64) -> Resu
     Ok(())
 }
 
-pub fn read_caf_audio(path: &Path) -> Result<RecorderAudio> {
+/// Hand over the samples from `from_sample` on, about a second at a time, so
+/// an hour-long recording never has to fit in memory.
+pub fn read_caf_samples(
+    path: &Path,
+    from_sample: u64,
+    mut handle: impl FnMut(&[f32]) -> Result<()>,
+) -> Result<()> {
     let mut file = File::open(path)?;
-    let (metadata, pcm_bytes) = inspect_caf(&mut file, false)?;
-    let mut bytes = vec![0_u8; pcm_bytes as usize];
-    file.read_exact(&mut bytes)?;
-    let samples = bytes
-        .chunks_exact(2)
-        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
-        .collect::<Vec<_>>();
-    Ok(RecorderAudio { metadata, samples })
+    let (metadata, _) = inspect_caf(&mut file, false)?;
+    let mut remaining = metadata.frames.saturating_sub(from_sample);
+    if remaining == 0 {
+        return Ok(());
+    }
+    file.seek(SeekFrom::Start(
+        CAF_HEADER_LEN + from_sample * PCM_BYTES_PER_SAMPLE,
+    ))?;
+    let mut bytes = vec![0_u8; READ_BLOCK_SAMPLES * PCM_BYTES_PER_SAMPLE as usize];
+    let mut samples = Vec::with_capacity(READ_BLOCK_SAMPLES);
+    while remaining > 0 {
+        let take = remaining.min(READ_BLOCK_SAMPLES as u64) as usize;
+        let block = &mut bytes[..take * PCM_BYTES_PER_SAMPLE as usize];
+        file.read_exact(block)?;
+        samples.clear();
+        samples.extend(
+            block
+                .chunks_exact(2)
+                .map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_768.0),
+        );
+        handle(&samples)?;
+        remaining -= take as u64;
+    }
+    Ok(())
 }
 
 pub fn read_caf_metadata(path: &Path) -> Result<RecorderAudioMetadata> {
@@ -367,7 +393,7 @@ pub fn finalize_partial_caf(final_path: &Path) -> Result<PathBuf> {
     file.seek(SeekFrom::Start(0))?;
     let _ = inspect_caf(&mut file, true)?;
     let len = file.metadata()?.len();
-    if len < CAF_HEADER_LEN || (len - CAF_HEADER_LEN) % PCM_BYTES_PER_SAMPLE != 0 {
+    if len < CAF_HEADER_LEN || !(len - CAF_HEADER_LEN).is_multiple_of(PCM_BYTES_PER_SAMPLE) {
         return Err(AppError::Audio(
             "interrupted Recorder CAF is truncated".into(),
         ));
@@ -388,10 +414,39 @@ pub fn finalize_partial_caf(final_path: &Path) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{read_caf_audio, RecorderAudioWriter};
+    use super::{read_caf_metadata, read_caf_samples, RecorderAudioWriter, READ_BLOCK_SAMPLES};
     use std::fs;
     use std::path::Path;
     use tempfile::TempDir;
+
+    fn samples_from(path: &Path, from_sample: u64) -> Vec<f32> {
+        let mut samples = Vec::new();
+        read_caf_samples(path, from_sample, |block| {
+            samples.extend_from_slice(block);
+            Ok(())
+        })
+        .unwrap();
+        samples
+    }
+
+    #[test]
+    fn reading_starts_at_the_requested_sample_and_crosses_block_borders() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("blocks.caf");
+        let written = (0..READ_BLOCK_SAMPLES as u32 * 2 + 7)
+            .map(|index| (index % 1_000) as f32 / 1_024.0)
+            .collect::<Vec<_>>();
+        completed_caf(&path, 48_000, &written);
+
+        assert_eq!(samples_from(&path, 0), written);
+        assert_eq!(samples_from(&path, 5), written[5..]);
+        assert_eq!(
+            samples_from(&path, READ_BLOCK_SAMPLES as u64 + 1),
+            written[READ_BLOCK_SAMPLES + 1..]
+        );
+        assert!(samples_from(&path, written.len() as u64).is_empty());
+        assert!(samples_from(&path, u64::MAX).is_empty());
+    }
 
     fn completed_caf(path: &Path, sample_rate: u32, samples: &[f32]) {
         let mut writer = RecorderAudioWriter::create(path, sample_rate).unwrap();
@@ -410,14 +465,14 @@ mod tests {
         writer.append_f32(&[-0.25; 2_400]).unwrap();
 
         assert_eq!(fs::read(&final_path).unwrap(), original_bytes);
-        assert_eq!(read_caf_audio(&final_path).unwrap().samples.len(), 4_800);
+        assert_eq!(samples_from(&final_path, 0).len(), 4_800);
 
         writer.finalize().unwrap();
 
-        let combined = read_caf_audio(&final_path).unwrap();
-        assert_eq!(combined.metadata.frames, 7_200);
-        assert_eq!(&combined.samples[..4_800], &[8_192; 4_800]);
-        assert_eq!(&combined.samples[4_800..], &[-8_192; 2_400]);
+        assert_eq!(read_caf_metadata(&final_path).unwrap().frames, 7_200);
+        let combined = samples_from(&final_path, 0);
+        assert_eq!(&combined[..4_800], &[0.25; 4_800]);
+        assert_eq!(&combined[4_800..], &[-0.25; 2_400]);
         assert!(!RecorderAudioWriter::partial_path_for(&final_path).exists());
     }
 
@@ -447,6 +502,6 @@ mod tests {
         assert!(writer.append_f32(&[-0.5; 480]).is_err());
 
         assert_eq!(fs::read(&final_path).unwrap(), original_bytes);
-        assert_eq!(read_caf_audio(&final_path).unwrap().samples, &[16_384; 480]);
+        assert_eq!(samples_from(&final_path, 0), [0.5; 480]);
     }
 }

@@ -69,6 +69,7 @@ vi.mock("./ipc", () => ({
   revertStreamingPrettify: revertPrettifyMock,
   translateStreamingWindow: vi.fn(),
   listStreamingTranslations: vi.fn(async () => []),
+  onModelsChanged: vi.fn(async () => () => {}),
   setStreamingTranslationEnabled: vi.fn(),
   setStreamingTranslationTargetLanguage: vi.fn(),
   onStreamingWindow: vi.fn(async (handler: Handler<unknown>) => {
@@ -290,7 +291,7 @@ describe("StreamingView — prettify", () => {
       });
       await screen.findByRole("button", { name: "Cancel Prettify" });
       expect(container.querySelector(".diff-del")).not.toBeNull();
-      await waitFor(() => expect(status).toHaveTextContent("Ready"));
+      await waitFor(() => expect(status).toHaveTextContent("Finished"));
 
       await user.click(acceptButton);
 
@@ -544,6 +545,36 @@ describe("StreamingView — prettify", () => {
 
       expect(ipc.startStreamingSession).toHaveBeenCalledWith(1);
       expect(status).not.toHaveTextContent("Prettify Failed");
+    });
+
+    it("replaces the accepted text with the transcript once a resumed meeting goes on", async () => {
+      vi.mocked(ipc.listStreamingSessions).mockResolvedValue([SESSION_A]);
+      vi.mocked(ipc.openStreamingSession).mockResolvedValue(
+        openedSession({
+          windows: ONE_WINDOW,
+          prettified_text: "Hello there, cleaned.",
+          mfu: MFU,
+        }),
+      );
+      render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+      await screen.findByText("Hello there, cleaned.");
+      expect(screen.queryByText(/continued after this MFU/)).toBeNull();
+
+      act(() =>
+        windowHandler?.({
+          ...ONE_WINDOW[0],
+          session_id: 1,
+          window_index: 1,
+          start_ms: 7000,
+          end_ms: 14000,
+          text: "second part",
+        }),
+      );
+
+      expect(screen.queryByText("Hello there, cleaned.")).toBeNull();
+      expect(screen.getByText(/second part/)).toBeInTheDocument();
+      expect(screen.getByText("Discussed Q3 roadmap.")).toBeInTheDocument();
+      expect(screen.getByText(/continued after this MFU/)).toBeInTheDocument();
     });
 
     // S-8: delete clears Prettify Failed

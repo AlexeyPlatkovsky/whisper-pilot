@@ -1,13 +1,18 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
+import type { RefObject } from "react";
 import type { RecorderSession } from "./ipc";
 import { formatDuration } from "./format";
 import { Icon } from "./Icon";
 
 export function RecorderInfoBar({
   active,
+  audioRef,
+  onPlayed,
   onExportWav,
 }: {
   active: RecorderSession | null;
+  audioRef: RefObject<HTMLAudioElement | null>;
+  onPlayed: () => void;
   onExportWav: () => void;
 }) {
   const audioPath =
@@ -25,6 +30,9 @@ export function RecorderInfoBar({
         {audioPath && (
           <div className="recorder-audio-tools">
             <audio
+              ref={audioRef}
+              onTimeUpdate={onPlayed}
+              onPause={onPlayed}
               className="recorder-audio wp-audio-player--header"
               aria-label="Recording playback"
               controls

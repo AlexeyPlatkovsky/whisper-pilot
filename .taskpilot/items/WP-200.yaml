@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-200
+title: Live Translation never starts in a meeting that is created by Start
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T13:30:58Z'
+updated_at: '2026-12-23T13:31:01Z'
+parent_id: WP-154
+description: 'Goal: with no meeting open, Rust reports the capture before Start returns; the screen adopts the new meeting and reads its translations, and then Start dropped that state for good, so every phrase stayed Pending for the whole meeting. The only test sent the events in the opposite order. DoD: a test in the real order.'

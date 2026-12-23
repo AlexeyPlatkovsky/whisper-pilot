@@ -44,6 +44,9 @@ pub struct StreamingMfuDto {
     pub action_items: String,
     pub open_questions: String,
     pub participants: String,
+    /// The Meeting was resumed after this MFU was crafted.
+    #[serde(default)]
+    pub outdated: bool,
 }
 
 /// One persisted window translation (WP-93; one row per window rather than
@@ -113,12 +116,14 @@ pub fn open_streaming_session(
             outcome_ok: w.outcome_ok,
         })
         .collect();
+    let outdated = store.mfu_is_outdated(id)?;
     let mfu = store.get_mfu(id)?.map(|n| StreamingMfuDto {
         summary: n.summary,
         decisions: n.decisions,
         action_items: n.action_items,
         open_questions: n.open_questions,
         participants: n.participants,
+        outdated,
     });
     let prettified_text = store.get_prettified(id)?;
     Ok(StreamingSessionDto {
@@ -176,7 +181,17 @@ pub fn rename_streaming_session(
 }
 
 pub fn delete_streaming_session(app_support_dir: &Path, id: StreamingSessionId) -> Result<()> {
-    StreamingStore::open(app_support_dir)?.delete_session(id)
+    let store = StreamingStore::open(app_support_dir)?;
+    // Deleting cascades the windows capture is still appending to.
+    if store
+        .get_session(id)?
+        .is_some_and(|session| session.status == streaming_store::status::ACTIVE)
+    {
+        return Err(AppError::Capture(
+            "stop the Meeting before deleting it".into(),
+        ));
+    }
+    store.delete_session(id)
 }
 
 pub fn clear_streaming_session(
@@ -185,6 +200,21 @@ pub fn clear_streaming_session(
 ) -> Result<StreamingSessionDto> {
     StreamingStore::open(app_support_dir)?.clear_session_content(id)?;
     open_streaming_session(app_support_dir, id)
+}
+
+pub fn update_streaming_mfu(
+    app_support_dir: &Path,
+    session_id: StreamingSessionId,
+    mfu: StreamingMfuDto,
+) -> Result<()> {
+    StreamingStore::open(app_support_dir)?.update_mfu(&streaming_store::StreamingMfu {
+        session_id,
+        summary: mfu.summary,
+        decisions: mfu.decisions,
+        action_items: mfu.action_items,
+        open_questions: mfu.open_questions,
+        participants: mfu.participants,
+    })
 }
 
 /// Create a new, stopped session record without beginning audio capture.
@@ -296,42 +326,12 @@ pub fn ensure_translation_request_is_valid(
     Ok(())
 }
 
-/// Runs `translate` (production: `llm::translate_paragraph` bound to the
-/// resolved model path; tests: a fake) and persists the result — the part
-/// of `translate_streaming_window` that needs the shared LLM. Injected so
-/// this (including its "write no row on failure" guarantee) is exercisable
-/// without a real model or Tauri `AppHandle`. `context` (WP-100) passes
-/// through to `translate` unchanged as ephemeral prompt context — never
-/// itself persisted.
+/// Translates one phrase and stores the result. The model is injected, and
+/// `context` only helps it. The switch and the source are checked again after
+/// it: when the user turned translation off or changed the text meanwhile, the
+/// result is dropped.
 #[allow(clippy::too_many_arguments)]
 pub fn translate_and_store(
-    app_support_dir: &Path,
-    session_id: StreamingSessionId,
-    window_index: i64,
-    target_language: &str,
-    text: &str,
-    context: Option<&str>,
-    now_ms: i64,
-    translate: impl FnOnce(&str, &str, Option<&str>) -> Result<String>,
-) -> Result<String> {
-    translate_and_store_after_check(
-        app_support_dir,
-        session_id,
-        window_index,
-        target_language,
-        text,
-        context,
-        now_ms,
-        translate,
-        || Ok(()),
-    )
-}
-
-/// Production translation path: after inference, re-check the persisted
-/// toggle and source window before writing. This makes a UI cancellation or
-/// a revised source authoritative even when inference was already running.
-#[allow(clippy::too_many_arguments)]
-pub fn translate_and_store_if_current(
     app_support_dir: &Path,
     session_id: StreamingSessionId,
     window_index: i64,
@@ -348,7 +348,7 @@ pub fn translate_and_store_if_current(
         ));
     }
     let translated = translate(text, target_language, context)?;
-    let saved = store.upsert_translation_if_current(&streaming_store::StreamingTranslation {
+    let saved = store.upsert_translation(&streaming_store::StreamingTranslation {
         session_id,
         window_index,
         target_language: target_language.to_string(),
@@ -361,34 +361,6 @@ pub fn translate_and_store_if_current(
             "translation was cancelled or its source changed before it could be saved".to_string(),
         ));
     }
-    Ok(translated)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn translate_and_store_after_check(
-    app_support_dir: &Path,
-    session_id: StreamingSessionId,
-    window_index: i64,
-    target_language: &str,
-    text: &str,
-    context: Option<&str>,
-    now_ms: i64,
-    translate: impl FnOnce(&str, &str, Option<&str>) -> Result<String>,
-    post_inference_check: impl FnOnce() -> Result<()>,
-) -> Result<String> {
-    let translated = translate(text, target_language, context)?;
-    post_inference_check()?;
-
-    let store = StreamingStore::open(app_support_dir)?;
-    store.upsert_translation(&streaming_store::StreamingTranslation {
-        session_id,
-        window_index,
-        target_language: target_language.to_string(),
-        source_text: text.to_string(),
-        translated_text: translated.clone(),
-        updated_at_ms: now_ms,
-    })?;
-
     Ok(translated)
 }
 

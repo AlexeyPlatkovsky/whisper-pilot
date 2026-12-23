@@ -473,7 +473,7 @@
 .wp-status-color-warning {
   margin: 0;
   font-size: var(--wp-font-size-sm);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .wp-status-color-popover-actions {
@@ -506,8 +506,7 @@
 }
 
 .settings-content button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: #fff;
 }
-

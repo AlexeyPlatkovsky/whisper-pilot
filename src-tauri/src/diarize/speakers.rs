@@ -131,24 +131,18 @@ pub fn assign_speaker_ids(segments: &mut [transcribe::Segment], turns: &[Speaker
 
 /// Apply the outcome of a spawned diarization task to `segments`: on
 /// success, assign speaker ids; on any failure (erroring, panicking, or
-/// cancelled) log a warning and leave `segments` speaker-less — diarization
+/// cancelled) return a warning and leave `segments` speaker-less — diarization
 /// failure must never be treated as a transcription failure.
-///
-/// A fallback warning (the other embedding model was retried after a crash)
-/// still assigns speakers — it's informational, not a failure signal.
 pub fn apply_diarization_outcome(
     segments: &mut [transcribe::Segment],
-    outcome: std::result::Result<
-        (Result<Vec<SpeakerTurn>>, Option<String>),
-        tokio::task::JoinError,
-    >,
+    outcome: std::result::Result<Result<Vec<SpeakerTurn>>, tokio::task::JoinError>,
 ) -> Option<String> {
     match outcome {
-        Ok((Ok(turns), fallback_warning)) => {
+        Ok(Ok(turns)) => {
             assign_speaker_ids(segments, &turns);
-            fallback_warning
+            None
         }
-        Ok((Err(e), _fallback_warning)) => {
+        Ok(Err(e)) => {
             log::warn!("diarization unavailable, returning speaker-less segments: {e}");
             Some(format!("Speaker identification is unavailable: {e}"))
         }
@@ -325,44 +319,10 @@ mod tests {
         let mut segments = [transcript_segment(0, 1_000)];
         let turns = vec![speaker_turn(0, 1_000, 3)];
 
-        let warning = apply_diarization_outcome(&mut segments, Ok((Ok(turns), None)));
+        let warning = apply_diarization_outcome(&mut segments, Ok(Ok(turns)));
 
         assert_eq!(segments[0].speaker_id, Some(3));
         assert_eq!(warning, None);
-    }
-
-    #[tokio::test]
-    async fn apply_diarization_outcome_assigns_speakers_and_returns_the_fallback_warning() {
-        let mut segments = [transcript_segment(0, 1_000)];
-        let turns = vec![speaker_turn(0, 1_000, 3)];
-        let fallback = "used CAM++ because TitaNet-large failed on this recording".to_string();
-
-        let warning = apply_diarization_outcome(
-            &mut segments,
-            Ok((Ok(turns.clone()), Some(fallback.clone()))),
-        );
-
-        assert_eq!(segments[0].speaker_id, Some(3));
-        assert_eq!(warning, Some(fallback));
-    }
-
-    #[tokio::test]
-    async fn apply_diarization_outcome_leaves_segments_untouched_and_returns_a_warning_on_diarization_asset_error(
-    ) {
-        let mut segments = [transcript_segment(0, 1_000)];
-
-        let warning = apply_diarization_outcome(
-            &mut segments,
-            Ok((
-                Err(AppError::DiarizationAsset(
-                    "models not downloaded".to_string(),
-                )),
-                None,
-            )),
-        );
-
-        assert_eq!(segments[0].speaker_id, None);
-        assert!(warning.is_some());
     }
 
     #[tokio::test]
@@ -372,10 +332,7 @@ mod tests {
 
         let warning = apply_diarization_outcome(
             &mut segments,
-            Ok((
-                Err(AppError::Diarization("engine exploded".to_string())),
-                None,
-            )),
+            Ok(Err(AppError::Diarization("engine exploded".to_string()))),
         );
 
         assert_eq!(segments[0].speaker_id, None);

@@ -192,12 +192,12 @@ fn repeated_real_jobs_measure_the_cached_model_speedup() {
     let runtime = whisperpilot_lib::llm::LlmRuntime::default();
 
     let started = std::time::Instant::now();
-    let first = whisperpilot_lib::llm::generate_mfu(&runtime, &path, transcript)
+    let first = whisperpilot_lib::llm::generate_mfu(&runtime, transcript, || Ok(path.clone()))
         .expect("first real MFU generation succeeds");
     let first_elapsed = started.elapsed();
 
     let started = std::time::Instant::now();
-    let second = whisperpilot_lib::llm::generate_mfu(&runtime, &path, transcript)
+    let second = whisperpilot_lib::llm::generate_mfu(&runtime, transcript, || Ok(path.clone()))
         .expect("second real MFU generation succeeds");
     let second_elapsed = started.elapsed();
 
@@ -226,10 +226,10 @@ fn pinned_model_passes_multilingual_translation_polish_and_mfu_smoke() {
     let started = std::time::Instant::now();
     let into_english = whisperpilot_lib::llm::translate_paragraph(
         &runtime,
-        &path,
         "Алексей отправит build WP-129 в 15:30, бюджет 42 USD.",
         "en",
         None,
+        || Ok(path.clone()),
     )
     .expect("Russian to English translation");
     for protected in ["WP-129", "15:30", "42"] {
@@ -241,10 +241,10 @@ fn pinned_model_passes_multilingual_translation_polish_and_mfu_smoke() {
 
     let scientific = whisperpilot_lib::llm::translate_paragraph(
         &runtime,
-        &path,
         "Проблема существования и гладкости уравнений Навье-Стокса оставалась открытой.",
         "en",
         None,
+        || Ok(path.clone()),
     )
     .expect("cross-script hyphenated scientific name translates");
     let scientific_lower = scientific.to_lowercase();
@@ -255,10 +255,10 @@ fn pinned_model_passes_multilingual_translation_polish_and_mfu_smoke() {
 
     let into_russian = whisperpilot_lib::llm::translate_paragraph(
         &runtime,
-        &path,
         "Sam will publish build WP-129 at 15:30 with budget 42 USD.",
         "ru",
         Some("The release was approved."),
+        || Ok(path.clone()),
     )
     .expect("English to Russian translation");
     for protected in ["WP-129", "15:30", "42"] {
@@ -270,8 +270,8 @@ fn pinned_model_passes_multilingual_translation_polish_and_mfu_smoke() {
 
     let polished = whisperpilot_lib::llm::prettify_transcript(
         &runtime,
-        &path,
         "Ну, ну, Alex, отправь build WP-129 в 15:30, budget 42 USD.",
+        || Ok(path.clone()),
     )
     .expect("mixed-language Recorder polish");
     for protected in ["Alex", "WP-129", "15:30", "42", "USD"] {
@@ -283,15 +283,16 @@ fn pinned_model_passes_multilingual_translation_polish_and_mfu_smoke() {
 
     let mfu = whisperpilot_lib::llm::generate_mfu(
         &runtime,
-        &path,
         "Алексей: Релиз WP-129 approved. Sam: Я отправлю build 42 в 15:30.",
+        || Ok(path.clone()),
     )
     .expect("mixed-language MFU schema");
     assert!(!mfu.summary.is_empty());
     assert!(!mfu.action_items.is_empty());
     let long_transcript = "Алексей: Релиз WP-129 approved. Sam: Я отправлю build 42 в 15:30. Morgan: Keep API_v2 unchanged and budget at 42 USD.\n".repeat(40);
-    let long_mfu = whisperpilot_lib::llm::generate_mfu(&runtime, &path, &long_transcript)
-        .expect("representative long mixed-language MFU schema");
+    let long_mfu =
+        whisperpilot_lib::llm::generate_mfu(&runtime, &long_transcript, || Ok(path.clone()))
+            .expect("representative long mixed-language MFU schema");
     assert!(!long_mfu.summary.is_empty());
     assert!(!long_mfu.action_items.is_empty());
     eprintln!(

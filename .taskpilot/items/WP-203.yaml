@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-203
+title: A failed capture worker leaves its capture stuck or its text silently incomplete
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T13:37:01Z'
+updated_at: '2026-12-23T13:37:04Z'
+parent_id: WP-154
+description: 'Goal: a panic in the worker freed the model but left the capture active, so nothing could be recorded until a restart; live audio that the decoder missed was only logged, so with a failed quality pass a recording with holes counted as completed; storage that failed at the start was not tried again at the end. DoD: tests, docs.'

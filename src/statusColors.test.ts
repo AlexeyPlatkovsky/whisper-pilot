@@ -7,6 +7,7 @@ import {
   meetsWcagAA,
   parseStatusColors,
   serializeStatusColors,
+  shownStatusColor,
   STATUS_COLOR_SPECS,
   statusColorVar,
 } from "./statusColors";
@@ -105,17 +106,24 @@ describe("parseStatusColors", () => {
 });
 
 describe("applyStatusColors", () => {
-  it("writes one CSS custom property per status to the document root", () => {
-    const colors = { ...DEFAULT_STATUS_COLORS, ready: "#112233" };
-
-    applyStatusColors(colors);
-
-    const style = document.documentElement.style;
+  it("sets only the colors that the user chose and leaves the rest to the theme", () => {
+    const { style } = document.documentElement;
+    applyStatusColors({ ...DEFAULT_STATUS_COLORS, ready: "#112233" });
     expect(style.getPropertyValue("--status-color-ready")).toBe("#112233");
-    expect(style.getPropertyValue("--status-color-error")).toBe("#B82B2F");
-    expect(style.getPropertyValue("--status-color-prettify-failed")).toBe(
-      "#B82B2F",
-    );
+    expect(style.getPropertyValue("--status-color-error")).toBe("");
+
+    applyStatusColors(DEFAULT_STATUS_COLORS);
+    expect(style.getPropertyValue("--status-color-ready")).toBe("");
+  });
+
+  it("names the color that is on the screen", () => {
+    const { style } = document.documentElement;
+    expect(shownStatusColor("ready", DEFAULT_STATUS_COLORS)).toBe("#5A7684");
+
+    // What the dark theme makes of it.
+    style.setProperty("--status-color-ready", " #7e97a0");
+    expect(shownStatusColor("ready", DEFAULT_STATUS_COLORS)).toBe("#7E97A0");
+    style.removeProperty("--status-color-ready");
   });
 });
 

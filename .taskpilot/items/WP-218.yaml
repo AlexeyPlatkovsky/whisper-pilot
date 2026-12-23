@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-218
+title: Prettify proposals and failures get lost or go stale
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T13:59:02Z'
+updated_at: '2026-12-23T13:59:05Z'
+parent_id: WP-154
+description: 'Goal: a waiting proposal vanished with a change of mode or with a Prettify of another meeting, and could hide speech that came while another meeting was open; the reason of a job that failed elsewhere was lost; Prettify could start while a recording was being continued. DoD: outcomes kept by item in App, a proposal only over the text it was made from, tests, docs.'

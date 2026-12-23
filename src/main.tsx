@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { App } from "./App";
 import { RecorderCaption } from "./RecorderCaption";
 import { RecorderBubble } from "./RecorderBubble";
+import { SettingsRecoveryNotice } from "./SettingsRecoveryNotice";
 import "./tokens.css";
 import "./styles.css";
 
@@ -20,7 +21,10 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     ) : isRecorderCaption ? (
       <RecorderCaption />
     ) : (
-      <App />
+      <>
+        <App />
+        <SettingsRecoveryNotice />
+      </>
     )}
   </React.StrictMode>,
 );

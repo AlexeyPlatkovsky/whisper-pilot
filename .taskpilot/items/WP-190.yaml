@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-190
+title: Give transcribing, recording and playing different icons
+priority: low
+type: task
+status: done
+created_at: '2026-12-23T12:56:48Z'
+updated_at: '2026-12-23T12:56:51Z'
+parent_id: WP-154
+description: 'Goal: the same play sign meant transcribe a file, start or continue a recording. Transcribe shows captions, Start of a live capture shows a record sign, and a completed recording says Continue. DoD: tests and docs.'

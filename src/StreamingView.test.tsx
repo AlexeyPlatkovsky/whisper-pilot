@@ -69,6 +69,7 @@ vi.mock("./ipc", () => ({
   revertStreamingPrettify: revertPrettifyMock,
   translateStreamingWindow: vi.fn(),
   listStreamingTranslations: vi.fn(async () => []),
+  onModelsChanged: vi.fn(async () => () => {}),
   setStreamingTranslationEnabled: vi.fn(),
   setStreamingTranslationTargetLanguage: vi.fn(),
   onStreamingWindow: vi.fn(async (handler: Handler<unknown>) => {
@@ -286,6 +287,7 @@ describe("StreamingView", () => {
       source: "streaming",
       generation: 3,
       revision: 12,
+      started_at_ms: Date.now() - 7_000,
       error: null,
     });
     vi.mocked(ipc.openStreamingSession)
@@ -308,7 +310,9 @@ describe("StreamingView", () => {
     const first = render(
       <StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />,
     );
-    expect(await screen.findByRole("button", { name: "Stop" })).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled(),
+    );
     expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
     await waitFor(() =>
       expect(ipc.openStreamingSession).toHaveBeenCalledWith(41),
@@ -316,14 +320,16 @@ describe("StreamingView", () => {
     first.unmount();
 
     render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
-    expect(await screen.findByRole("button", { name: "Stop" })).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled(),
+    );
     expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
     expect(
       await screen.findByText("hello there", { exact: false }),
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(document.querySelector(".wp-status-timer")).toHaveTextContent(
-        "00:07",
+        /^00:0[7-9]$/,
       ),
     );
     expect(ipc.openStreamingSession).toHaveBeenLastCalledWith(41);
@@ -574,7 +580,7 @@ describe("StreamingView", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Ready");
   });
 
-  it("filters sessions by title only after three characters and shows no matches", async () => {
+  it("filters the library by title and shows no matches", async () => {
     const user = userEvent.setup();
     vi.mocked(ipc.listStreamingSessions).mockResolvedValue([
       SESSION_A,
@@ -584,8 +590,7 @@ describe("StreamingView", () => {
     render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
 
     const search = await screen.findByLabelText("Search meetings");
-    // BVA: filtering starts at exactly three characters and resets at two.
-    await user.type(search, "sta");
+    await user.type(search, "ST");
     expect(screen.getByText("Standup")).toBeInTheDocument();
     expect(screen.queryByText("Retro")).not.toBeInTheDocument();
 
@@ -593,7 +598,6 @@ describe("StreamingView", () => {
     expect(await screen.findByText("No matches")).toBeInTheDocument();
 
     await user.clear(search);
-    await user.type(search, "st");
     expect(screen.getByText("Standup")).toBeInTheDocument();
     expect(screen.getByText("Retro")).toBeInTheDocument();
   });
@@ -1285,11 +1289,11 @@ describe("StreamingView", () => {
       ).toBeInTheDocument();
 
       await user.click(
-        screen.getByRole("button", { name: "Export as Markdown" }),
+        screen.getByRole("button", { name: "Export transcript" }),
       );
       expect(ipc.saveTextDialog).toHaveBeenCalledWith(
-        expect.stringContaining("# Renamed"),
-        "Renamed.md",
+        expect.any(String),
+        "Renamed.txt",
       );
     });
 

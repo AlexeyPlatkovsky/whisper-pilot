@@ -61,19 +61,14 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
   const [section, setSection] = useState<SectionId>("ai-models");
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
-  const openerRef = useRef<HTMLElement | null>(
-    document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null,
-  );
-  const hasOpener =
-    openerRef.current !== null && openerRef.current !== document.body;
+  const [opener] = useState(() => document.activeElement);
 
   useEffect(() => {
     return () => {
-      if (hasOpener) openerRef.current?.focus();
+      if (opener instanceof HTMLElement && opener !== document.body)
+        opener.focus();
     };
-  }, [hasOpener]);
+  }, [opener]);
 
   useEffect(() => {
     function handleWindowEscape(event: KeyboardEvent) {
@@ -93,9 +88,7 @@ export function SettingsScreen({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", handleWindowEscape);
   }, [onClose]);
 
-  useLayoutEffect(() => {
-    if (hasOpener) closeRef.current?.focus();
-  }, [hasOpener]);
+  useLayoutEffect(() => closeRef.current?.focus(), []);
 
   const active = SECTIONS.find((s) => s.id === section)!;
 

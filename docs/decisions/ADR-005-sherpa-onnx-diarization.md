@@ -1,6 +1,6 @@
 # ADR-005: sherpa-onnx for speaker diarization
 
-- **Status:** partially superseded by ADR-013 (child-process isolation) and WP-62 (direct segmentation and Rust clustering; sherpa embedding extraction remains)
+- **Status:** superseded by ADR-024
 - **Date:** 2026-07-21
 - **Deciders:** Alexey Platkovsky
 

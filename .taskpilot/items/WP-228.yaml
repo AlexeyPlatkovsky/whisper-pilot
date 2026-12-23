@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-228
+title: Findings of the review of the engine change
+priority: low
+type: task
+status: done
+created_at: '2026-12-23T15:17:17Z'
+updated_at: '2026-12-23T15:17:20Z'
+parent_id: WP-154
+description: 'Goal: comments, docs, CI and the pinned revision match the code. DoD: every finding fixed or answered.'

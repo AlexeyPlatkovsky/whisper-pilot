@@ -23,8 +23,7 @@ fn delete_database_failure_leaves_a_retryable_delete_failed_session() {
         .expect("mark recording completed");
     std::fs::write(&session.audio_path, b"test audio").expect("create audio artifact");
     store
-        .connection()
-        .expect("acquire test connection")
+        .connection
         .execute_batch(
             "CREATE TRIGGER reject_recorder_delete
          BEFORE DELETE ON recorder_sessions
@@ -52,11 +51,10 @@ fn startup_removes_committed_delete_quarantine_without_a_session_row() {
         let quarantine = super::clear_quarantine_path(&session.audio_path);
         std::fs::rename(&session.audio_path, &quarantine).expect("simulate committed deletion");
         store
-            .connection()
-            .expect("acquire test connection")
+            .connection
             .execute_batch("BEGIN IMMEDIATE;")
             .expect("begin simulated delete transaction");
-        let connection = store.connection().expect("acquire test connection");
+        let connection = &store.connection;
         connection
             .execute(
                 "INSERT INTO recorder_cleanup_tombstones (quarantine_path) VALUES (?1)",
@@ -82,8 +80,7 @@ fn startup_removes_committed_delete_quarantine_without_a_session_row() {
         "a committed deletion must not leave recorder-owned audio behind"
     );
     let tombstones: i64 = reconciled
-        .connection()
-        .expect("acquire reconciled connection")
+        .connection
         .query_row(
             "SELECT COUNT(*) FROM recorder_cleanup_tombstones",
             [],
@@ -116,8 +113,7 @@ fn startup_never_follows_a_tombstone_outside_recordings() {
     {
         let store = RecorderStore::open_runtime(app_dir.path()).expect("open recorder store");
         store
-            .connection()
-            .expect("acquire test connection")
+            .connection
             .execute(
                 "INSERT INTO recorder_cleanup_tombstones (quarantine_path) VALUES (?1)",
                 rusqlite::params![unrelated.to_string_lossy()],
@@ -130,4 +126,30 @@ fn startup_never_follows_a_tombstone_outside_recordings() {
         unrelated.exists(),
         "cleanup must not follow paths outside recordings"
     );
+}
+
+#[test]
+fn a_start_cancelled_by_stop_can_still_be_rolled_back() {
+    let app_dir = tempfile::tempdir().expect("temporary app support directory");
+    let store = RecorderStore::open_runtime(app_dir.path()).expect("open recorder store");
+
+    // Stop marks the row `finalizing` before the cancelled start notices.
+    let fresh = store.create_session(new_session()).expect("create");
+    store.mark_finalizing(fresh.id).expect("stop");
+    store.discard_failed_start(fresh.id).expect("discard");
+    assert!(store.get_session(fresh.id).unwrap().is_none());
+
+    let draft = store.create_session(new_session()).expect("create draft");
+    store.mark_finalizing(draft.id).expect("stop");
+    store
+        .restore_draft_after_failed_start(draft.id)
+        .expect("draft");
+
+    let continued = store.create_session(new_session()).expect("create");
+    store.mark_finalizing(continued.id).expect("stop");
+    store
+        .restore_completed_after_failed_resume(continued.id)
+        .expect("continuation");
+    let status = store.get_session(continued.id).unwrap().unwrap().status;
+    assert_eq!(status, RecorderStatus::Completed);
 }

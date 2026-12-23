@@ -44,6 +44,30 @@ pub(crate) fn clear_streaming_session(
     streaming::clear_streaming_session(&app_data_dir(&app)?, id)
 }
 
+/// Save the user's correction of one phrase of a stopped Meeting.
+#[tauri::command]
+pub(crate) fn update_streaming_window(
+    app: tauri::AppHandle,
+    id: i64,
+    window_index: i64,
+    text: String,
+) -> Result<()> {
+    streaming_store::StreamingStore::open(&app_data_dir(&app)?)?.update_window_text(
+        id,
+        window_index,
+        &text,
+    )
+}
+
+#[tauri::command]
+pub(crate) fn update_streaming_mfu(
+    app: tauri::AppHandle,
+    id: i64,
+    mfu: streaming::StreamingMfuDto,
+) -> Result<()> {
+    streaming::update_streaming_mfu(&app_data_dir(&app)?, id, mfu)
+}
+
 /// All persisted window translations for one session and target language.
 #[tauri::command]
 pub(crate) fn list_streaming_translations(
@@ -95,4 +119,15 @@ pub(crate) fn set_streaming_translation_target_language(
         session_id,
         &target_language,
     )
+}
+
+/// At launch no Meeting can be running, so one that still says so was cut off
+/// by a quit or a crash. A failure here must not keep the app from starting.
+pub(crate) fn reconcile_interrupted_meetings(app: &tauri::AppHandle) {
+    let result = app_data_dir(app).and_then(|dir| {
+        crate::streaming_store::StreamingStore::open(&dir)?.stop_interrupted_sessions()
+    });
+    if let Err(error) = result {
+        log::error!("Interrupted Meeting reconciliation failed: {error}");
+    }
 }

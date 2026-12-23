@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -197,6 +198,43 @@ test("rejects a staged deletion from the required agent inventory", () => {
     const result = run(root, true);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /code-reviewer\.toml: required agent is missing/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const vendored = ".agents/skills/vendored/SKILL.md";
+const vendoredText = `---\nname: vendored\ndescription: ${"long ".repeat(40)}\n---\n`;
+
+function withVendored(text, lockedText = text) {
+  const root = fixture(agent());
+  mkdirSync(join(root, ".agents/skills/vendored"), { recursive: true });
+  writeFileSync(join(root, vendored), text);
+  const sha256 = createHash("sha256").update(lockedText).digest("hex");
+  writeFileSync(
+    join(root, ".agentkit-lock.json"),
+    JSON.stringify({ files: { [vendored]: { sha256 } } }),
+  );
+  return root;
+}
+
+test("skips unchanged agentkit-managed files in both modes", () => {
+  const root = withVendored(vendoredText);
+  try {
+    assert.equal(run(root).status, 0);
+    assert.equal(spawnSync("git", ["add", "."], { cwd: root }).status, 0);
+    assert.equal(run(root, true).status, 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("lints an agentkit-managed file once it is edited locally", () => {
+  const root = withVendored(`${vendoredText}edited\n`, vendoredText);
+  try {
+    const result = run(root);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /vendored\/SKILL\.md:3/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

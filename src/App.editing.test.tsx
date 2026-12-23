@@ -1,6 +1,7 @@
 import { mockCreateIpc } from "./test/ipcMock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -17,6 +18,7 @@ import {
   transcribeResult,
   waitForAddFileEnabled,
   chooseAndTranscribe,
+  confirmReplace,
   resetAppMocks,
 } from "./test/appTestHarness";
 
@@ -25,9 +27,9 @@ vi.mock("./ipc", () => mockCreateIpc());
 beforeEach(resetAppMocks);
 
 const DIARIZATION_DOWNLOADED = {
-  id: "diarization-campplus",
+  id: "pyannote-wespeaker",
   task: "diarization",
-  label: "CAM++",
+  label: "Pyannote 3.0 + WeSpeaker",
   downloaded: true,
   size_bytes: 1,
   recommended: false,
@@ -206,7 +208,7 @@ describe("App — diarize speakers", () => {
     vi.mocked(ipc.getSettings).mockResolvedValue({
       theme: "system",
       ui_language: "en",
-      active_model_diarization: "campplus",
+      active_model_diarization: "pyannote-wespeaker",
       export_file_type: "plain_text",
     });
     render(<App />);
@@ -242,6 +244,27 @@ describe("App — diarize speakers", () => {
 
     expect(ipc.diarizeMeeting).toHaveBeenCalledWith(100);
     await screen.findByText("Speaker 2");
+  });
+
+  it("saves a just-typed correction before diarizing", async () => {
+    const user = userEvent.setup();
+    const diarizeButton = await transcribeWithDiarizationActive(user);
+    await waitFor(() => expect(diarizeButton).not.toBeDisabled());
+    vi.mocked(ipc.diarizeMeeting).mockResolvedValue({
+      meeting: transcribedMeeting([HELLO_SEGMENT]),
+    });
+    vi.mocked(ipc.updateSegment).mockResolvedValue(
+      transcribedMeeting([HELLO_SEGMENT]),
+    );
+    await user.type(screen.getByDisplayValue("Hello"), " there");
+
+    await user.click(diarizeButton);
+
+    await waitFor(() => expect(ipc.diarizeMeeting).toHaveBeenCalled());
+    expect(ipc.updateSegment).toHaveBeenCalledWith(100, 0, "Hello there");
+    expect(
+      vi.mocked(ipc.updateSegment).mock.invocationCallOrder[0],
+    ).toBeLessThan(vi.mocked(ipc.diarizeMeeting).mock.invocationCallOrder[0]);
   });
 
   it("shows a warning when standalone diarization completes in degraded mode", async () => {
@@ -585,10 +608,14 @@ describe("App — speaker rename", () => {
     await user.type(input, "Alice{Enter}");
     expect(screen.getAllByText("Alice")).toHaveLength(2);
 
-    // Remove the file, then load a new, unrelated transcript whose first
-    // segment happens to reuse speaker_id 3 - it must show the default
-    // label, not the previous transcript's "Alice" rename.
-    await user.click(screen.getByRole("button", { name: "Remove file" }));
+    // Load a new, unrelated transcript whose first segment happens to reuse
+    // speaker_id 3 - it must show the default label, not the previous
+    // transcript's "Alice" rename.
+    await user.click(screen.getByRole("button", { name: "Choose file" }));
+    await confirmReplace(user);
+    await waitFor(() =>
+      expect(screen.queryByText("Hi")).not.toBeInTheDocument(),
+    );
     vi.mocked(ipc.transcribeMeeting).mockResolvedValue(
       transcribeResult(
         transcribedMeeting([
@@ -601,5 +628,125 @@ describe("App — speaker rename", () => {
 
     expect(screen.queryByText("Alice")).not.toBeInTheDocument();
     expect(screen.getByText("Speaker 4")).toBeInTheDocument();
+  });
+});
+
+describe("App — speaker names", () => {
+  const meeting = (id: number, title: string) => ({
+    ...transcribedMeeting([{ ...HELLO_SEGMENT, speaker_id: 3 }]),
+    id,
+    title,
+    created_at_ms: 10 - id,
+  });
+  const library = [meeting(1, "First meeting"), meeting(2, "Second meeting")];
+
+  it("come with the meeting and are shown only there", async () => {
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    vi.mocked(ipc.listMeetings).mockResolvedValue(library);
+    vi.mocked(ipc.openMeeting).mockImplementation(async (id) => ({
+      ...library[id - 1],
+      ...(id === 1 && { speaker_names: { 3: "Anna" } }),
+    }));
+    render(<App />);
+    await screen.findByRole("button", { name: "Rename Anna" });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open Second meeting" }),
+    );
+
+    await screen.findByRole("button", { name: "Rename Speaker 4" });
+  });
+
+  it("keep the previous name and say why when saving fails", async () => {
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    vi.mocked(ipc.listMeetings).mockResolvedValue(library);
+    vi.mocked(ipc.openMeeting).mockResolvedValue(library[0]);
+    vi.mocked(ipc.nameSpeaker).mockRejectedValue(new Error("disk full"));
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Rename Speaker 4" }),
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Rename Speaker 4" }),
+      " Anna{Enter}",
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+    expect(ipc.nameSpeaker).toHaveBeenCalledWith(1, 3, "Speaker 4 Anna");
+    expect(screen.getByText("Speaker 4")).toBeInTheDocument();
+  });
+});
+
+describe("App — MFU fields", () => {
+  it("names every editable MFU section", async () => {
+    const meeting = {
+      ...transcribedMeeting([HELLO_SEGMENT]),
+      mfu: {
+        meeting_id: 100,
+        summary: "",
+        decisions: "",
+        action_items: "",
+        open_questions: "",
+        participants: "",
+      },
+    };
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    vi.mocked(ipc.listMeetings).mockResolvedValue([meeting]);
+    vi.mocked(ipc.openMeeting).mockResolvedValue(meeting);
+    render(<App />);
+
+    for (const name of [
+      "Summary",
+      "Decisions",
+      "Action Items",
+      "Open Questions",
+      "Participants",
+    ]) {
+      expect(await screen.findByRole("textbox", { name })).toBeInTheDocument();
+    }
+  });
+});
+
+describe("App — switching away while edits are being saved", () => {
+  const meeting = (id: number, title: string, text: string) => ({
+    ...transcribedMeeting([{ ...HELLO_SEGMENT, text }]),
+    id,
+    title,
+    created_at_ms: 10 - id,
+  });
+  const library = [
+    meeting(1, "First meeting", "Hello"),
+    meeting(2, "Second meeting", "Other words"),
+  ];
+
+  it("does not blank the transcript of the meeting opened next", async () => {
+    vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
+    vi.mocked(ipc.listMeetings).mockResolvedValue(library);
+    vi.mocked(ipc.openMeeting).mockImplementation(async (id) => ({
+      ...library[id - 1],
+    }));
+    let finishSave!: () => void;
+    vi.mocked(ipc.updateSegment).mockReturnValue(
+      new Promise((resolve) => {
+        finishSave = () => resolve(library[0]);
+      }),
+    );
+    vi.mocked(ipc.transcribeMeeting).mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    render(<App />);
+    await activateHelloEditor(user);
+    await user.type(screen.getByDisplayValue("Hello"), " there");
+    await user.click(screen.getByRole("button", { name: "Transcribe" }));
+    await confirmReplace(user);
+
+    await user.click(
+      screen.getByRole("button", { name: "Open Second meeting" }),
+    );
+    await screen.findByText("Other words");
+    await act(async () => finishSave());
+
+    expect(screen.getByText("Other words")).toBeInTheDocument();
   });
 });

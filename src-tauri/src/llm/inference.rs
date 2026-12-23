@@ -1,6 +1,10 @@
-use super::policy::first_complete_json_object;
+use super::policy::MFU_GRAMMAR;
 use super::runtime::{LoadedLlmModel, CTX_SIZE, N_BATCH};
 use super::*;
+use llama_cpp_2::context::LlamaContext;
+use llama_cpp_2::token::data::LlamaTokenData;
+use llama_cpp_2::token::data_array::LlamaTokenDataArray;
+use llama_cpp_2::token::LlamaToken;
 
 struct ChatPrompt<'a> {
     system: &'a str,
@@ -22,12 +26,12 @@ fn parse_chatml_prompt(prompt: &str) -> Option<ChatPrompt<'_>> {
     })
 }
 
-fn prepare_prompt(loaded: &LoadedLlmModel, raw: &str) -> Result<(String, AddBos)> {
+fn prepare_prompt(loaded: &LoadedLlmModel, raw: &str) -> Result<(String, bool)> {
     let Some(spec) = loaded.spec else {
-        return Ok((raw.to_string(), AddBos::Always));
+        return Ok((raw.to_string(), true));
     };
     let Some(chat) = parse_chatml_prompt(raw) else {
-        return Ok((raw.to_string(), AddBos::Always));
+        return Ok((raw.to_string(), true));
     };
     if spec.chat_template == "gemma4-canonical-no-think" {
         let mut prompt = format!(
@@ -42,7 +46,7 @@ fn prepare_prompt(loaded: &LoadedLlmModel, raw: &str) -> Result<(String, AddBos)
             .unwrap_or(chat.assistant_prefill.trim_start())
             .trim_start();
         prompt.push_str(prefill);
-        return Ok((prompt, AddBos::Always));
+        return Ok((prompt, true));
     }
     let template = if spec.chat_template == "embedded" {
         loaded
@@ -87,23 +91,55 @@ fn prepare_prompt(loaded: &LoadedLlmModel, raw: &str) -> Result<(String, AddBos)
     if spec.template_family != "gemma" {
         prompt.push_str(chat.assistant_prefill.trim_start());
     }
-    let add_bos = if spec.template_family == "gemma" {
-        AddBos::Always
-    } else {
-        AddBos::Never
-    };
+    let add_bos = spec.template_family == "gemma";
     Ok((prompt, add_bos))
 }
 
-fn sampler_for(spec: Option<&LlmModelSpec>) -> LlamaSampler {
-    match spec {
-        Some(spec) if spec.temperature > 0.0 => LlamaSampler::chain_simple([
-            LlamaSampler::top_k(spec.top_k),
-            LlamaSampler::top_p(spec.top_p, 1),
-            LlamaSampler::temp(spec.temperature),
-            LlamaSampler::dist(0x5750_4c54),
-        ]),
-        _ => LlamaSampler::greedy(),
+struct AnswerSampler {
+    chain: LlamaSampler,
+    grammar: Option<LlamaSampler>,
+}
+
+impl AnswerSampler {
+    fn new(loaded: &LoadedLlmModel, kind: LlmJobKind) -> Result<Self> {
+        let chain = match loaded.spec {
+            Some(spec) if spec.temperature > 0.0 => LlamaSampler::chain_simple([
+                LlamaSampler::top_k(spec.top_k),
+                LlamaSampler::top_p(spec.top_p, 1),
+                LlamaSampler::temp(spec.temperature),
+                LlamaSampler::dist(0x5750_4c54),
+            ]),
+            _ => LlamaSampler::greedy(),
+        };
+        let grammar = (kind == LlmJobKind::Mfu)
+            .then(|| LlamaSampler::grammar(&loaded.model, MFU_GRAMMAR, "root"))
+            .transpose()
+            .map_err(|error| AppError::Llm(format!("MFU grammar: {error}")))?;
+        Ok(Self { chain, grammar })
+    }
+
+    /// Checking the whole vocabulary against a grammar takes longer than the
+    /// decode itself, so that happens only when the model's own choice breaks it.
+    fn next(&mut self, ctx: &LlamaContext<'_>, index: i32) -> Result<LlamaToken> {
+        let choice = self.chain.sample(ctx, index);
+        let Some(grammar) = self.grammar.as_mut() else {
+            return Ok(choice);
+        };
+        let mut checked =
+            LlamaTokenDataArray::new(vec![LlamaTokenData::new(choice, 1.0, 0.0)], false);
+        checked.apply_sampler(grammar);
+        let token = if checked.data[0].logit().is_finite() {
+            choice
+        } else {
+            let mut candidates = ctx.token_data_array_ith(index);
+            candidates.apply_sampler(grammar);
+            candidates.apply_sampler(&mut self.chain);
+            candidates
+                .selected_token()
+                .ok_or_else(|| AppError::Llm("no token fits the MFU grammar".into()))?
+        };
+        grammar.accept(token);
+        Ok(token)
     }
 }
 
@@ -129,8 +165,8 @@ pub(crate) fn run_inference_with_model(
 
     let tokens_list = loaded
         .model
-        .str_to_token(&prompt, add_bos)
-        .map_err(|e| AppError::Llm(format!("tokenize: {e}")))?;
+        .vocab()
+        .tokenize(prompt.as_bytes(), add_bos, true);
 
     run_with_token_preflight(
         tokens_list.len(),
@@ -162,30 +198,25 @@ pub(crate) fn run_inference_with_model(
     }
 
     let mut decoder = encoding_rs::UTF_8.new_decoder();
-    let mut sampler = sampler_for(loaded.spec);
+    let mut sampler = AnswerSampler::new(loaded, kind)?;
     let mut output = String::new();
+    let mut finished = false;
 
     while n_cur - (total as i32) < max_new_tokens {
-        let token = sampler.sample(&ctx, batch.n_tokens() - 1);
+        let token = sampler.next(&ctx, batch.n_tokens() - 1)?;
 
-        sampler.accept(token);
-
-        if loaded.model.is_eog_token(token) {
+        if loaded.model.vocab().is_eog(token) {
+            finished = true;
             break;
         }
 
-        match loaded.model.token_to_piece(token, &mut decoder, true, None) {
-            Ok(piece) => output.push_str(&piece),
-            Err(e) => return Err(AppError::Llm(format!("token to piece: {e}"))),
-        }
+        output.push_str(&token_text(&loaded.model, token, &mut decoder));
 
-        if matches!(kind, LlmJobKind::Mfu) && first_complete_json_object(&output).is_some() {
-            break;
-        }
         if ["<|im_end|>", "<end_of_turn>", "<|endoftext|>"]
             .iter()
             .any(|stop| output.contains(stop))
         {
+            finished = true;
             break;
         }
 
@@ -200,5 +231,18 @@ pub(crate) fn run_inference_with_model(
             .map_err(|e| AppError::Llm(format!("decode: {e}")))?;
     }
 
+    finished_output(output, finished)
+}
+
+/// An answer the token limit cut short would pass for complete: a shortened
+/// Prettify suggestion still looks like a transcript.
+pub(super) fn finished_output(output: String, finished: bool) -> Result<String> {
+    if !finished {
+        return Err(AppError::Llm(
+            "the local model did not finish within its output limit, so the partial result \
+             was discarded"
+                .into(),
+        ));
+    }
     Ok(output)
 }

@@ -1,39 +1,38 @@
 import type {
-  MeetingMfu,
   Segment,
   StreamingTranslationTargetLanguage,
   StreamingWindow,
 } from "./ipc";
+import { saveTextDialog } from "./ipc";
+import { formatTime } from "./format";
+import type { MfuText } from "./MfuPanel";
 import {
   paragraphTranslatedText,
   plainTranscript,
   type TranslationEntry,
 } from "./streamingText";
+import { subtitles, type Cue } from "./subtitles";
 
-export type ExportFileType = "plain_text" | "markdown";
+/** The formats offered in Settings, for all three modes. */
+export const EXPORT_FILE_TYPES = [
+  { value: "plain_text", label: "Plain text (.txt)", extension: "txt" },
+  { value: "markdown", label: "Markdown (.md)", extension: "md" },
+  { value: "srt", label: "Subtitles (.srt)", extension: "srt" },
+  { value: "vtt", label: "Web subtitles (.vtt)", extension: "vtt" },
+] as const;
 
-function formatTimestamp(ms: number): string {
-  const total = Math.floor(ms / 1000);
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${s.toString().padStart(2, "0")}`;
+export type ExportFileType = (typeof EXPORT_FILE_TYPES)[number]["value"];
+
+export interface ExportDocument {
+  title: string;
+  /** The transcript as the screen shows it. */
+  text: string;
+  mfu?: MfuText | null;
+  /** The transcript with its times; subtitles are made of it. */
+  cues: Cue[];
 }
 
-/** Today's existing rendering — transcript only, no MFU, no headers. */
-export function renderPlainText(
-  segments: Segment[],
-  resolveSpeakerLabel: (id: number) => string,
-): string {
-  return segments
-    .map((s) =>
-      s.speaker_id !== undefined
-        ? `${resolveSpeakerLabel(s.speaker_id)}: ${s.text}`
-        : s.text,
-    )
-    .join("\n");
-}
-
-const MFU_SECTIONS: { heading: string; field: keyof MeetingMfu }[] = [
+const MFU_SECTIONS: { heading: string; field: keyof MfuText }[] = [
   { heading: "Summary", field: "summary" },
   { heading: "Decisions", field: "decisions" },
   { heading: "Action Items", field: "action_items" },
@@ -41,60 +40,78 @@ const MFU_SECTIONS: { heading: string; field: keyof MeetingMfu }[] = [
   { heading: "Participants", field: "participants" },
 ];
 
-/** Transcript and (when present) MFU, Markdown-formatted (WP-15): headers,
- * bold speaker labels, and bracketed m:ss timestamps. */
-export function renderMarkdown(
-  segments: Segment[],
-  mfu: MeetingMfu | null,
-  resolveSpeakerLabel: (id: number) => string,
+function markdown({ title, text, mfu }: ExportDocument): string {
+  const sections = MFU_SECTIONS.flatMap(({ heading, field }) =>
+    mfu?.[field] ? [`### ${heading}`, mfu[field]] : [],
+  );
+  const followUp = sections.length > 0 ? ["## MFU", ...sections] : [];
+  return `${[`# ${title}`, text, ...followUp].join("\n\n")}\n`;
+}
+
+export function exportContent(
+  type: ExportFileType,
+  document: ExportDocument,
 ): string {
-  const lines: string[] = ["# Transcript", ""];
-  for (const s of segments) {
-    const timestamp = `[${formatTimestamp(s.start_ms)}]`;
-    lines.push(
-      s.speaker_id !== undefined
-        ? `**${resolveSpeakerLabel(s.speaker_id)}** ${timestamp}: ${s.text}`
-        : `${timestamp} ${s.text}`,
-    );
+  switch (type) {
+    case "plain_text":
+      return document.text;
+    case "markdown":
+      return markdown(document);
+    case "srt":
+    case "vtt":
+      return subtitles(type, document.cues);
   }
-
-  if (mfu) {
-    lines.push("", "## MFU");
-    for (const { heading, field } of MFU_SECTIONS) {
-      const value = mfu[field];
-      if (typeof value === "string" && value) {
-        lines.push("", `### ${heading}`, "", value);
-      }
-    }
-  }
-
-  return lines.join("\n");
 }
 
-/** Renders a meeting for export/copy according to the selected file type —
- * the single place both the file-save and header-copy actions call, so they
- * can never drift apart (WP-15). */
-export function renderForExport(
-  fileType: ExportFileType,
-  segments: Segment[],
-  mfu: MeetingMfu | null,
-  resolveSpeakerLabel: (id: number) => string,
+/** The clipboard takes the text to read: subtitles are only useful in a file. */
+export function copyContent(
+  type: ExportFileType,
+  document: ExportDocument,
 ): string {
-  return fileType === "markdown"
-    ? renderMarkdown(segments, mfu, resolveSpeakerLabel)
-    : renderPlainText(segments, resolveSpeakerLabel);
+  const isSubtitles = type === "srt" || type === "vtt";
+  return exportContent(isSubtitles ? "plain_text" : type, document);
 }
 
-export function exportFileExtension(fileType: ExportFileType): string {
-  return fileType === "markdown" ? "md" : "txt";
+export function exportFileName(title: string, type: ExportFileType): string {
+  // Everything that a file name cannot hold; letters of any language stay.
+  const name = title
+    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[. ]+|[. ]+$/g, "");
+  const { extension } = EXPORT_FILE_TYPES.find((item) => item.value === type)!;
+  return `${name || "transcript"}.${extension}`;
 }
 
-// --- WP-94: Streaming Copy/Export paired original+translation rendering ---
-// Scoped to Streaming only — Meeting's export above is untouched. Kept
-// decoupled from StreamingView's component state (a narrow structural type
-// instead of importing its TranslationEntry) so the renderer is unit-
-// testable without rendering; StreamingView.tsx's translations Map is
-// already structurally compatible and is passed straight through.
+export function saveExport(
+  type: ExportFileType,
+  document: ExportDocument,
+  name = document.title,
+): Promise<string | null> {
+  return saveTextDialog(
+    exportContent(type, document),
+    exportFileName(name, type),
+  );
+}
+
+/** A Transcription's text: a line for each block, with its speaker. */
+export function transcriptionText(
+  type: ExportFileType,
+  segments: Segment[],
+  speakerLabel: (id: number) => string,
+): string {
+  const isMarkdown = type === "markdown";
+  return segments
+    .map(({ start_ms, text, speaker_id }) => {
+      const time = `[${formatTime(start_ms)}]`;
+      if (speaker_id === undefined)
+        return isMarkdown ? `${time} ${text}` : text;
+      const speaker = speakerLabel(speaker_id);
+      return isMarkdown
+        ? `**${speaker}** ${time}: ${text}`
+        : `${speaker}: ${text}`;
+    })
+    .join(isMarkdown ? "\n\n" : "\n");
+}
 
 /** Display names for the translation target languages — the single source
  * for the Streaming select, the split grid's target-column header, and the
@@ -107,40 +124,24 @@ export const STREAMING_TARGET_LANGUAGE_NAMES: Record<
   ru: "Русский",
 };
 
-/** One paragraph as shown on the Streaming screen — its windows, in
- * on-screen order (WP-103: translation is keyed per window, not per
- * paragraph, so this is what `renderStreamingPaired` needs to independently
- * derive both the paragraph's original text and its translated text). */
-export type StreamingExportParagraph = StreamingWindow[];
-
-/** Whether Copy/Export should switch into the paired original+translation
- * rendering at all — true once at least one window has a translation entry.
- * False (Live Translation off, or on with nothing recorded yet) means
- * Copy/Export stay on today's single-column rendering, unchanged (WP-94). */
-export function hasStreamingTranslations(
-  translations: Map<number, TranslationEntry>,
-): boolean {
-  return translations.size > 0;
-}
-
-/**
- * Pairs each paragraph's original text with its translation for Streaming's
- * Copy/Export (WP-94, per-window since WP-103), in on-screen order.
- * "Export what the screen shows" — each translated block comes from
- * `streamingText.ts`'s `paragraphTranslatedText`, so a partially-translated
- * paragraph shows real text for its finished windows and a placeholder only
- * for the unfinished tail, and the two sides never drift out of count.
- */
-export function renderStreamingPaired(
-  paragraphs: StreamingExportParagraph[],
-  translations: Map<number, TranslationEntry>,
-  targetLanguage: StreamingTranslationTargetLanguage,
+/** A Meeting's text: paragraphs as on the screen, or, while Live Translation
+ * is on, each one followed by its translation. */
+export function meetingText(
+  paragraphs: StreamingWindow[][],
+  translation: {
+    entries: Map<number, TranslationEntry>;
+    language: StreamingTranslationTargetLanguage;
+  } | null,
 ): string {
-  const targetLabel = STREAMING_TARGET_LANGUAGE_NAMES[targetLanguage];
-  const blocks = paragraphs.map((windows) => {
-    const sourceText = plainTranscript(windows);
-    const translatedText = paragraphTranslatedText(windows, translations);
-    return `Original:\n${sourceText}\n\n${targetLabel}:\n${translatedText}`;
-  });
-  return blocks.join("\n\n");
+  return paragraphs
+    .map((windows) => {
+      const original = plainTranscript(windows);
+      if (!translation) return original;
+      const { entries, language } = translation;
+      const translated = paragraphTranslatedText(windows, entries);
+      const name = STREAMING_TARGET_LANGUAGE_NAMES[language];
+      return `Original:\n${original}\n\n${name}:\n${translated}`;
+    })
+    .filter(Boolean)
+    .join("\n\n");
 }

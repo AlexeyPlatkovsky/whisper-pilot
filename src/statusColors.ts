@@ -1,13 +1,11 @@
-// Single source of truth for the user-configurable status colors (WP-88).
-// The 15 current semantic statuses across Meeting and Streaming each get one
-// opaque color; the built-in mapping below is the default and the Reset-all
-// target. Colors reach every status surface (header widgets, sidebar dots,
-// spinners) as `--status-color-*` custom properties, consumed by the
-// `.wp-status--*` classes in styles.css.
+// The colours of the statuses that the user can change in Settings. They reach
+// the screen as `--status-color-*` properties, used by the `.wp-status--*`
+// classes in styles/base.css.
 
 export interface StatusColorSpec {
   key: StatusColorKey;
   label: string;
+  /** Stands for the theme's own colour, which differs in the dark theme. */
   defaultColor: string;
 }
 
@@ -87,15 +85,24 @@ export function serializeStatusColors(colors: StatusColorMap): string {
   return JSON.stringify(ordered);
 }
 
-/** Push every status color into the document root, switching all visible
- * status surfaces at once. */
+/** Shows `colors` on every status at once. */
 export function applyStatusColors(colors: StatusColorMap): void {
-  for (const spec of SPECS) {
-    document.documentElement.style.setProperty(
-      statusColorVar(spec.key),
-      colors[spec.key],
-    );
+  const { style } = document.documentElement;
+  for (const { key, defaultColor } of SPECS) {
+    if (colors[key] === defaultColor) style.removeProperty(statusColorVar(key));
+    else style.setProperty(statusColorVar(key), colors[key]);
   }
+}
+
+/** The colour of a status as it is on the screen now. */
+export function shownStatusColor(
+  key: StatusColorKey,
+  colors: StatusColorMap,
+): string {
+  const shown = getComputedStyle(document.documentElement)
+    .getPropertyValue(statusColorVar(key))
+    .trim();
+  return isValidHexColor(shown) ? shown.toUpperCase() : colors[key];
 }
 
 // WCAG 2.x relative luminance and contrast ratio, for the picker's low-

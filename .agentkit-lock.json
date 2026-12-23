@@ -1,0 +1,195 @@
+{
+  "version": 1,
+  "kitVersion": "2.0.4",
+  "providers": [
+    "claude",
+    "codex"
+  ],
+  "items": [
+    "soft-dev",
+    "work-with-git",
+    "handoff"
+  ],
+  "files": {
+    ".claude/skills/soft-delegation/SKILL.md": {
+      "sha256": "b54734f6eeaaf56c9eee28de5e0c6b0394cb7c02dedc092f21b19a5b94ce28fe",
+      "item": "soft-dev",
+      "provider": "claude"
+    },
+    ".claude/skills/soft-delegation/references/cost.md": {
+      "sha256": "34b663256915d24f76a97b1d1af4170f73843529f6db12508ce643d2ba01ec84",
+      "item": "soft-dev",
+      "provider": "claude"
+    },
+    ".claude/skills/soft-delegation/references/launcher.md": {
+      "sha256": "cadef431ca3662688b968bd4fe4cb8c35499567278427ea6b17dfafea4226d5d",
+      "item": "soft-dev",
+      "provider": "claude"
+    },
+    ".claude/skills/soft-delegation/scripts/delegate.py": {
+      "sha256": "bc25a3fd117704bf215553b234c5a7eeeb6210d54e28044882796acf467e4e55",
+      "item": "soft-dev",
+      "provider": "claude"
+    },
+    ".agents/skills/soft-delegation/SKILL.md": {
+      "sha256": "b54734f6eeaaf56c9eee28de5e0c6b0394cb7c02dedc092f21b19a5b94ce28fe",
+      "item": "soft-dev",
+      "provider": "codex"
+    },
+    ".agents/skills/soft-delegation/references/cost.md": {
+      "sha256": "34b663256915d24f76a97b1d1af4170f73843529f6db12508ce643d2ba01ec84",
+      "item": "soft-dev",
+      "provider": "codex"
+    },
+    ".agents/skills/soft-delegation/references/launcher.md": {
+      "sha256": "24e677a57b6697a237248b3e1f41709345edf64a54fc3b60a5240e631249d107",
+      "item": "soft-dev",
+      "provider": "codex"
+    },
+    ".agents/skills/soft-delegation/scripts/delegate.py": {
+      "sha256": "bc25a3fd117704bf215553b234c5a7eeeb6210d54e28044882796acf467e4e55",
+      "item": "soft-dev",
+      "provider": "codex"
+    },
+    ".claude/skills/soft-dev-setup/SKILL.md": {
+      "sha256": "09265df0c42fb16f7c4639350863429699a5a618f3744742174846869bad3196",
+      "item": "soft-dev",
+      "provider": "claude"
+    },
+    ".claude/skills/soft-dev-setup/scripts/setup.mjs": {
+      "sha256": "3ff7dc8bad905555f791c9ae4da85cb8deab3a2b22d890afb7373fea5ef75aba",
+      "item": "soft-dev",
+      "provider": "claude"
+    },
+    ".agents/skills/soft-dev-setup/SKILL.md": {
+      "sha256": "cbcb0f328d69599fa012c4f9ceadbf5d465d5eeb50a8b87d545a9f29fdfad3b6",
+      "item": "soft-dev",
+      "provider": "codex"
+    },
+    ".agents/skills/soft-dev-setup/scripts/setup.mjs": {
+      "sha256": "3ff7dc8bad905555f791c9ae4da85cb8deab3a2b22d890afb7373fea5ef75aba",
+      "item": "soft-dev",
+      "provider": "codex"
+    },
+    ".claude/agents/soft-dev-executor.md": {
+      "sha256": "4f0b90dda382e84882590adb186acd501048b26c1c704d3dc68da8ee99fc50e2",
+      "item": "soft-dev",
+      "provider": "claude"
+    },
+    ".codex/agents/soft-dev-executor.toml": {
+      "sha256": "d19ffcb795680ed650374fdaedb1c14948602dbdcfb86ba73405e9f6b8bbcc8c",
+      "item": "soft-dev",
+      "provider": "codex"
+    },
+    ".claude/agents/soft-dev-reviewer.md": {
+      "sha256": "311b500ed702cc6e940f8a6f29906827549020e2a0dc20d4b746cc1118a0eb51",
+      "item": "soft-dev",
+      "provider": "claude"
+    },
+    ".codex/agents/soft-dev-reviewer.toml": {
+      "sha256": "d19bf576c21b54daf4785ec2f3f1c89b04b0a51ce5263cbf57773df313c1df27",
+      "item": "soft-dev",
+      "provider": "codex"
+    },
+    ".claude/agents/soft-dev-worker.md": {
+      "sha256": "41677cbc7e3c02c32dea0a58d048483bee61520233a979bc2771443d58bf9129",
+      "item": "soft-dev",
+      "provider": "claude"
+    },
+    ".codex/agents/soft-dev-worker.toml": {
+      "sha256": "ecd1eada610404c92118f34d2ee2f4eabb5c12f016285c065d454c814f35d9d6",
+      "item": "soft-dev",
+      "provider": "codex"
+    },
+    ".claude/skills/test-writer/SKILL.md": {
+      "sha256": "2b90e28301e672f25e08609fb07fd93a10b8896c66c4ea51b47a6b099f0e1e5a",
+      "item": "soft-dev",
+      "provider": "claude"
+    },
+    ".agents/skills/test-writer/SKILL.md": {
+      "sha256": "2b90e28301e672f25e08609fb07fd93a10b8896c66c4ea51b47a6b099f0e1e5a",
+      "item": "soft-dev",
+      "provider": "codex"
+    },
+    ".claude/skills/test-review/SKILL.md": {
+      "sha256": "e2556d6a8cbde980a95ac7bae7cb56aff3b9ad3ad92fd158eeabcab8f398da73",
+      "item": "soft-dev",
+      "provider": "claude"
+    },
+    ".agents/skills/test-review/SKILL.md": {
+      "sha256": "e2556d6a8cbde980a95ac7bae7cb56aff3b9ad3ad92fd158eeabcab8f398da73",
+      "item": "soft-dev",
+      "provider": "codex"
+    },
+    ".claude/skills/review-code/SKILL.md": {
+      "sha256": "ac140a066fcfb336725d39c017ea91de84629533cd3aba04e60f1ba8cd0716be",
+      "item": "soft-dev",
+      "provider": "claude"
+    },
+    ".agents/skills/review-code/SKILL.md": {
+      "sha256": "ac140a066fcfb336725d39c017ea91de84629533cd3aba04e60f1ba8cd0716be",
+      "item": "soft-dev",
+      "provider": "codex"
+    },
+    ".claude/skills/work-with-git/SKILL.md": {
+      "sha256": "53a917ada013927b24f1a76b1420c6fab3fd31cbf41f0cbbe8382bc653e1049f",
+      "item": "work-with-git",
+      "provider": "claude"
+    },
+    ".agents/skills/work-with-git/SKILL.md": {
+      "sha256": "53a917ada013927b24f1a76b1420c6fab3fd31cbf41f0cbbe8382bc653e1049f",
+      "item": "work-with-git",
+      "provider": "codex"
+    },
+    ".claude/skills/handoff/SKILL.md": {
+      "sha256": "88594c5d53d10a6cb4c7441965eb87b161fb1fbf4e1bd1206aaa0a5a4adce587",
+      "item": "handoff",
+      "provider": "claude"
+    },
+    ".claude/skills/handoff/agents/openai.yaml": {
+      "sha256": "9cde1577540b15233cdeab4b824141381b5266d5eebcd2ff3cf2cdc79444e630",
+      "item": "handoff",
+      "provider": "claude"
+    },
+    ".claude/skills/handoff/assets/template.md": {
+      "sha256": "f4d4149d60ae03da32a2acf49e2ff3adedd9aec4bf1721df63ddf4249b4f2fb6",
+      "item": "handoff",
+      "provider": "claude"
+    },
+    ".claude/skills/handoff/scripts/handoff.py": {
+      "sha256": "1ddffad4801d5603699e17987c4286f0670e253f1c8dab6a03057b513f83cece",
+      "item": "handoff",
+      "provider": "claude"
+    },
+    ".claude/skills/handoff/scripts/test_handoff.py": {
+      "sha256": "74087176963895f113c7f488aa3c6fe585d9b3cd9c70c2309d6a2f7252cd3977",
+      "item": "handoff",
+      "provider": "claude"
+    },
+    ".agents/skills/handoff/SKILL.md": {
+      "sha256": "ea826fdb054245a23f3011558d6d3c3da3c2704e95c0d229c842a1fe7cd3205f",
+      "item": "handoff",
+      "provider": "codex"
+    },
+    ".agents/skills/handoff/agents/openai.yaml": {
+      "sha256": "9cde1577540b15233cdeab4b824141381b5266d5eebcd2ff3cf2cdc79444e630",
+      "item": "handoff",
+      "provider": "codex"
+    },
+    ".agents/skills/handoff/assets/template.md": {
+      "sha256": "f4d4149d60ae03da32a2acf49e2ff3adedd9aec4bf1721df63ddf4249b4f2fb6",
+      "item": "handoff",
+      "provider": "codex"
+    },
+    ".agents/skills/handoff/scripts/handoff.py": {
+      "sha256": "1ddffad4801d5603699e17987c4286f0670e253f1c8dab6a03057b513f83cece",
+      "item": "handoff",
+      "provider": "codex"
+    },
+    ".agents/skills/handoff/scripts/test_handoff.py": {
+      "sha256": "74087176963895f113c7f488aa3c6fe585d9b3cd9c70c2309d6a2f7252cd3977",
+      "item": "handoff",
+      "provider": "codex"
+    }
+  }
+}

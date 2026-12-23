@@ -2,6 +2,7 @@
 //! with progress), and delete downloaded model files.
 
 use crate::error::{AppError, Result};
+use crate::model_claim::ModelUser;
 use crate::models;
 use crate::models::TaskModel;
 use crate::settings;
@@ -19,24 +20,54 @@ pub(crate) fn list_task_models(app: tauri::AppHandle) -> Result<Vec<TaskModel>> 
 /// Download the catalog entry `id`, verifying SHA-256 before marking it
 /// ready. Emits `model_download_progress { id, fraction, stage }` as bytes
 /// arrive and again when the fetched bytes move on to hash verification.
+/// `models_changed` tells every screen about the outcome: the one that asked
+/// may be closed by then.
 #[tauri::command]
 pub(crate) async fn download_model(app: tauri::AppHandle, id: String) -> Result<()> {
-    let dir = app_data_dir(&app)?;
+    let result = download_and_select(&app, &id).await;
+    announce_models(&app, &id, result.as_ref().err());
+    result
+}
+
+async fn download_and_select(app: &tauri::AppHandle, id: &str) -> Result<()> {
+    let dir = app_data_dir(app)?;
     let progress_app = app.clone();
-    let progress_id = id.clone();
-    models::download_model(&dir, &id, move |fraction, stage| {
+    let progress_id = id.to_string();
+    models::download_model(&dir, id, move |fraction, stage| {
         let _ = progress_app.emit(
             "model_download_progress",
             serde_json::json!({ "id": progress_id, "fraction": fraction, "stage": stage }),
         );
     })
-    .await
+    .await?;
+    select_first_llm(&dir, id)
+}
+
+/// The first language model is the one to use; later ones wait to be chosen.
+fn select_first_llm(dir: &std::path::Path, id: &str) -> Result<()> {
+    if is_llm(id) && settings::get_settings(dir).active_model_llm.is_none() {
+        settings::set_setting(dir, "active_model.llm", id)?;
+    }
+    Ok(())
+}
+
+fn is_llm(id: &str) -> bool {
+    models::CATALOG
+        .iter()
+        .any(|entry| entry.id == id && entry.task == "llm")
+}
+
+fn announce_models(app: &tauri::AppHandle, id: &str, error: Option<&AppError>) {
+    let error = error.map(ToString::to_string);
+    let _ = app.emit(
+        "models_changed",
+        serde_json::json!({ "id": id, "error": error }),
+    );
 }
 
 /// Delete catalog entry `id`'s downloaded file(s), returning it to
-/// not-downloaded. If `id` was the currently active diarization variant,
-/// also reverts `active_model.diarization` to "none" so a later
-/// transcription does not fail open against a model no longer on disk.
+/// not-downloaded. Deleting the active speaker model also turns the speaker
+/// detection off, so that a later transcription does not warn about it.
 #[tauri::command]
 pub(crate) async fn delete_model(
     app: tauri::AppHandle,
@@ -44,10 +75,7 @@ pub(crate) async fn delete_model(
     id: String,
 ) -> Result<()> {
     let dir = app_data_dir(&app)?;
-    let is_llm = models::CATALOG
-        .iter()
-        .any(|entry| entry.id == id && entry.task == "llm");
-    if is_llm {
+    if is_llm(&id) {
         let runtime = std::sync::Arc::clone(&state.llm_runtime);
         return tokio::task::spawn_blocking(move || {
             runtime.mutate_selected_model(|| delete_llm_model_under_barrier(&dir, &id))
@@ -56,72 +84,31 @@ pub(crate) async fn delete_model(
         .map_err(|error| AppError::Llm(error.to_string()))?;
     }
 
-    let deleted_asr_engine = crate::asr::spec_by_id(&id).map(|spec| spec.engine);
-    let is_asr = deleted_asr_engine.is_some();
-    let _asr_mutation = if is_asr {
-        Some(state.recorder_asr_mutation.lock().await)
-    } else {
-        None
-    };
-    #[cfg(target_os = "macos")]
-    if asr_delete_is_blocked(
-        is_asr,
-        crate::streaming_session::current_whisper_user(&state.whisper_busy),
-    ) {
-        return Err(AppError::InvalidSetting(
-            "ASR assets cannot be deleted while transcription or capture is active".into(),
-        ));
-    }
+    let is_asr = crate::asr::spec_by_id(&id).is_some();
+    let _claim = is_asr
+        .then(|| state.model_claims.claim(ModelUser::Settings))
+        .transpose()?;
 
-    let settings = settings::get_settings(&dir);
-    let reset_transcription_model = settings.active_model_transcription.as_deref() == Some(&id);
-    let reset_to_whisper = reset_transcription_model && id != crate::asr::DEFAULT_ASR_MODEL_ID;
-    let deletion_result = if reset_to_whisper {
-        delete_selected_asr_under_barrier(&dir, &id)
-    } else {
-        models::delete_model(&dir, &id)
-    };
-    deletion_result?;
-    // A successful ASR deletion must invalidate its already-loaded runtime,
-    // even if that model was not selected when this command started. A stale
-    // Whisper context otherwise lets a deleted model appear usable until the
-    // next launch. Leave the unrelated engine cache alone.
-    match deleted_asr_engine {
-        Some(crate::asr::AsrEngine::Whisper) => *state.model.lock().await = None,
-        #[cfg(target_os = "macos")]
-        Some(crate::asr::AsrEngine::Qwen3Asr) => state.clear_qwen_asr_model().await,
-        #[cfg(not(target_os = "macos"))]
-        Some(crate::asr::AsrEngine::Qwen3Asr) => {}
-        None => {}
-    }
-    if models::delete_clears_active_diarization_variant(&id, &settings.active_model_diarization) {
-        settings::set_setting(&dir, "active_model.diarization", "none")?;
+    delete_and_deselect(&dir, &id)?;
+    // A deleted model must not stay usable until the next launch.
+    if is_asr {
+        state.unload_speech_model().await;
     }
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
-fn asr_delete_is_blocked(
-    is_asr: bool,
-    holder: Option<crate::streaming_session::WhisperUser>,
-) -> bool {
-    is_asr && holder.is_some()
-}
-
-/// Keep the safe Whisper selection after any delete failure. A multi-asset
-/// bundle can fail after an earlier asset was already removed, so restoring
-/// Qwen here could persist a selection that can no longer be loaded.
-fn delete_selected_asr_under_barrier(dir: &std::path::Path, id: &str) -> Result<()> {
-    settings::set_setting(
-        dir,
-        "active_model.transcription",
-        crate::asr::DEFAULT_ASR_MODEL_ID,
-    )?;
-    models::delete_model(dir, id).map_err(|delete_error| {
-        AppError::Io(format!(
-            "ASR deletion failed and the affected selection remains Whisper until the complete bundle is downloaded again: {delete_error}"
-        ))
-    })
+/// Takes the selection back first: a model of several files can lose some of
+/// them before the deletion fails, and is not usable then.
+fn delete_and_deselect(dir: &std::path::Path, id: &str) -> Result<()> {
+    let settings = settings::get_settings(dir);
+    if settings.active_model_transcription.as_deref() == Some(id) {
+        let fallback = crate::asr::DEFAULT_ASR_MODEL_ID;
+        settings::set_setting(dir, "active_model.transcription", fallback)?;
+    }
+    if settings.active_model_diarization == id {
+        settings::set_setting(dir, "active_model.diarization", "none")?;
+    }
+    models::delete_model(dir, id)
 }
 
 /// Called only while the application's selected-model mutation barrier is
@@ -157,6 +144,24 @@ mod tests {
             .find(|entry| entry.task == "llm")
             .expect("LLM catalog entry")
             .id
+    }
+
+    #[test]
+    fn only_the_first_downloaded_llm_selects_itself() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let selected = || settings::get_settings(temp.path()).active_model_llm;
+
+        select_first_llm(temp.path(), crate::asr::DEFAULT_ASR_MODEL_ID).unwrap();
+        assert_eq!(selected(), None);
+        select_first_llm(temp.path(), first_llm_id()).unwrap();
+        assert_eq!(selected().as_deref(), Some(first_llm_id()));
+        let second = models::CATALOG
+            .iter()
+            .rfind(|entry| entry.task == "llm")
+            .expect("another LLM");
+        assert_ne!(second.id, first_llm_id());
+        select_first_llm(temp.path(), second.id).unwrap();
+        assert_eq!(selected().as_deref(), Some(first_llm_id()));
     }
 
     #[test]
@@ -198,74 +203,44 @@ mod tests {
         assert_eq!(settings::get_settings(temp.path()).active_model_llm, None);
     }
 
-    #[test]
-    fn partial_asr_bundle_deletion_keeps_the_safe_whisper_selection() {
-        let temp = tempfile::tempdir().expect("temp dir");
-        let id = crate::asr::QWEN3_ASR_17_GGUF_MODEL_ID;
-        settings::set_setting(temp.path(), "active_model.transcription", id).expect("select Qwen");
-        let paths = models::asset_paths(temp.path(), id).expect("Qwen paths");
-        std::fs::create_dir_all(paths[0].parent().expect("model parent"))
-            .expect("create model dir");
-        std::fs::write(&paths[0], b"weights placeholder").expect("write first asset");
-        std::fs::create_dir_all(&paths[1]).expect("make second asset deletion fail");
+    /// Loses the first file; the second one cannot be removed.
+    fn fail_halfway(dir: &std::path::Path, id: &str) {
+        let paths = models::asset_paths(dir, id).expect("known model");
+        std::fs::create_dir_all(&paths[1]).expect("make the second deletion fail");
+        std::fs::write(&paths[0], b"placeholder").expect("write the first file");
 
-        delete_selected_asr_under_barrier(temp.path(), id)
-            .expect_err("second asset directory must fail remove_file");
+        delete_and_deselect(dir, id).expect_err("a directory is not removed");
 
-        assert!(!paths[0].exists(), "the first asset was already removed");
-        assert_eq!(
-            settings::get_settings(temp.path())
-                .active_model_transcription
-                .as_deref(),
-            Some(crate::asr::DEFAULT_ASR_MODEL_ID)
-        );
+        assert!(!paths[0].exists(), "the first file is gone already");
     }
 
     #[test]
-    fn deleting_qwen_17_resets_the_shared_selection_to_whisper() {
+    fn a_half_deleted_model_is_not_selected_any_more() {
         let temp = tempfile::tempdir().expect("temp dir");
-        let id = crate::asr::QWEN3_ASR_17_GGUF_MODEL_ID;
-        settings::set_setting(temp.path(), "active_model.transcription", id)
-            .expect("select Qwen for all modes");
+        let speech = crate::asr::QWEN3_ASR_17_GGUF_MODEL_ID;
+        let speakers = crate::diarize::DIARIZATION_MODEL_ID;
+        settings::set_setting(temp.path(), "active_model.transcription", speech).unwrap();
+        settings::set_setting(temp.path(), "active_model.diarization", speakers).unwrap();
 
-        delete_selected_asr_under_barrier(temp.path(), id)
-            .expect("delete absent bundle idempotently");
+        fail_halfway(temp.path(), speech);
+        fail_halfway(temp.path(), speakers);
 
         let current = settings::get_settings(temp.path());
         assert_eq!(
             current.active_model_transcription.as_deref(),
             Some(crate::asr::DEFAULT_ASR_MODEL_ID)
         );
+        assert!(!current.finds_speakers());
     }
 
     #[test]
-    fn deleting_each_asr_model_selects_only_its_own_runtime_cache() {
-        assert_eq!(
-            crate::asr::spec_by_id(crate::asr::DEFAULT_ASR_MODEL_ID).map(|spec| spec.engine),
-            Some(crate::asr::AsrEngine::Whisper)
-        );
-        assert_eq!(
-            crate::asr::spec_by_id(crate::asr::QWEN3_ASR_17_GGUF_MODEL_ID).map(|spec| spec.engine),
-            Some(crate::asr::AsrEngine::Qwen3Asr)
-        );
-        assert!(crate::asr::spec_by_id("not-an-asr-model").is_none());
-    }
+    fn deleting_a_model_leaves_the_selection_of_others_alone() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let speakers = crate::diarize::DIARIZATION_MODEL_ID;
+        settings::set_setting(temp.path(), "active_model.diarization", speakers).unwrap();
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn every_active_transcription_pipeline_blocks_asr_delete() {
-        assert!(asr_delete_is_blocked(
-            true,
-            Some(crate::streaming_session::WhisperUser::Recorder)
-        ));
-        assert!(asr_delete_is_blocked(
-            true,
-            Some(crate::streaming_session::WhisperUser::Streaming)
-        ));
-        assert!(asr_delete_is_blocked(
-            true,
-            Some(crate::streaming_session::WhisperUser::Meeting)
-        ));
-        assert!(!asr_delete_is_blocked(true, None));
+        delete_and_deselect(temp.path(), crate::asr::QWEN3_ASR_17_GGUF_MODEL_ID).unwrap();
+
+        assert!(settings::get_settings(temp.path()).finds_speakers());
     }
 }

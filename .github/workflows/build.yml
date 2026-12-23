@@ -15,7 +15,8 @@ jobs:
           node-version: 20
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Same pin as ci.yml.
+      - uses: dtolnay/rust-toolchain@1.97.1
         with:
           targets: aarch64-apple-darwin
 
@@ -23,20 +24,20 @@ jobs:
         with:
           workspaces: src-tauri
 
-      # Same as ci.yml: sherpa-rs-sys downloads native libs into
-      # dirs::cache_dir()/sherpa-rs, outside rust-cache's reach; cache it
-      # separately and force a rebuild on miss so warm rust-cache hits link.
+      # Same as ci.yml: rust-cache does not preserve these libraries.
       - name: Cache sherpa-onnx native libraries
-        id: sherpa-cache
         uses: actions/cache@v4
         with:
-          path: ~/Library/Caches/sherpa-rs
-          key: sherpa-rs-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
-          restore-keys: sherpa-rs-${{ runner.os }}-
+          path: src-tauri/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: sherpa-onnx-${{ runner.os }}-
 
-      - name: Rebuild sherpa-rs-sys on sherpa cache miss
-        if: steps.sherpa-cache.outputs.cache-hit != 'true'
-        run: cargo clean --manifest-path src-tauri/Cargo.toml -p sherpa-rs-sys
+      - name: Rebuild sherpa-onnx-sys when its libraries are missing
+        run: |
+          if ! ls src-tauri/target/sherpa-onnx-prebuilt/*/lib/*.a >/dev/null 2>&1; then
+            rm -rf src-tauri/target/sherpa-onnx-prebuilt
+            cargo clean --release --manifest-path src-tauri/Cargo.toml -p sherpa-onnx-sys
+          fi
 
       - run: npm ci
 

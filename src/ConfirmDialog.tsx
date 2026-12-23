@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { trapTabFocus } from "./trapTabFocus";
 
 export function ConfirmDialog({
   label,
@@ -33,15 +34,13 @@ export function ConfirmDialog({
   const confirmingRef = useRef(false);
   const [confirming, setConfirming] = useState(false);
   const descriptionId = useId();
-  const openerRef = useRef<HTMLElement | null>(
-    document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null,
-  );
+  const [opener] = useState(() => document.activeElement);
 
   useEffect(() => {
-    return () => openerRef.current?.focus();
-  }, []);
+    return () => {
+      if (opener instanceof HTMLElement) opener.focus();
+    };
+  }, [opener]);
 
   useLayoutEffect(() => {
     confirmRef.current?.focus();
@@ -54,22 +53,7 @@ export function ConfirmDialog({
       onCancel();
       return;
     }
-    if (event.key !== "Tab") return;
-    const controls = Array.from(
-      dialogRef.current?.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ) ?? [],
-    );
-    if (controls.length === 0) return;
-    const first = controls[0];
-    const last = controls[controls.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapTabFocus(event);
   }
 
   function handleConfirm() {

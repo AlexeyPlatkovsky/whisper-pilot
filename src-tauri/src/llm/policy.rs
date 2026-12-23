@@ -1,19 +1,10 @@
+use super::language_guard::restore_translated_words;
+use super::long_text::split_text;
 use super::*;
-
-#[derive(Debug, Deserialize)]
-struct MfuJson {
-    summary: JsonValue,
-    decisions: JsonValue,
-    #[serde(rename = "action_items")]
-    action_items: JsonValue,
-    #[serde(rename = "open_questions")]
-    open_questions: JsonValue,
-    participants: JsonValue,
-}
 
 /// Structured mfu generation output, domain-agnostic — the caller (Meeting
 /// or Streaming) attaches its own id before persisting.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct GeneratedMfu {
     pub summary: String,
     pub decisions: String,
@@ -22,54 +13,72 @@ pub struct GeneratedMfu {
     pub participants: String,
 }
 
-pub(crate) const ASSISTANT_PREFILL: &str = "{\"summary\":\"";
+/// The answer is generated under this grammar, so it always has the shape of
+/// [`GeneratedMfu`]. `ws` is where models put a space or a new line: one that
+/// may not, opens a section with `":` instead of `": "` and closes it at once.
+/// A plain `"` always ends a section, so the prompt asks for other quotes.
+pub(super) const MFU_GRAMMAR: &str = r#"
+root ::= "{" ws "\"summary\":" ws string "," ws "\"decisions\":" ws string "," ws "\"action_items\":" ws string "," ws "\"open_questions\":" ws string "," ws "\"participants\":" ws string ws "}"
+ws ::= " "? | "\n"{1,2} [ \t]{0,20}
+string ::= "\"" char* "\""
+char ::= [^"\\\x00-\x1F\x7F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F])
+"#;
 
-pub(crate) fn build_prompt(transcript: &str) -> String {
-    let is_russian = transcript
-        .chars()
-        .any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
+/// What an MFU is made from: the words of a meeting, or the MFUs of its parts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MfuSource {
+    Transcript,
+    PartNotes,
+}
 
-    let (system_ru, user_ru) = if is_russian {
+pub(crate) fn build_mfu_prompt(text: &str, russian: bool, source: MfuSource) -> String {
+    let (role, rules, user) = if russian {
         (
-            "Ты — ассистент для создания заметок о встречах. Заполни JSON-шаблон кратким содержанием из расшифровки.\n\
-\n\
-ПРАВИЛА:\n\
+            match source {
+                MfuSource::Transcript => "Ты — ассистент для создания заметок о встречах. Заполни JSON-шаблон кратким содержанием из расшифровки.",
+                MfuSource::PartNotes => "Ты — ассистент для создания заметок о встречах. Ниже заметки о частях одной встречи, по порядку. Объедини их в один JSON-шаблон: убери повторы и не оставляй открытыми вопросы, которые решили позже.",
+            },
+            "\
 - summary: 2-3 предложения о ключевых темах обсуждения.\n\
 - decisions: 2-3 предложения с принятыми решениями.\n\
 - action_items: 2-3 предложения с дальнейшими шагами.\n\
 - open_questions: 2-3 предложения с нерешёнными вопросами.\n\
 - participants: имена через запятую или пустая строка.\n\
-- Около 100-200 слов на все секции.\n\
-- Экранируй двойные кавычки внутри значений как \\\".\n\
-- Продолжи ТОЧНО с того места, где начинается ответ ассистента.",
+- Названия внутри текста бери в «ёлочки», не в прямые кавычки.\n\
+- Около 100-200 слов на все секции.",
             "Заполни JSON-шаблон.",
         )
     } else {
         (
-            "You are a meeting mfu assistant. Fill in the JSON template below with concise mfu from the transcript.\n\
-\n\
-RULES:\n\
+            match source {
+                MfuSource::Transcript => "You are a meeting mfu assistant. Fill in the JSON template below with concise mfu from the transcript.",
+                MfuSource::PartNotes => "You are a meeting mfu assistant. Below are notes on the parts of one meeting, in order. Merge them into one JSON template: remove repetition and do not keep questions open that were settled later.",
+            },
+            "\
 - summary: 2-3 sentences covering the key topics discussed.\n\
 - decisions: 2-3 sentences listing conclusions reached.\n\
 - action_items: 2-3 sentences with next steps.\n\
 - open_questions: 2-3 sentences listing unanswered questions.\n\
 - participants: comma-separated names, or empty string if none.\n\
-- Target ~100-200 words total across all sections.\n\
-- Escape any double-quotes inside values as backslash-quote.\n\
-- Continue EXACTLY from where the assistant response starts below.",
+- Inside the text put titles in 'single quotes', never in double quotes.\n\
+- Target ~100-200 words total across all sections.",
             "Fill the JSON template.",
         )
+    };
+    let rules_title = if russian { "ПРАВИЛА" } else { "RULES" };
+    let label = match source {
+        MfuSource::Transcript => "Transcript",
+        MfuSource::PartNotes => "Notes",
     };
 
     format!(
         "<|im_start|>system\n\
-{system_ru}<|im_end|>\n\
+{role}\n\n{rules_title}:\n{rules}<|im_end|>\n\
 <|im_start|>user\n\
-Transcript:\n{transcript}\n\n\
-{user_ru}<|im_end|>\n\
+{label}:\n{text}\n\n\
+{user}<|im_end|>\n\
 <|im_start|>assistant\n\
-<think>\n\n</think>\n\n\
-{ASSISTANT_PREFILL}"
+<think>\n\n</think>\n\n"
     )
 }
 
@@ -118,110 +127,68 @@ pub fn strip_internal_reasoning(raw: &str) -> String {
 }
 
 pub(crate) fn parse_notes_json(raw: &str) -> Result<GeneratedMfu> {
-    let cleaned_owned = strip_internal_reasoning(raw);
-    let cleaned = cleaned_owned.as_str();
-
-    let json_str = if let Some(object) = first_complete_json_object(cleaned) {
-        object.to_string()
-    } else {
-        format!("{ASSISTANT_PREFILL}{cleaned}")
-    };
-
-    let json_str = json_str.strip_suffix("```").unwrap_or(&json_str);
-    let json_str = json_str.trim();
-
-    if let Ok(parsed) = serde_json::from_str::<MfuJson>(json_str) {
-        return Ok(GeneratedMfu {
-            summary: mfu_value_to_text(parsed.summary),
-            decisions: mfu_value_to_text(parsed.decisions),
-            action_items: mfu_value_to_text(parsed.action_items),
-            open_questions: mfu_value_to_text(parsed.open_questions),
-            participants: mfu_value_to_text(parsed.participants),
-        });
+    let mfu: GeneratedMfu = serde_json::from_str(raw)
+        .map_err(|_| AppError::Llm("model did not return valid structured MFU JSON".to_string()))?;
+    if !mfu.summary.contains(char::is_alphanumeric) {
+        return Err(AppError::Llm("the model returned an empty MFU".into()));
     }
-
-    Err(AppError::Llm(
-        "model did not return valid structured MFU JSON".to_string(),
-    ))
-}
-
-pub(crate) fn first_complete_json_object(text: &str) -> Option<&str> {
-    let start = text.find('{')?;
-    let mut depth = 0_u32;
-    let mut in_string = false;
-    let mut escaped = false;
-    for (offset, ch) in text[start..].char_indices() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match ch {
-            '"' => in_string = true,
-            '{' => depth += 1,
-            '}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(&text[start..start + offset + ch.len_utf8()]);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn mfu_value_to_text(value: JsonValue) -> String {
-    match value {
-        JsonValue::Null => String::new(),
-        JsonValue::String(text) => text,
-        JsonValue::Array(values) => values
-            .into_iter()
-            .map(mfu_value_to_text)
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n"),
-        JsonValue::Object(fields) => fields
-            .into_iter()
-            .map(|(key, value)| format!("{key}: {}", mfu_value_to_text(value)))
-            .collect::<Vec<_>>()
-            .join(", "),
-        other => other.to_string(),
-    }
+    Ok(mfu)
 }
 
 pub fn generate_mfu(
     runtime: &LlmRuntime,
-    model_path: &Path,
     transcript: &str,
+    resolve_model: impl Fn() -> Result<std::path::PathBuf>,
 ) -> Result<GeneratedMfu> {
     generate_mfu_with_inference(transcript, |prompt| {
-        runtime.infer(model_path, LlmJobKind::Mfu, prompt)
+        runtime.infer(LlmJobKind::Mfu, prompt, &resolve_model)
     })
 }
 
-pub fn generate_mfu_with_model_resolver(
-    runtime: &LlmRuntime,
-    transcript: &str,
-    resolve_model: impl FnOnce() -> Result<std::path::PathBuf>,
-) -> Result<GeneratedMfu> {
-    generate_mfu_with_inference(transcript, |prompt| {
-        runtime.infer_with_model_resolver(LlmJobKind::Mfu, prompt, resolve_model)
-    })
-}
+/// Fits the context with the prompt and the answer even at two characters per
+/// token, the Cyrillic estimate.
+const MFU_PART_CHARS: usize = 24_000;
 
+/// Summarize a transcript of any length: a long one goes part by part, and the
+/// notes on the parts are then merged the same way.
 pub fn generate_mfu_with_inference(
     transcript: &str,
-    inference: impl FnOnce(&str) -> Result<String>,
+    mut inference: impl FnMut(&str) -> Result<String>,
 ) -> Result<GeneratedMfu> {
-    let prompt = build_prompt(transcript);
-    ensure_prompt_fits_context_budget(&prompt)?;
-    parse_notes_json(&inference(&prompt)?)
+    // Decided once, or the parts of a mixed meeting would get different ones.
+    let russian = contains_cyrillic(transcript);
+    let mut source = MfuSource::Transcript;
+    let mut text = std::borrow::Cow::Borrowed(transcript);
+    loop {
+        let mut notes = split_text(&text, MFU_PART_CHARS)
+            .into_iter()
+            .map(|part| parse_notes_json(&inference(&build_mfu_prompt(part, russian, source))?))
+            .collect::<Result<Vec<_>>>()?;
+        if notes.len() == 1 {
+            return Ok(notes.remove(0));
+        }
+        source = MfuSource::PartNotes;
+        text = part_notes_text(&notes).into();
+    }
+}
+
+fn part_notes_text(notes: &[GeneratedMfu]) -> String {
+    notes
+        .iter()
+        .enumerate()
+        .map(|(index, mfu)| {
+            format!(
+                "Part {}\nSummary: {}\nDecisions: {}\nAction items: {}\nOpen questions: {}\nParticipants: {}",
+                index + 1,
+                mfu.summary,
+                mfu.decisions,
+                mfu.action_items,
+                mfu.open_questions,
+                mfu.participants
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 pub(crate) fn build_prettify_prompt(transcript: &str) -> String {
@@ -277,40 +244,66 @@ Transcript:\n{transcript}\n\n\
 }
 
 /// Strips a `<think>` reasoning block and markdown fences the model may wrap
-/// its output in — the same class of cleanup `parse_notes_json` already does
-/// for the JSON path, applied here to plain text instead.
+/// its output in.
 pub(crate) fn clean_prettify_output(raw: &str) -> String {
     strip_internal_reasoning(raw)
 }
 
 pub fn prettify_transcript(
     runtime: &LlmRuntime,
-    model_path: &Path,
     transcript: &str,
+    resolve_model: impl Fn() -> Result<std::path::PathBuf>,
 ) -> Result<String> {
     prettify_transcript_with_inference(transcript, |prompt| {
-        runtime.infer(model_path, LlmJobKind::Prettify, prompt)
+        runtime.infer(LlmJobKind::Prettify, prompt, &resolve_model)
     })
 }
 
-pub fn prettify_transcript_with_model_resolver(
-    runtime: &LlmRuntime,
+/// The cleaned text is about as long as its source, so a part must stay well
+/// below `MAX_NEW_TOKENS`. Cyrillic takes up to one token per two characters.
+const PRETTIFY_PART_CHARS: usize = 1_500;
+
+/// Clean a transcript of any length part by part. A part whose suggestion fails
+/// keeps its raw text; the call fails only when no part could be cleaned.
+pub(super) fn prettify_transcript_with_inference(
     transcript: &str,
-    resolve_model: impl FnOnce() -> Result<std::path::PathBuf>,
+    mut inference: impl FnMut(&str) -> Result<String>,
 ) -> Result<String> {
-    prettify_transcript_with_inference(transcript, |prompt| {
-        runtime.infer_with_model_resolver(LlmJobKind::Prettify, prompt, resolve_model)
-    })
+    let mut output = String::with_capacity(transcript.len());
+    let mut any_cleaned = false;
+    let mut first_error = None;
+    for part in split_text(transcript, PRETTIFY_PART_CHARS) {
+        let text = part.trim_end();
+        match prettify_part(text, &mut inference) {
+            Ok(cleaned) => {
+                any_cleaned = true;
+                output.push_str(&cleaned);
+            }
+            Err(error) => {
+                log::warn!("Prettify kept one part of the transcript as it was: {error}");
+                first_error.get_or_insert(error);
+                output.push_str(text);
+            }
+        }
+        output.push_str(&part[text.len()..]);
+    }
+    match first_error {
+        Some(error) if !any_cleaned => Err(error),
+        _ => Ok(output.trim().to_string()),
+    }
 }
 
-fn prettify_transcript_with_inference(
+fn prettify_part(
     transcript: &str,
-    inference: impl FnOnce(&str) -> Result<String>,
+    inference: &mut impl FnMut(&str) -> Result<String>,
 ) -> Result<String> {
     let prompt = build_prettify_prompt(transcript);
-    ensure_prompt_fits_context_budget(&prompt)?;
-    let raw_output = inference(&prompt)?;
-    let cleaned = clean_prettify_output(&raw_output);
+    checked_candidate(transcript, &inference(&prompt)?)
+}
+
+pub(super) fn checked_candidate(transcript: &str, raw_output: &str) -> Result<String> {
+    let cleaned = clean_prettify_output(raw_output);
+    let cleaned = restore_translated_words(transcript, &cleaned);
     validate_prettify_candidate(transcript, &cleaned)
 }
 

@@ -1,4 +1,10 @@
-import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   openMeeting,
   type Meeting,
@@ -15,10 +21,10 @@ type MeetingSelectionOptions = {
   setFileName: Dispatch<SetStateAction<string | null>>;
   setSegments: Dispatch<SetStateAction<Segment[]>>;
   setEditingSegmentIndex: Dispatch<SetStateAction<number | null>>;
-  setSpeakerLabels: Dispatch<SetStateAction<Record<number, string>>>;
   setStatus: Dispatch<SetStateAction<Status>>;
   setMfu: Dispatch<SetStateAction<MeetingMfu | null>>;
   setMeetingSummaries: Dispatch<SetStateAction<MeetingSummary[]>>;
+  flushMeetingWrites: (id: number) => Promise<void>;
 };
 
 /** Keeps one current selection across every asynchronous meeting open path. */
@@ -27,11 +33,15 @@ export function useMeetingSelection({
   setFileName,
   setSegments,
   setEditingSegmentIndex,
-  setSpeakerLabels,
   setStatus,
   setMfu,
   setMeetingSummaries,
+  flushMeetingWrites,
 }: MeetingSelectionOptions) {
+  const flushRef = useRef(flushMeetingWrites);
+  useLayoutEffect(() => {
+    flushRef.current = flushMeetingWrites;
+  });
   const activeMeetingIdRef = useRef<number | null>(null);
   const meetingOpenGenerationRef = useRef(0);
 
@@ -42,7 +52,6 @@ export function useMeetingSelection({
       setFileName(meeting.source_name ?? null);
       setSegments(meeting.segments);
       setEditingSegmentIndex(null);
-      setSpeakerLabels({});
       setStatus({ kind: "idle" });
       setMfu(meeting.mfu ?? null);
     },
@@ -52,7 +61,6 @@ export function useMeetingSelection({
       setFileName,
       setMfu,
       setSegments,
-      setSpeakerLabels,
       setStatus,
     ],
   );
@@ -74,6 +82,8 @@ export function useMeetingSelection({
     async (id: number): Promise<Meeting | null> => {
       const generation = ++meetingOpenGenerationRef.current;
       try {
+        // An edit that is still waiting to be saved would be missing here.
+        await flushRef.current(id);
         const meeting = await openMeeting(id);
         if (generation !== meetingOpenGenerationRef.current) return null;
         applyActiveMeeting(meeting);
@@ -94,7 +104,6 @@ export function useMeetingSelection({
     setFileName(null);
     setSegments([]);
     setEditingSegmentIndex(null);
-    setSpeakerLabels({});
     setMfu(null);
   }, [
     setActiveMeeting,
@@ -102,7 +111,6 @@ export function useMeetingSelection({
     setFileName,
     setMfu,
     setSegments,
-    setSpeakerLabels,
   ]);
 
   return {

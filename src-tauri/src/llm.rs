@@ -5,24 +5,23 @@
 //! prompt execution, and policy modules own MFU/prettify and translation.
 
 use crate::error::{AppError, Result};
-use crate::models::catalog::LlmModelSpec;
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_batch::LlamaBatch;
-use llama_cpp_2::model::{AddBos, LlamaChatMessage, LlamaChatTemplate};
+use llama_cpp_2::model::{LlamaChatMessage, LlamaChatTemplate};
 use llama_cpp_2::sampling::LlamaSampler;
 use serde::Deserialize;
-use serde_json::Value as JsonValue;
 use std::num::NonZeroU32;
-use std::path::Path;
 
 mod inference;
+mod language_guard;
+mod long_text;
 mod policy;
 mod runtime;
+mod token_text;
 mod translation;
 
 pub use policy::{
-    generate_mfu, generate_mfu_with_inference, generate_mfu_with_model_resolver,
-    prettify_transcript, prettify_transcript_with_model_resolver, strip_internal_reasoning,
+    generate_mfu, generate_mfu_with_inference, prettify_transcript, strip_internal_reasoning,
     GeneratedMfu,
 };
 pub(crate) use runtime::SharedLlamaBackend;
@@ -30,9 +29,9 @@ pub use runtime::{
     run_with_token_preflight, BoundedLlmScheduler, LlmJobKind, LlmRuntime, LlmScheduleError,
     ModelFingerprint, ScheduledLlmJob, SelectedModelCache,
 };
+pub(crate) use token_text::token_text;
 pub use translation::{
-    is_supported_target_language, translate_paragraph, translate_paragraph_with_model_resolver,
-    SUPPORTED_TRANSLATION_TARGETS,
+    is_supported_target_language, translate_paragraph, SUPPORTED_TRANSLATION_TARGETS,
 };
 
 // Runtime-private re-exports keep the module boundaries explicit without
@@ -47,3 +46,7 @@ mod tests;
 #[cfg(test)]
 #[path = "llm/prettify_filler_metal.rs"]
 mod prettify_filler_metal;
+
+#[cfg(test)]
+#[path = "llm/long_text_metal.rs"]
+mod long_text_metal;

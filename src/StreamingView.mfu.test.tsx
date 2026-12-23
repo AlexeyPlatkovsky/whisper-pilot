@@ -69,6 +69,7 @@ vi.mock("./ipc", () => ({
   revertStreamingPrettify: revertPrettifyMock,
   translateStreamingWindow: vi.fn(),
   listStreamingTranslations: vi.fn(async () => []),
+  onModelsChanged: vi.fn(async () => () => {}),
   setStreamingTranslationEnabled: vi.fn(),
   setStreamingTranslationTargetLanguage: vi.fn(),
   onStreamingWindow: vi.fn(async (handler: Handler<unknown>) => {
@@ -340,7 +341,7 @@ describe("StreamingView — mfu", () => {
       ).toBeInTheDocument();
       expect(screen.getByText("Ship M1 by Friday.")).toBeInTheDocument();
       expect(screen.queryByText("Run MFU Craft")).not.toBeInTheDocument();
-      await waitFor(() => expect(status).toHaveTextContent("Ready"));
+      await waitFor(() => expect(status).toHaveTextContent("Finished"));
     });
 
     it("ticks an elapsed timer once per second while Crafting MFU", async () => {
@@ -383,8 +384,8 @@ describe("StreamingView — mfu", () => {
       }
     }, 60_000);
 
-    // Empty mfu sections are omitted, matching Meeting's rendering
-    it("omits empty mfu sections", async () => {
+    // An empty section can be filled in by hand, as in Transcription.
+    it("shows empty mfu sections as fields", async () => {
       const user = userEvent.setup();
       vi.mocked(ipc.listStreamingSessions).mockResolvedValue([SESSION_A]);
       vi.mocked(ipc.openStreamingSession).mockResolvedValue(
@@ -404,7 +405,9 @@ describe("StreamingView — mfu", () => {
       );
 
       await screen.findByText("Discussed Q3 roadmap.");
-      expect(screen.queryByText("Participants")).not.toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Participants" })).toHaveValue(
+        "",
+      );
     });
 
     // S-7: mfu persist across reopen
@@ -632,7 +635,7 @@ describe("StreamingView — mfu", () => {
       );
 
       await user.click(await screen.findByText("Design Review"));
-      expect(screen.getByRole("status")).toHaveTextContent("Ready");
+      expect(screen.getByRole("status")).toHaveTextContent("Finished");
 
       await user.click(await screen.findByText("Standup"));
       await waitFor(() =>

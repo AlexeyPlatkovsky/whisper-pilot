@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-178
+title: Notice the end of a model download on every screen
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T12:16:06Z'
+updated_at: '2026-12-23T12:16:09Z'
+parent_id: WP-154
+description: 'Goal: when Settings was closed during a download, the app did not notice that the model had arrived until Settings was opened again, and a reopened Settings showed the row as downloading for ever or allowed a second download into the same partial file. Announce the end of a download with an event, follow it in Settings, Transcription and Live Translation, and refuse a second download of the same file. DoD: Rust and UI tests, platform docs, all checks pass.'

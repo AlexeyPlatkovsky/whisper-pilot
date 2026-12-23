@@ -73,6 +73,22 @@
 /* ==========================================================================
    Main content: sidebar + workspace
    ========================================================================== */
+/* Shown while files are held over the window; it must not take the drop. */
+.wp-drop-target {
+  position: fixed;
+  z-index: 20;
+  inset: 8px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  color: var(--text);
+  pointer-events: none;
+}
+
 .wp-main {
   display: flex;
   flex: 1 1 auto;
@@ -133,15 +149,40 @@
   gap: 2px;
 }
 
-.recorder-segment-text {
+.wp-editable-text {
   border-radius: 3px;
   color: var(--text);
   outline: none;
 }
 
-.recorder-segment-text:focus {
+.wp-editable-text:focus {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* The phrase that the player is at. */
+.wp-editable-text.is-playing {
+  background: color-mix(in srgb, var(--status-progress) 22%, transparent);
+}
+
+.wp-play-from {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--wp-radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--wp-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.wp-play-from:hover {
+  color: var(--accent);
 }
 
 .wp-streaming-partial-stable {
@@ -496,4 +537,3 @@
   width: var(--wp-row-action, 22px);
   height: var(--wp-row-action, 22px);
 }
-

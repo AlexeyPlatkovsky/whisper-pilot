@@ -1,6 +1,6 @@
 //! Pure Recorder shortcut policy, separated from the platform registry.
 
-use crate::live_capture::LiveCaptureSource;
+use crate::live_capture::{LiveCapturePhase, LiveCaptureSource};
 use std::fmt;
 
 pub const DEFAULT_RECORDER_SHORTCUT: &str = "Control+Option+Space";
@@ -82,85 +82,9 @@ fn canonical_key(value: &str) -> Result<String, String> {
     Err(format!("unsupported Recorder shortcut key: {value}"))
 }
 
-pub trait ShortcutRegistry {
-    type Error;
-
-    fn register(&mut self, shortcut: &RecorderShortcut) -> Result<(), Self::Error>;
-    fn unregister(&mut self, shortcut: &RecorderShortcut) -> Result<(), Self::Error>;
-}
-
-pub struct RecorderShortcutManager<R> {
-    registry: R,
-    current: Option<RecorderShortcut>,
-}
-
-impl<R: ShortcutRegistry> RecorderShortcutManager<R> {
-    pub fn new(registry: R) -> Self {
-        Self {
-            registry,
-            current: None,
-        }
-    }
-
-    pub fn register_initial(&mut self, value: &str) -> Result<(), String>
-    where
-        R::Error: fmt::Display,
-    {
-        let shortcut = RecorderShortcut::parse(value)?;
-        self.registry
-            .register(&shortcut)
-            .map_err(|error| error.to_string())?;
-        self.current = Some(shortcut);
-        Ok(())
-    }
-
-    pub fn replace(&mut self, value: &str) -> Result<(), String>
-    where
-        R::Error: fmt::Display,
-    {
-        let replacement = RecorderShortcut::parse(value)?;
-        if self.current.as_ref() == Some(&replacement) {
-            return Ok(());
-        }
-        self.registry
-            .register(&replacement)
-            .map_err(|error| error.to_string())?;
-        if let Some(previous) = self.current.as_ref() {
-            if let Err(error) = self.registry.unregister(previous) {
-                let _ = self.registry.unregister(&replacement);
-                return Err(error.to_string());
-            }
-        }
-        self.current = Some(replacement);
-        Ok(())
-    }
-
-    pub fn current(&self) -> Option<&RecorderShortcut> {
-        self.current.as_ref()
-    }
-
-    pub fn registry(&self) -> &R {
-        &self.registry
-    }
-
-    pub fn registry_mut(&mut self) -> &mut R {
-        &mut self.registry
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecorderShortcutCaptureState {
-    Idle,
-    Starting,
-    Capturing,
-    Stopping,
-    Finalizing,
-    Error,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecorderShortcutContext {
-    pub state: RecorderShortcutCaptureState,
+    pub state: LiveCapturePhase,
     pub owner: Option<LiveCaptureSource>,
 }
 
@@ -200,19 +124,19 @@ impl RecorderShortcutGate {
             RecorderShortcutEvent::Pressed { .. } => {
                 self.pressed = true;
                 match context.state {
-                    RecorderShortcutCaptureState::Idle | RecorderShortcutCaptureState::Error => {
+                    LiveCapturePhase::Idle | LiveCapturePhase::Error => {
                         RecorderShortcutAction::StartRecorder
                     }
-                    RecorderShortcutCaptureState::Capturing => match context.owner {
+                    LiveCapturePhase::Capturing => match context.owner {
                         Some(LiveCaptureSource::Recorder) => RecorderShortcutAction::StopRecorder,
                         Some(LiveCaptureSource::Streaming) => {
                             RecorderShortcutAction::RejectOtherLiveSource
                         }
                         None => RecorderShortcutAction::Ignore,
                     },
-                    RecorderShortcutCaptureState::Starting
-                    | RecorderShortcutCaptureState::Stopping
-                    | RecorderShortcutCaptureState::Finalizing => RecorderShortcutAction::Ignore,
+                    LiveCapturePhase::Starting | LiveCapturePhase::Stopping => {
+                        RecorderShortcutAction::Ignore
+                    }
                 }
             }
         }

@@ -1,13 +1,15 @@
+import { EditableText } from "./EditableText";
+import { FindBar } from "./FindBar";
 import { Icon } from "./Icon";
-import type {
-  ChangeEvent,
-  Dispatch,
-  MutableRefObject,
-  SetStateAction,
-  UIEvent,
+import {
+  Fragment,
+  useMemo,
+  type ChangeEvent,
+  type RefObject,
+  type UIEvent,
 } from "react";
 import { ToggleSwitch } from "./ToggleSwitch";
-import { computeWordDiff } from "./diff";
+import { computeWordDiff, mergeSpans } from "./diff";
 import {
   formatClockTime,
   plainTranscript,
@@ -18,115 +20,104 @@ import type {
   StreamingTranslationTargetLanguage,
   StreamingWindow,
 } from "./ipc";
-import type { TranslationEntry } from "./streamingText";
+import { STREAMING_TARGET_LANGUAGE_NAMES } from "./export";
+import type { StreamingScreen } from "./useStreamingScreen";
 
-export interface StreamingTranscriptModel {
-  headerLocked: boolean;
-  translationEnabled: boolean;
-  handleToggleTranslation: (next: boolean) => void;
-  translationDisabledReason: string | null;
-  targetLanguage: StreamingTranslationTargetLanguage;
-  handleTargetLanguageChange: (
-    next: StreamingTranslationTargetLanguage,
-  ) => void;
-  pendingPrettify: { original: string; cleaned: string } | null;
-  handleAcceptPrettify: () => Promise<void>;
-  handleCancelPrettify: () => void;
-  prettifiedText: string | null;
-  handleRevertPrettify: () => Promise<void>;
-  prettifyDisabledByTranslation: boolean;
-  handlePrettify: () => Promise<void>;
-  canPrettify: boolean;
-  mfuPanelVisible: boolean;
-  handleToggleMfuPanel: (next: boolean) => void;
-  transcriptScrollRef: MutableRefObject<HTMLDivElement | null>;
-  translationSelectionColumn: "source" | "target" | null;
-  setTranslationSelectionColumn: Dispatch<
-    SetStateAction<"source" | "target" | null>
-  >;
-  handleTranscriptScroll: (event: UIEvent<HTMLDivElement>) => void;
-  error: string | null;
-  windows: StreamingWindow[];
-  selectedOwnsLiveCapture: boolean;
-  hasVisiblePartial: boolean;
-  paragraphs: StreamingWindow[][];
-  translations: Map<number, TranslationEntry>;
-  handleRetryTranslation: (paragraphKey: number) => void;
-  partialTranscript: { text: string } | null;
-  TARGET_LANGUAGE_NAMES: Record<StreamingTranslationTargetLanguage, string>;
+const LOCKED_REASON =
+  "Meeting controls are unavailable while capture is active.";
+
+function translationBlocker(
+  isLocked: boolean,
+  screen: StreamingScreen,
+): string | undefined {
+  if (isLocked) return LOCKED_REASON;
+  if (!screen.translation.llmModelReady)
+    return "Live Translation needs a downloaded language model.";
+  if (screen.state.prettified !== null)
+    return "Turn off Prettify to use Live Translation.";
+  if (screen.proposal !== null)
+    return "Finish or cancel the Prettify review to use Live Translation.";
 }
 
 export function StreamingTranscriptPanel({
-  view,
+  screen,
+  paragraphs,
+  isLive,
+  isLocked,
+  canEdit,
+  canUseLlm,
+  containerRef,
+  onScroll,
+  mfuPanelVisible,
+  onToggleMfuPanel,
 }: {
-  view: StreamingTranscriptModel;
+  screen: StreamingScreen;
+  paragraphs: StreamingWindow[][];
+  /** The open meeting is being captured right now. */
+  isLive: boolean;
+  isLocked: boolean;
+  /** Phrases can be corrected in the plain view of a meeting at rest. */
+  canEdit: boolean;
+  canUseLlm: boolean;
+  containerRef: RefObject<HTMLDivElement | null>;
+  onScroll: (event: UIEvent<HTMLDivElement>) => void;
+  mfuPanelVisible: boolean;
+  onToggleMfuPanel: (next: boolean) => void;
 }) {
+  const { id, windows, error, work } = screen.state;
+  const { proposal } = screen;
+  // Its answer must not end another model job.
+  const isAnswerDisabled = isLocked || work !== null;
+  // The live transcript shows what is being said right now.
+  const prettified = isLive ? null : screen.state.prettified;
+  const partial = isLive ? screen.state.partial.trim() : "";
   const {
-    headerLocked,
     translationEnabled,
-    handleToggleTranslation,
-    translationDisabledReason,
     targetLanguage,
-    handleTargetLanguageChange,
-    pendingPrettify,
-    handleAcceptPrettify,
-    handleCancelPrettify,
-    prettifiedText,
-    handleRevertPrettify,
-    prettifyDisabledByTranslation,
-    handlePrettify,
-    canPrettify,
-    mfuPanelVisible,
-    handleToggleMfuPanel,
-    transcriptScrollRef,
+    translations,
     translationSelectionColumn,
     setTranslationSelectionColumn,
-    handleTranscriptScroll,
-    error,
-    windows,
-    selectedOwnsLiveCapture,
-    hasVisiblePartial,
-    paragraphs,
-    translations,
-    handleRetryTranslation,
-    partialTranscript,
-    TARGET_LANGUAGE_NAMES,
-  } = view;
+  } = screen.translation;
+  const blocker = translationBlocker(isLocked, screen);
+  const isPlain = !proposal && prettified === null && !translationEnabled;
   return (
     <div className="wp-transcript-panel wp-transcript-panel--streaming">
       <div
         className={
-          headerLocked
+          isLocked
             ? "wp-transcript-header wp-transcript-header--locked"
             : "wp-transcript-header"
         }
       >
         <div className="wp-transcript-title-group">
           <h2 className="wp-transcript-title">Live Transcript</h2>
+          {isPlain && canEdit && windows.length > 0 && (
+            <span className="wp-transcript-meta">Editable</span>
+          )}
         </div>
         <div className="wp-translation-control">
           <Icon name="languages" size={15} />
           <ToggleSwitch
             checked={translationEnabled}
-            onChange={handleToggleTranslation}
+            onChange={screen.translation.handleToggleTranslation}
             label="Live Translation"
-            disabled={translationDisabledReason !== null}
-            disabledReason={translationDisabledReason ?? undefined}
+            disabled={blocker !== undefined}
+            disabledReason={blocker}
           />
           <select
             className="wp-translation-lang-select"
             aria-label="Live Translation target language"
             value={targetLanguage}
-            disabled={translationEnabled || headerLocked}
+            disabled={translationEnabled || isLocked}
             title={
-              headerLocked
-                ? "Meeting controls are unavailable while capture is active."
+              isLocked
+                ? LOCKED_REASON
                 : translationEnabled
                   ? "Turn off Live Translation to change the target language."
                   : "Target language"
             }
             onChange={(event: ChangeEvent<HTMLSelectElement>) =>
-              handleTargetLanguageChange(
+              screen.translation.handleTargetLanguageChange(
                 event.target.value as StreamingTranslationTargetLanguage,
               )
             }
@@ -136,18 +127,15 @@ export function StreamingTranscriptPanel({
           </select>
         </div>
         <div className="wp-transcript-actions">
-          <Icon name="pencil" size={14} />
-          <span className="wp-transcript-editable-label">Editable</span>
-          <span className="wp-sep" />
-          {pendingPrettify && (
+          {proposal && (
             <>
               <button
                 type="button"
                 className="wp-icon-btn"
                 aria-label="Accept Prettify"
                 title="Accept"
-                onClick={() => void handleAcceptPrettify()}
-                disabled={headerLocked}
+                onClick={() => void screen.acceptPrettify()}
+                disabled={isAnswerDisabled}
               >
                 <Icon name="check" size={15} className="wp-tone--finished" />
               </button>
@@ -156,21 +144,21 @@ export function StreamingTranscriptPanel({
                 className="wp-icon-btn"
                 aria-label="Cancel Prettify"
                 title="Cancel"
-                onClick={handleCancelPrettify}
-                disabled={headerLocked}
+                onClick={screen.cancelPrettify}
+                disabled={isAnswerDisabled}
               >
                 <Icon name="x" size={15} />
               </button>
             </>
           )}
-          {!pendingPrettify && prettifiedText !== null && (
+          {!proposal && prettified !== null && (
             <button
               type="button"
               className="wp-icon-btn"
               aria-label="Cancel Prettify"
               title="Revert to original transcript"
-              onClick={() => void handleRevertPrettify()}
-              disabled={headerLocked}
+              onClick={() => void screen.revertPrettify()}
+              disabled={isAnswerDisabled}
             >
               <Icon name="x" size={15} />
             </button>
@@ -180,16 +168,12 @@ export function StreamingTranscriptPanel({
             className="wp-icon-btn wp-icon-btn--accent"
             aria-label="Prettify transcript"
             title={
-              prettifyDisabledByTranslation
+              translationEnabled
                 ? "Turn off Live Translation to use Prettify."
                 : "Prettify transcript"
             }
-            onClick={() => void handlePrettify()}
-            disabled={
-              canPrettify ||
-              pendingPrettify !== null ||
-              prettifyDisabledByTranslation
-            }
+            onClick={() => void screen.prettify()}
+            disabled={!canUseLlm || proposal !== null || translationEnabled}
           >
             <Icon name="wand-sparkles" size={15} />
           </button>
@@ -197,15 +181,15 @@ export function StreamingTranscriptPanel({
           <span className="wp-mfu-toggle-label">MFU</span>
           <ToggleSwitch
             checked={mfuPanelVisible}
-            onChange={handleToggleMfuPanel}
+            onChange={onToggleMfuPanel}
             label="MFU panel"
           />
         </div>
       </div>
       <div className="wp-separator" />
-
+      <FindBar container={containerRef} itemId={screen.state.id} />
       <div
-        ref={transcriptScrollRef}
+        ref={containerRef}
         className="wp-transcript-content wp-transcript-content--inset"
         data-selection-column={translationSelectionColumn ?? undefined}
         onPointerDownCapture={(event) => {
@@ -223,49 +207,27 @@ export function StreamingTranscriptPanel({
             setTranslationSelectionColumn("target");
           }
         }}
-        onScroll={handleTranscriptScroll}
+        onScroll={onScroll}
       >
         {error && (
           <div className="wp-notice wp-notice--error" role="alert">
             {error}
           </div>
         )}
-        {windows.length === 0 &&
-        !(selectedOwnsLiveCapture && hasVisiblePartial) ? (
+        {windows.length === 0 && !partial ? (
           <div className="wp-empty">
             <p>
-              {selectedOwnsLiveCapture
+              {isLive
                 ? "Listening…"
                 : "Start a meeting, or open one from the list."}
             </p>
           </div>
-        ) : pendingPrettify ? (
+        ) : proposal ? (
           <div className="streaming-transcript-text">
-            {computeWordDiff(
-              pendingPrettify.original,
-              pendingPrettify.cleaned,
-            ).map((span, i) => {
-              // <del>/<ins> so a screen reader announces the change,
-              // not just strikethrough/color a sighted user sees.
-              if (span.type === "del") {
-                return (
-                  <del key={i} className="diff-del">
-                    {span.text}
-                  </del>
-                );
-              }
-              if (span.type === "add") {
-                return (
-                  <ins key={i} className="diff-add">
-                    {span.text}
-                  </ins>
-                );
-              }
-              return <span key={i}>{span.text}</span>;
-            })}
+            <PrettifyDiff {...proposal} />
           </div>
-        ) : prettifiedText !== null ? (
-          <div className="streaming-transcript-text">{prettifiedText}</div>
+        ) : prettified !== null ? (
+          <div className="streaming-transcript-text">{prettified}</div>
         ) : translationEnabled ? (
           <div
             className="wp-translation-grid"
@@ -280,7 +242,9 @@ export function StreamingTranscriptPanel({
               <div className="wp-translation-col-divider" />
               <div className="wp-translation-col wp-translation-col--target">
                 <span className="wp-translation-col-label">
-                  {TARGET_LANGUAGE_NAMES[targetLanguage].toUpperCase()}
+                  {STREAMING_TARGET_LANGUAGE_NAMES[
+                    targetLanguage
+                  ].toUpperCase()}
                 </span>
               </div>
             </div>
@@ -378,7 +342,9 @@ export function StreamingTranscriptPanel({
                       <button
                         type="button"
                         className="wp-translation-retry"
-                        onClick={() => handleRetryTranslation(key)}
+                        onClick={() =>
+                          screen.translation.handleRetryTranslation(paragraph)
+                        }
                       >
                         <Icon name="rotate-ccw" size={13} />
                         Translation failed · Retry
@@ -396,33 +362,42 @@ export function StreamingTranscriptPanel({
                 key={paragraph[0].window_index}
                 className="streaming-paragraph"
               >
-                {paragraph.map((w: StreamingWindow) => (
-                  <span
-                    key={w.window_index}
-                    className={
-                      w.outcome_ok
-                        ? "streaming-window"
-                        : "streaming-window streaming-window--failed"
-                    }
-                    title={`${formatClockTime(w.start_ms)}–${formatClockTime(w.end_ms)} (${w.language})`}
-                  >
-                    {w.outcome_ok ? w.text : "[unavailable]"}{" "}
-                  </span>
-                ))}
+                {paragraph.map((w: StreamingWindow) => {
+                  const time = `${formatClockTime(w.start_ms)}–${formatClockTime(w.end_ms)}`;
+                  const title = `${time} (${w.language})`;
+                  return (
+                    <Fragment key={w.window_index}>
+                      {w.outcome_ok ? (
+                        <EditableText
+                          text={w.text}
+                          label={`Phrase at ${time}`}
+                          title={title}
+                          editable={canEdit}
+                          onCommit={(text) =>
+                            id !== null && screen.editWindow(id, w, text)
+                          }
+                        />
+                      ) : (
+                        <span
+                          className="streaming-window streaming-window--failed"
+                          title={title}
+                        >
+                          [unavailable]
+                        </span>
+                      )}{" "}
+                    </Fragment>
+                  );
+                })}
               </p>
             ))}
           </div>
         )}
-        {selectedOwnsLiveCapture &&
-          hasVisiblePartial &&
-          partialTranscript &&
+        {partial &&
           (translationEnabled ? (
             <div className="wp-translation-columns wp-translation-row wp-translation-row--partial">
               <div className="wp-translation-col wp-translation-col--source">
                 <p className="wp-streaming-partial" role="status">
-                  <em className="wp-streaming-partial-unstable">
-                    {partialTranscript.text}
-                  </em>
+                  <em className="wp-streaming-partial-unstable">{partial}</em>
                 </p>
               </div>
               <div className="wp-translation-col-divider" />
@@ -436,15 +411,46 @@ export function StreamingTranscriptPanel({
             </div>
           ) : (
             <p className="wp-streaming-partial" role="status">
-              <em className="wp-streaming-partial-unstable">
-                {partialTranscript.text}
-              </em>
+              <em className="wp-streaming-partial-unstable">{partial}</em>
             </p>
           ))}
-        {selectedOwnsLiveCapture && (
+        {isLive && (
           <div className="wp-streaming-autoscroll-tail" aria-hidden="true" />
         )}
       </div>
     </div>
   );
+}
+
+function PrettifyDiff({
+  original,
+  cleaned,
+}: {
+  original: string;
+  cleaned: string;
+}) {
+  // The panel re-renders every second while the timer runs.
+  const spans = useMemo(
+    () => mergeSpans(computeWordDiff(original, cleaned)),
+    [original, cleaned],
+  );
+  // <del>/<ins> so a screen reader announces the change, not just the
+  // strikethrough and color a sighted user sees.
+  return spans.map((span, index) => {
+    if (span.type === "del") {
+      return (
+        <del key={index} className="diff-del">
+          {span.text}
+        </del>
+      );
+    }
+    if (span.type === "add") {
+      return (
+        <ins key={index} className="diff-add">
+          {span.text}
+        </ins>
+      );
+    }
+    return <span key={index}>{span.text}</span>;
+  });
 }

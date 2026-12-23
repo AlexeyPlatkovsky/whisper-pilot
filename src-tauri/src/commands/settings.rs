@@ -1,6 +1,7 @@
 //! Settings IPC commands: read all settings and update a single known key.
 
 use crate::error::{AppError, Result};
+use crate::model_claim::ModelUser;
 use crate::models;
 use crate::settings;
 use crate::settings::Settings;
@@ -12,9 +13,20 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 /// Read all settings (theme, ui_language, active model), applying beta
 /// defaults for any key never set.
 #[tauri::command]
-pub(crate) fn get_settings(app: tauri::AppHandle) -> Result<Settings> {
+pub(crate) fn get_settings(app: tauri::AppHandle) -> Result<SettingsDto> {
     let dir = app_data_dir(&app)?;
-    Ok(settings::get_settings(&dir))
+    Ok(SettingsDto {
+        settings: settings::get_settings(&dir),
+        recovery_notice: settings::recovery_notice(),
+    })
+}
+
+#[derive(Serialize)]
+pub(crate) struct SettingsDto {
+    #[serde(flatten)]
+    settings: Settings,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_notice: Option<String>,
 }
 
 /// Update one known setting (theme, ui_language, or active_model.transcription)
@@ -38,38 +50,13 @@ pub(crate) async fn set_setting(
         .await
         .map_err(|error| AppError::Llm(error.to_string()))?
     } else if key == "active_model.transcription" {
-        let _asr_mutation = state.recorder_asr_mutation.lock().await;
-        #[cfg(target_os = "macos")]
-        {
-            if crate::streaming_session::current_whisper_user(&state.whisper_busy).is_some() {
-                return Err(AppError::InvalidSetting(
-                    "transcription models cannot change while transcription or capture is active"
-                        .into(),
-                ));
-            }
-            let snapshot = state
-                .live_capture
-                .lock()
-                .map_err(|_| AppError::InvalidSetting("live capture lock is poisoned".into()))?
-                .snapshot();
-            if snapshot.source == Some(crate::live_capture::LiveCaptureSource::Recorder)
-                && !matches!(
-                    snapshot.phase,
-                    crate::live_capture::LiveCapturePhase::Idle
-                        | crate::live_capture::LiveCapturePhase::Error
-                )
-            {
-                return Err(AppError::InvalidSetting(
-                    "ASR cannot change while a Recorder session is active".into(),
-                ));
-            }
-        }
+        let _claim = state.model_claims.claim(ModelUser::Settings)?;
         ensure_asr_selection_is_downloaded(&dir, &value)?;
         let updated = settings::set_setting(&dir, &key, &value)?;
         // A later switch back must load the selected runtime afresh. Retaining
         // the previously selected Whisper/Qwen weights wastes several GB and
         // makes model-selection memory behaviour depend on switch direction.
-        state.clear_asr_model_caches().await;
+        state.unload_speech_model().await;
         Ok(updated)
     } else {
         settings::set_setting(&dir, &key, &value)

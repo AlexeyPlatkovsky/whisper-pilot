@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-185
+title: Share the database layer between the three stores
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T12:38:49Z'
+updated_at: '2026-12-23T12:38:52Z'
+parent_id: WP-154
+description: 'Goal: three stores opened the same SQLite file with different waiting rules, only one of them with write-ahead logging, and checked every table on every command. One db module: opening, waiting, write transactions that take the lock at once, helpers for rows and errors, a schema version. The Meeting retry loop goes. DoD: tests for waiting writers, opening beside a writer, and all old schemas; a copy of a real database opens with the same rows; docs.'

@@ -1,7 +1,12 @@
 fn main() {
     // The host may not be the target; ask cargo about the target.
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        add_rpaths();
+    match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("macos") => add_rpaths(),
+        // whisper.cpp and llama.cpp each link their own static ggml here, and the
+        // duplicate symbols stop the link. Linux only builds and tests in CI and runs
+        // no model; on macOS llama.cpp's ggml is a separate dylib.
+        Ok("linux") => println!("cargo:rustc-link-arg=-Wl,--allow-multiple-definition"),
+        _ => {}
     }
     tauri_build::build()
 }

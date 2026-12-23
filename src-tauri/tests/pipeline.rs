@@ -32,6 +32,14 @@ fn app_support_dir() -> PathBuf {
         .join("com.whisperpilot.dev")
 }
 
+fn transcribe_file(
+    ctx: &whisper_rs::WhisperContext,
+    audio: &std::path::Path,
+) -> whisperpilot_lib::error::Result<whisperpilot_lib::transcribe::Transcription> {
+    let samples = whisperpilot_lib::audio::load_samples(audio)?;
+    whisperpilot_lib::transcribe::transcribe(ctx, &samples, |_| {})
+}
+
 #[test]
 #[ignore]
 fn transcribes_a_real_file_into_segments() {
@@ -49,8 +57,7 @@ fn transcribes_a_real_file_into_segments() {
     };
 
     // No language is passed in — auto-detection is the only mode.
-    let result =
-        whisperpilot_lib::transcribe::transcribe_file(&ctx, &audio).expect("transcription");
+    let result = transcribe_file(&ctx, &audio).expect("transcription");
     let segments = &result.segments;
 
     eprintln!("detected language: {}", result.language);
@@ -88,8 +95,7 @@ fn auto_detects_english_speech_instead_of_forcing_russian() {
         }
     };
 
-    let result =
-        whisperpilot_lib::transcribe::transcribe_file(&ctx, &audio).expect("transcription");
+    let result = transcribe_file(&ctx, &audio).expect("transcription");
 
     eprintln!("detected language: {}", result.language);
     assert_eq!(

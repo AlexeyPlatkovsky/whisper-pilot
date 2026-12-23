@@ -1,19 +1,12 @@
 //! Local SQLite persistence for meetings, transcript segments, and mfu.
 
+use crate::db;
 use crate::error::{AppError, Result};
-use rusqlite::{params, Connection, OptionalExtension, Row};
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use rusqlite::{params, Connection, Row};
+use std::path::Path;
 
-const DATABASE_FILE_NAME: &str = "whisperpilot.sqlite3";
-
-/// `streaming_store.rs` opens its own connection to this same file (SQLite
-/// supports multiple connections to one file); shared so there is exactly
-/// one name for "the app's database" rather than two constants that could
-/// drift apart.
-pub(crate) fn shared_database_path(app_support_dir: &Path) -> PathBuf {
-    database_path(app_support_dir)
-}
+mod speakers;
+pub use speakers::SpeakerNames;
 
 pub type MeetingId = i64;
 
@@ -79,25 +72,18 @@ pub struct MeetingMfu {
 }
 
 pub struct Store {
-    connection: Mutex<Connection>,
+    connection: Connection,
 }
 
 impl Store {
     pub fn open(app_support_dir: &Path) -> Result<Self> {
-        std::fs::create_dir_all(app_support_dir)?;
-        let connection = Connection::open(database_path(app_support_dir)).map_err(store_error)?;
-        connection
-            .execute_batch("PRAGMA foreign_keys = ON;")
-            .map_err(store_error)?;
-        migrate_legacy_notes(&connection)?;
-        connection.execute_batch(SCHEMA).map_err(store_error)?;
         Ok(Self {
-            connection: Mutex::new(connection),
+            connection: db::open(app_support_dir)?,
         })
     }
 
     pub fn create_meeting(&self, meeting: NewMeeting) -> Result<Meeting> {
-        let connection = self.connection()?;
+        let connection = &self.connection;
         connection
             .execute(
                 "INSERT INTO meetings (title, source_path, source_name, created_at_ms, duration_ms, language, status)
@@ -111,101 +97,71 @@ impl Store {
                     meeting.language,
                     meeting.status,
                 ],
-            )
-            .map_err(store_error)?;
+            )?;
         let id = connection.last_insert_rowid();
-        meeting_by_id(&connection, id)?
-            .ok_or_else(|| AppError::Store("new transcription was not found".into()))
+        meeting_by_id(&self.connection, id)?.ok_or_else(|| db::not_found("new transcription"))
     }
 
     pub fn get_meeting(&self, id: MeetingId) -> Result<Option<Meeting>> {
-        let connection = self.connection()?;
-        meeting_by_id(&connection, id)
+        meeting_by_id(&self.connection, id)
     }
 
     pub fn update_meeting(&self, meeting: &Meeting) -> Result<()> {
-        let connection = self.connection()?;
-        let changed = connection
-            .execute(
-                "UPDATE meetings
-                 SET title = ?1, source_path = ?2, source_name = ?3, created_at_ms = ?4,
-                     duration_ms = ?5, language = ?6, status = ?7
-                 WHERE id = ?8",
-                params![
-                    meeting.title,
-                    meeting.source_path,
-                    meeting.source_name,
-                    meeting.created_at_ms,
-                    meeting.duration_ms,
-                    meeting.language,
-                    meeting.status,
-                    meeting.id,
-                ],
-            )
-            .map_err(store_error)?;
-        require_changed(changed, "transcription", meeting.id)
+        update_meeting(&self.connection, meeting)
     }
 
     pub fn delete_meeting(&self, id: MeetingId) -> Result<()> {
-        let changed = self
-            .connection()?
-            .execute("DELETE FROM meetings WHERE id = ?1", params![id])
-            .map_err(store_error)?;
-        require_changed(changed, "transcription", id)
+        db::change(
+            &self.connection,
+            format_args!("transcription {id}"),
+            "DELETE FROM meetings WHERE id = ?1",
+            params![id],
+        )
     }
 
     /// Atomically removes transcript-derived data while retaining the meeting
     /// row and its attached source, ready for a later re-transcription.
     pub fn clear_meeting_content(&self, id: MeetingId, language: &str) -> Result<()> {
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(store_error)?;
-        let changed = transaction
-            .execute(
-                "UPDATE meetings
-                 SET duration_ms = NULL, language = ?1,
-                     status = CASE WHEN source_path IS NULL THEN 'no_files' ELSE 'ready' END
-                 WHERE id = ?2",
-                params![language, id],
-            )
-            .map_err(store_error)?;
-        require_changed(changed, "transcription", id)?;
-        transaction
-            .execute("DELETE FROM segments WHERE meeting_id = ?1", params![id])
-            .map_err(store_error)?;
-        transaction
-            .execute("DELETE FROM mfu WHERE meeting_id = ?1", params![id])
-            .map_err(store_error)?;
-        transaction.commit().map_err(store_error)
+        let transaction = db::write(&self.connection)?;
+        db::change(
+            &transaction,
+            format_args!("transcription {id}"),
+            "UPDATE meetings
+             SET duration_ms = NULL, language = ?1,
+                 status = CASE WHEN source_path IS NULL THEN 'no_files' ELSE 'ready' END
+             WHERE id = ?2",
+            params![language, id],
+        )?;
+        delete_transcript(&transaction, id)?;
+        Ok(transaction.commit()?)
     }
 
     pub fn list_meetings(&self) -> Result<Vec<MeetingSummary>> {
-        let connection = self.connection()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT id, title, created_at_ms, duration_ms, status
-                 FROM meetings ORDER BY created_at_ms DESC, id DESC",
-            )
-            .map_err(store_error)?;
-        let summaries = statement
-            .query_map([], summary_from_row)
-            .map_err(store_error)?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(store_error)?;
-        Ok(summaries)
+        db::rows(
+            &self.connection,
+            "SELECT id, title, created_at_ms, duration_ms, status
+             FROM meetings ORDER BY created_at_ms DESC, id DESC",
+            [],
+            summary_from_row,
+        )
     }
 
     pub fn replace_segments(&self, meeting_id: MeetingId, segments: &[NewSegment]) -> Result<()> {
         validate_segments(segments)?;
 
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(store_error)?;
+        let transaction = db::write(&self.connection)?;
         if !meeting_exists(&transaction, meeting_id)? {
-            return Err(AppError::Store(format!(
-                "transcription {meeting_id} was not found"
-            )));
+            return Err(db::not_found(format_args!("transcription {meeting_id}")));
         }
         replace_segments_in_transaction(&transaction, meeting_id, segments)?;
-        transaction.commit().map_err(store_error)
+        Ok(transaction.commit()?)
+    }
+
+    /// Drop the transcript with its MFU and speaker names in one transaction.
+    pub fn discard_transcript(&self, meeting_id: MeetingId) -> Result<()> {
+        let transaction = db::write(&self.connection)?;
+        delete_transcript(&transaction, meeting_id)?;
+        Ok(transaction.commit()?)
     }
 
     /// Replace the transcript and mark its parent transcription complete in
@@ -214,37 +170,40 @@ impl Store {
     pub fn complete_transcript(&self, meeting: &Meeting, segments: &[NewSegment]) -> Result<()> {
         validate_segments(segments)?;
 
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(store_error)?;
+        let transaction = db::write(&self.connection)?;
         if !meeting_exists(&transaction, meeting.id)? {
-            return Err(AppError::Store(format!(
-                "transcription {} was not found",
-                meeting.id
-            )));
+            return Err(db::not_found(format_args!("transcription {}", meeting.id)));
+        }
+        // An MFU summarises one transcript. A speaker-id rewrite keeps the text.
+        let previous = db::rows(
+            &transaction,
+            "SELECT text FROM segments WHERE meeting_id = ?1 ORDER BY ordinal",
+            params![meeting.id],
+            |row| row.get::<_, String>(0),
+        )?;
+        if !previous
+            .iter()
+            .eq(segments.iter().map(|segment| &segment.text))
+        {
+            transaction.execute("DELETE FROM mfu WHERE meeting_id = ?1", params![meeting.id])?;
         }
         replace_segments_in_transaction(&transaction, meeting.id, segments)?;
-        update_meeting_in_transaction(&transaction, meeting)?;
-        transaction.commit().map_err(store_error)
+        update_meeting(&transaction, meeting)?;
+        Ok(transaction.commit()?)
     }
 
     pub fn list_segments(&self, meeting_id: MeetingId) -> Result<Vec<StoredSegment>> {
-        let connection = self.connection()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT meeting_id, ordinal, start_ms, end_ms, text, speaker_id
-                 FROM segments WHERE meeting_id = ?1 ORDER BY ordinal ASC",
-            )
-            .map_err(store_error)?;
-        let segments = statement
-            .query_map(params![meeting_id], segment_from_row)
-            .map_err(store_error)?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(store_error)?;
-        Ok(segments)
+        db::rows(
+            &self.connection,
+            "SELECT meeting_id, ordinal, start_ms, end_ms, text, speaker_id
+             FROM segments WHERE meeting_id = ?1 ORDER BY ordinal ASC",
+            params![meeting_id],
+            segment_from_row,
+        )
     }
 
     pub fn upsert_mfu(&self, mfu: &MeetingMfu) -> Result<()> {
-        self.connection()?
+        self.connection
             .execute(
                 "INSERT INTO mfu (meeting_id, summary, decisions, action_items, open_questions, participants)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -262,87 +221,25 @@ impl Store {
                     mfu.open_questions,
                     mfu.participants,
                 ],
-            )
-            .map_err(store_error)?;
+            )?;
         Ok(())
     }
 
     pub fn get_mfu(&self, meeting_id: MeetingId) -> Result<Option<MeetingMfu>> {
-        self.connection()?
-            .query_row(
-                "SELECT meeting_id, summary, decisions, action_items, open_questions, participants
-                 FROM mfu WHERE meeting_id = ?1",
-                params![meeting_id],
-                mfu_from_row,
-            )
-            .optional()
-            .map_err(store_error)
-    }
-
-    pub fn delete_mfu(&self, meeting_id: MeetingId) -> Result<()> {
-        self.connection()?
-            .execute("DELETE FROM mfu WHERE meeting_id = ?1", params![meeting_id])
-            .map_err(store_error)?;
-        Ok(())
-    }
-
-    fn connection(&self) -> Result<MutexGuard<'_, Connection>> {
-        self.connection
-            .lock()
-            .map_err(|_| AppError::Store("database connection lock was poisoned".into()))
-    }
-}
-
-/// Preserve existing pre-MFU meeting data while replacing the legacy table name.
-fn migrate_legacy_notes(connection: &Connection) -> Result<()> {
-    let has_legacy = connection
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notes')",
-            [],
-            |row| row.get::<_, bool>(0),
+        db::row(
+            &self.connection,
+            "SELECT meeting_id, summary, decisions, action_items, open_questions, participants
+             FROM mfu WHERE meeting_id = ?1",
+            params![meeting_id],
+            mfu_from_row,
         )
-        .map_err(store_error)?;
-    if has_legacy {
-        let has_mfu = connection
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mfu')",
-                [],
-                |row| row.get::<_, bool>(0),
-            )
-            .map_err(store_error)?;
-        if has_mfu {
-            connection
-                .execute_batch(
-                    "INSERT INTO mfu (meeting_id, summary, decisions, action_items, open_questions, participants)
-                     SELECT notes.meeting_id, notes.summary, notes.decisions, notes.action_items,
-                            notes.open_questions, notes.participants
-                     FROM notes
-                     WHERE EXISTS (SELECT 1 FROM meetings WHERE meetings.id = notes.meeting_id)
-                       AND NOT EXISTS (SELECT 1 FROM mfu WHERE mfu.meeting_id = notes.meeting_id);
-                     DROP TABLE notes;",
-                )
-                .map_err(store_error)?;
-        } else {
-            connection
-                .execute_batch("ALTER TABLE notes RENAME TO mfu;")
-                .map_err(store_error)?;
-        }
     }
-    Ok(())
 }
 
-fn database_path(app_support_dir: &Path) -> PathBuf {
-    app_support_dir.join(DATABASE_FILE_NAME)
-}
-
-fn store_error(error: rusqlite::Error) -> AppError {
-    AppError::Store(error.to_string())
-}
-
-fn require_changed(changed: usize, kind: &str, id: MeetingId) -> Result<()> {
-    if changed == 0 {
-        return Err(AppError::Store(format!("{kind} {id} was not found")));
-    }
+pub(crate) fn migrate(connection: &Connection) -> Result<()> {
+    db::rename_mfu_table(connection, "notes", "mfu", "meetings", "meeting_id")?;
+    connection.execute_batch(SCHEMA)?;
+    connection.execute_batch(speakers::SCHEMA)?;
     Ok(())
 }
 
@@ -359,59 +256,61 @@ fn validate_segments(segments: &[NewSegment]) -> Result<()> {
     Ok(())
 }
 
-fn replace_segments_in_transaction(
-    transaction: &rusqlite::Transaction<'_>,
-    meeting_id: MeetingId,
-    segments: &[NewSegment],
-) -> Result<()> {
-    transaction
-        .execute(
-            "DELETE FROM segments WHERE meeting_id = ?1",
-            params![meeting_id],
-        )
-        .map_err(store_error)?;
-    for segment in segments {
-        transaction
-            .execute(
-                "INSERT INTO segments (meeting_id, ordinal, start_ms, end_ms, text, speaker_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    meeting_id,
-                    segment.ordinal,
-                    segment.start_ms,
-                    segment.end_ms,
-                    segment.text,
-                    segment.speaker_id,
-                ],
-            )
-            .map_err(store_error)?;
+fn delete_transcript(transaction: &Connection, id: MeetingId) -> Result<()> {
+    for table in ["segments", "mfu", "speaker_names"] {
+        transaction.execute(
+            &format!("DELETE FROM {table} WHERE meeting_id = ?1"),
+            params![id],
+        )?;
     }
     Ok(())
 }
 
-fn update_meeting_in_transaction(
-    transaction: &rusqlite::Transaction<'_>,
-    meeting: &Meeting,
+fn replace_segments_in_transaction(
+    transaction: &Connection,
+    meeting_id: MeetingId,
+    segments: &[NewSegment],
 ) -> Result<()> {
-    let changed = transaction
-        .execute(
-            "UPDATE meetings
-             SET title = ?1, source_path = ?2, source_name = ?3, created_at_ms = ?4,
-                 duration_ms = ?5, language = ?6, status = ?7
-             WHERE id = ?8",
+    transaction.execute(
+        "DELETE FROM segments WHERE meeting_id = ?1",
+        params![meeting_id],
+    )?;
+    for segment in segments {
+        transaction.execute(
+            "INSERT INTO segments (meeting_id, ordinal, start_ms, end_ms, text, speaker_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
-                meeting.title,
-                meeting.source_path,
-                meeting.source_name,
-                meeting.created_at_ms,
-                meeting.duration_ms,
-                meeting.language,
-                meeting.status,
-                meeting.id,
+                meeting_id,
+                segment.ordinal,
+                segment.start_ms,
+                segment.end_ms,
+                segment.text,
+                segment.speaker_id,
             ],
-        )
-        .map_err(store_error)?;
-    require_changed(changed, "transcription", meeting.id)
+        )?;
+    }
+    Ok(())
+}
+
+fn update_meeting(connection: &Connection, meeting: &Meeting) -> Result<()> {
+    db::change(
+        connection,
+        format_args!("transcription {}", meeting.id),
+        "UPDATE meetings
+         SET title = ?1, source_path = ?2, source_name = ?3, created_at_ms = ?4,
+             duration_ms = ?5, language = ?6, status = ?7
+         WHERE id = ?8",
+        params![
+            meeting.title,
+            meeting.source_path,
+            meeting.source_name,
+            meeting.created_at_ms,
+            meeting.duration_ms,
+            meeting.language,
+            meeting.status,
+            meeting.id,
+        ],
+    )
 }
 
 fn meeting_exists(connection: &Connection, meeting_id: MeetingId) -> Result<bool> {
@@ -421,19 +320,17 @@ fn meeting_exists(connection: &Connection, meeting_id: MeetingId) -> Result<bool
             params![meeting_id],
             |row| row.get(0),
         )
-        .map_err(store_error)
+        .map_err(AppError::from)
 }
 
 fn meeting_by_id(connection: &Connection, id: MeetingId) -> Result<Option<Meeting>> {
-    connection
-        .query_row(
-            "SELECT id, title, source_path, source_name, created_at_ms, duration_ms, language, status
-             FROM meetings WHERE id = ?1",
-            params![id],
-            meeting_from_row,
-        )
-        .optional()
-        .map_err(store_error)
+    db::row(
+        connection,
+        "SELECT id, title, source_path, source_name, created_at_ms, duration_ms, language, status
+         FROM meetings WHERE id = ?1",
+        params![id],
+        meeting_from_row,
+    )
 }
 
 fn meeting_from_row(row: &Row<'_>) -> rusqlite::Result<Meeting> {

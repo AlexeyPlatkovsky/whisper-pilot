@@ -2,7 +2,7 @@ import {
   useEffect,
   useRef,
   type Dispatch,
-  type MutableRefObject,
+  type RefObject,
   type SetStateAction,
 } from "react";
 import {
@@ -10,100 +10,56 @@ import {
   onTranscriptionProgress,
   openMeeting,
   type Meeting,
-  type MeetingMfu,
-  type Segment,
 } from "./ipc";
+import { useIpcListeners } from "./useIpcListeners";
 
-type TranscriptionEventsOptions = {
-  transcribingId: number | null;
-  activeMeetingIdRef: MutableRefObject<number | null>;
-  setTranscribingPhase: Dispatch<SetStateAction<"transcribing" | "diarizing">>;
-  setTranscribingProgress: Dispatch<SetStateAction<number | null>>;
-  setActiveMeeting: Dispatch<SetStateAction<Meeting | null>>;
-  setFileName: Dispatch<SetStateAction<string | null>>;
-  setSegments: Dispatch<SetStateAction<Segment[]>>;
-  setSpeakerLabels: Dispatch<SetStateAction<Record<number, string>>>;
-  setMfu: Dispatch<SetStateAction<MeetingMfu | null>>;
-  upsertSummary: (meeting: Meeting) => void;
-};
-
-/** Reconciles native transcription progress and phase events with the active workspace. */
+/** Follows the phases and the progress of the transcription that is running. */
 export function useTranscriptionEvents({
   transcribingId,
   activeMeetingIdRef,
+  applyActiveMeeting,
+  upsertSummary,
   setTranscribingPhase,
   setTranscribingProgress,
-  setActiveMeeting,
-  setFileName,
-  setSegments,
-  setSpeakerLabels,
-  setMfu,
-  upsertSummary,
-}: TranscriptionEventsOptions) {
-  const transcribingIdRef = useRef<number | null>(null);
-
+}: {
+  transcribingId: number | null;
+  activeMeetingIdRef: RefObject<number | null>;
+  applyActiveMeeting: (meeting: Meeting) => void;
+  upsertSummary: (meeting: Meeting) => void;
+  setTranscribingPhase: Dispatch<SetStateAction<"transcribing" | "diarizing">>;
+  setTranscribingProgress: Dispatch<SetStateAction<number | null>>;
+}) {
+  const transcribingIdRef = useRef(transcribingId);
   useEffect(() => {
     transcribingIdRef.current = transcribingId;
   }, [transcribingId]);
 
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    onTranscriptionPhase((event) => {
-      if (event.id !== transcribingIdRef.current) return;
+  /** The text is stored before the speakers are looked for, so it can be read
+   * already. Nobody is taken away from another item for that. */
+  async function showText(id: number) {
+    if (activeMeetingIdRef.current !== id) return;
+    try {
+      const meeting = await openMeeting(id);
+      if (activeMeetingIdRef.current !== id) return;
+      applyActiveMeeting(meeting);
+      upsertSummary(meeting);
+    } catch {
+      // The end of the run brings the text as well.
+    }
+  }
 
-      setTranscribingPhase(event.phase);
-      setTranscribingProgress(null);
-
-      // Segments are durable before diarization begins, so make that completed
-      // work readable immediately without pulling the user to another item.
-      if (
-        event.phase === "diarizing" &&
-        activeMeetingIdRef.current === event.id
-      ) {
-        void Promise.resolve()
-          .then(() => openMeeting(event.id))
-          .then((meeting) => {
-            if (!meeting || activeMeetingIdRef.current !== meeting.id) return;
-            setActiveMeeting(meeting);
-            setFileName(meeting.source_name ?? null);
-            setSegments(meeting.segments);
-            setSpeakerLabels({});
-            setMfu(meeting.mfu ?? null);
-            upsertSummary(meeting);
-          })
-          .catch(() => {});
-      }
-    }).then((cleanup) => {
-      unlisten = cleanup;
-    });
-    return () => unlisten?.();
-  }, [
-    activeMeetingIdRef,
-    setActiveMeeting,
-    setFileName,
-    setMfu,
-    setSegments,
-    setSpeakerLabels,
-    setTranscribingPhase,
-    setTranscribingProgress,
-    upsertSummary,
+  useIpcListeners(() => [
+    () =>
+      onTranscriptionPhase(({ id, phase }) => {
+        if (id !== transcribingIdRef.current) return;
+        setTranscribingPhase(phase);
+        setTranscribingProgress(null);
+        if (phase === "diarizing") void showText(id);
+      }),
+    () =>
+      onTranscriptionProgress(({ id, percent }) => {
+        if (id !== transcribingIdRef.current) return;
+        setTranscribingProgress(Math.max(0, Math.min(100, percent)));
+      }),
   ]);
-
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let disposed = false;
-    onTranscriptionProgress((event) => {
-      if (event.id !== transcribingIdRef.current) return;
-      setTranscribingProgress(Math.max(0, Math.min(100, event.percent)));
-    })
-      .then((cleanup) => {
-        if (disposed) cleanup();
-        else unlisten = cleanup;
-      })
-      .catch(() => {});
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, [setTranscribingProgress]);
 }
