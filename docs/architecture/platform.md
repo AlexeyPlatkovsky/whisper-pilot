@@ -26,7 +26,10 @@ selectable embedding, MFU = llama/Qwen at M3). **Download** fetches from a
 known URL, streams progress, and marks a model ready only after **SHA
 verification**; **Delete** removes the local file. A task whose required model
 is absent is disabled or degrades (Transcription requires the complete,
-currently selected local ASR bundle and never silently falls back;
+currently selected local ASR bundle and never silently falls back; GigaAM v4
+carries the Recommended badge for its results on the
+[public test sets](../validation/gigaam-v4-qualification.md), while Whisper
+remains the default because it covers other languages;
 diarization degrades per F002-R7). `active_model.transcription` selects one
 local ASR for Transcription, Meeting, and Recorder work. Diarization has its own
 multi-entry selection (WP-52): its catalog

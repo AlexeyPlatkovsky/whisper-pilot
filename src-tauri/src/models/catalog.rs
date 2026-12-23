@@ -184,7 +184,7 @@ pub const CATALOG: &[ModelCatalogEntry] = &[
                 file_name: "qwen3-asr-1.7b/Qwen3-ASR-1.7B-Q8_0.gguf",
                 variant_id: None,
                 variant_label: None,
-                recommended: true,
+                recommended: false,
             },
             ModelAsset {
                 url: "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/36a678687ba7d07a74ca70ccb0e36902e005fb80/mmproj-Qwen3-ASR-1.7B-Q8_0.gguf",
@@ -193,7 +193,7 @@ pub const CATALOG: &[ModelCatalogEntry] = &[
                 file_name: "qwen3-asr-1.7b/mmproj-Qwen3-ASR-1.7B-Q8_0.gguf",
                 variant_id: None,
                 variant_label: None,
-                recommended: true,
+                recommended: false,
             },
         ],
     },
@@ -209,7 +209,7 @@ pub const CATALOG: &[ModelCatalogEntry] = &[
                 file_name: "gigaam-v4/encoder.int8.onnx",
                 variant_id: None,
                 variant_label: None,
-                recommended: false,
+                recommended: true,
             },
             ModelAsset {
                 url: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/resolve/963201ca6ea635f0c37efa8b1d1ab62f9b47cdb1/decoder.onnx",
@@ -218,7 +218,7 @@ pub const CATALOG: &[ModelCatalogEntry] = &[
                 file_name: "gigaam-v4/decoder.onnx",
                 variant_id: None,
                 variant_label: None,
-                recommended: false,
+                recommended: true,
             },
             ModelAsset {
                 url: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/resolve/963201ca6ea635f0c37efa8b1d1ab62f9b47cdb1/joiner.onnx",
@@ -227,7 +227,7 @@ pub const CATALOG: &[ModelCatalogEntry] = &[
                 file_name: "gigaam-v4/joiner.onnx",
                 variant_id: None,
                 variant_label: None,
-                recommended: false,
+                recommended: true,
             },
             ModelAsset {
                 url: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/resolve/963201ca6ea635f0c37efa8b1d1ab62f9b47cdb1/tokens.txt",
@@ -236,7 +236,7 @@ pub const CATALOG: &[ModelCatalogEntry] = &[
                 file_name: "gigaam-v4/tokens.txt",
                 variant_id: None,
                 variant_label: None,
-                recommended: false,
+                recommended: true,
             },
         ],
     },

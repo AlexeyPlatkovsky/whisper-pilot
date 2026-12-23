@@ -150,6 +150,19 @@ mod tests {
         assert_eq!(row.supports_language_detection, Some(false));
     }
 
+    #[test]
+    fn gigaam_is_the_recommended_transcription_model() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let recommended: Vec<_> = list_task_models(dir.path())
+            .into_iter()
+            .filter(|model| model.task == "transcription" && model.recommended)
+            .map(|model| model.id)
+            .collect();
+
+        assert_eq!(recommended, ["gigaam-v4-ru-en-int8"]);
+    }
+
     #[tokio::test]
     async fn list_task_models_emits_one_row_per_diarization_variant_with_recommended_flag() {
         let dir = tempfile::tempdir().unwrap();

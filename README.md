@@ -1,6 +1,6 @@
 # WhisperPilot
 
-![Version](https://img.shields.io/badge/version-1.25.2-6f55ff?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.25.3-6f55ff?style=flat-square)
 ![macOS](https://img.shields.io/badge/platform-macOS%2013%2B-111827?style=flat-square&logo=apple)
 ![Local-first](https://img.shields.io/badge/privacy-local--first-0f766e?style=flat-square)
 ![License](https://img.shields.io/badge/license-Apache--2.0-2563eb?style=flat-square)
@@ -40,8 +40,8 @@ or WAV audio.
 ## Local models and settings
 
 Choose the local transcription and text models that fit your hardware. The app
-uses Whisper large-v3-turbo by default and also supports Qwen3-ASR 1.7B Q8_0
-and GigaAM v4 (Russian and English only) for Transcription, Meeting, and Recorder. Appearance and status colors are
+uses Whisper large-v3-turbo by default. GigaAM v4 is recommended for Russian and
+English; Qwen3-ASR 1.7B Q8_0 is also supported. The choice applies to Transcription, Meeting, and Recorder. Appearance and status colors are
 configured in Settings.
 
 ![Model settings](images/settings%20models.jpg)
