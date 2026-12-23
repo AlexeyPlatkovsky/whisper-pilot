@@ -211,8 +211,10 @@ export function useStreamingScreen({
       }
       // Another meeting opened meanwhile stays on screen.
       if (request === requestRef.current) {
+        // Rust reports the capture first, and the screen follows it at once.
+        const isShown = stateRef.current.id === summary.id;
         dispatch({ type: "started", summary });
-        if (resumedId !== summary.id) resetTranslation({});
+        if (!isShown) resetTranslation({});
       }
       await refreshSessions();
     } catch (reason) {

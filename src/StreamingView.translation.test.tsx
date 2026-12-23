@@ -1178,6 +1178,48 @@ describe("StreamingView — Live Translation session-lifecycle persistence (WP-1
     await waitFor(() => expect(toggle).toBeDisabled());
   });
 
+  it("translates a new meeting whose capture is reported before Start returns", async () => {
+    const user = userEvent.setup();
+    const capture = (phase: ipc.LiveCaptureSnapshot["phase"]) =>
+      liveCaptureHandler!({
+        phase,
+        session_id: 9,
+        source: "streaming",
+        generation: 1,
+        revision: (liveCaptureRevision += 1),
+        error: null,
+      });
+    vi.mocked(ipc.startStreamingSession).mockImplementation(async () => {
+      act(() => capture("starting"));
+      // The model is loaded meanwhile.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      act(() => capture("capturing"));
+      return { ...ACTIVE_SESSION_A, id: 9 };
+    });
+    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+    await user.click(await findTranslationSwitch());
+    await user.click(await screen.findByRole("button", { name: "Start" }));
+    await waitFor(() =>
+      expect(ipc.setStreamingTranslationEnabled).toHaveBeenCalled(),
+    );
+
+    await act(async () =>
+      windowHandler!({
+        session_id: 9,
+        window_index: 0,
+        start_ms: 0,
+        end_ms: 1_000,
+        text: "Hello.",
+        language: "en",
+        outcome_ok: true,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(ipc.translateStreamingWindow).toHaveBeenCalled(),
+    );
+  });
+
   it("opening a session whose Live Translation was left on restores the switch to on, with no user action", async () => {
     const user = userEvent.setup();
     vi.mocked(ipc.listStreamingSessions).mockResolvedValue([SESSION_A]);
