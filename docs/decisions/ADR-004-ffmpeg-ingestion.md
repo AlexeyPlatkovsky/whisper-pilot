@@ -1,6 +1,6 @@
 # ADR-004: ffmpeg as the single audio/video ingestion path
 
-- **Status:** accepted
+- **Status:** superseded by ADR-023
 - **Date:** 2026-07-21
 - **Deciders:** Alexey Platkovsky
 

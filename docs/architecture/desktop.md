@@ -27,10 +27,10 @@ must use the opaque fallback or a separately reviewed native panel.
 there is **no telemetry**. The only networked operation is a user-initiated
 model download ([ADR-021](../decisions/ADR-021-local-only-runtime.md)):
 `models/download.rs` is the sole module allowed to use a network client. The
-webview CSP permits only Tauri IPC connections, ffmpeg may open only local
-files and pipes, and the Vite dev server binds to `localhost`.
+webview CSP permits only Tauri IPC connections, AVFoundation may not follow
+references to other media, ffmpeg may open only local files and pipes, and the Vite dev server binds to `localhost`.
 `src-tauri/tests/local_only_contract.rs` guards the Rust and CSP boundaries.
-File writes: the temporary ffmpeg WAV (deleted after use), the SQLite library and
+File writes: the SQLite library and
 non-secret settings store under the app support directory, downloaded model
 files, app-owned Recorder CAF artifacts (ADR-017), and user-chosen export
 destinations. Recorder audio and transcripts remain local and must not enter
@@ -40,7 +40,7 @@ application logs.
 
 - Tauri v2 + React 19 + TypeScript; Vite dev server on port 1420.
 - `whisper-rs = { features = ["metal"] }`; `rusqlite = { features = ["bundled"] }`.
-- ffmpeg on PATH. M2 adds sherpa-onnx (via the `sherpa-rs` crate, prebuilt
+- ffmpeg on PATH is optional (ADR-023). M2 adds sherpa-onnx (via the `sherpa-rs` crate, prebuilt
   binaries fetched at build time); M3 adds llama.cpp — both Metal, local.
 - Meeting (WP-70) adds `screencapturekit` for system-audio loopback, a
   macOS-only-target dependency like `whisper-rs`'s `metal` feature.
@@ -72,22 +72,22 @@ application logs.
 
 ## Ownership
 
-| Concern                                                          | Owner                                                                                                    |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Tauri command layer (per-domain) + registration in `run()`       | `src-tauri/src/commands/` + `src-tauri/src/lib.rs`                                                       |
-| App state, model cache, running-run slots                        | `src-tauri/src/state.rs`                                                                                 |
-| ASR identity, capabilities, compatibility, bundle fingerprint    | `src-tauri/src/asr.rs`                                                                                   |
-| IPC event payloads                                               | `src-tauri/src/events.rs`                                                                                |
-| Audio normalize + decode                                         | `src-tauri/src/audio.rs`                                                                                 |
-| Selected Whisper/Qwen Transcription orchestration and progress   | `src-tauri/src/commands/transcription.rs`, `transcribe.rs`, `qwen_gguf_asr.rs`                            |
-| SQLite meeting library                                           | `src-tauri/src/store.rs`                                                                                 |
-| Transcription persistence facade / DTOs (legacy Meeting names)   | `src-tauri/src/meetings/` (`mod.rs` facade, `dto.rs` DTOs + coalesce)                                    |
-| Error type                                                       | `src-tauri/src/error.rs`                                                                                 |
-| Model catalog + download                                         | `src-tauri/src/models/` (`catalog.rs` catalog + state, `download.rs` fetch/verify)                       |
-| Speaker diarization                                              | `src-tauri/src/diarize/` (`clustering.rs`, `segmentation.rs`, `speakers.rs`, `pipeline.rs`)              |
-| Diarization process isolation                                    | `src-tauri/src/diarize_process/` (`transport.rs`, `worker.rs`, `supervise.rs`)                           |
-| Two-pane shell: Transcription library and editors                | `src/`                                                                                                   |
-| Meeting capture / decode / persistence / IPC facade              | `src-tauri/src/streaming_audio.rs` / `streaming_session.rs` / `streaming_store.rs` / `streaming.rs`      |
-| Recorder capture / audio / persistence / IPC facade              | `src-tauri/src/microphone_audio.rs` / `recorder_audio.rs` / `recorder_store.rs` / `commands/recorder.rs` |
-| Meeting tab                                                      | `src/StreamingView.tsx`                                                                                  |
-| Recorder tab and settings                                        | `src/RecorderView.tsx` / `src/RecorderSettingsSection.tsx` / `src/AiModelsSection.tsx`                   |
+| Concern                                                        | Owner                                                                                                    |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Tauri command layer (per-domain) + registration in `run()`     | `src-tauri/src/commands/` + `src-tauri/src/lib.rs`                                                       |
+| App state, model cache, running-run slots                      | `src-tauri/src/state.rs`                                                                                 |
+| ASR identity, capabilities, compatibility, bundle fingerprint  | `src-tauri/src/asr.rs`                                                                                   |
+| IPC event payloads                                             | `src-tauri/src/events.rs`                                                                                |
+| Audio normalize + decode                                       | `src-tauri/src/audio.rs`                                                                                 |
+| Selected Whisper/Qwen Transcription orchestration and progress | `src-tauri/src/commands/transcription.rs`, `transcribe.rs`, `qwen_gguf_asr.rs`                           |
+| SQLite meeting library                                         | `src-tauri/src/store.rs`                                                                                 |
+| Transcription persistence facade / DTOs (legacy Meeting names) | `src-tauri/src/meetings/` (`mod.rs` facade, `dto.rs` DTOs + coalesce)                                    |
+| Error type                                                     | `src-tauri/src/error.rs`                                                                                 |
+| Model catalog + download                                       | `src-tauri/src/models/` (`catalog.rs` catalog + state, `download.rs` fetch/verify)                       |
+| Speaker diarization                                            | `src-tauri/src/diarize/` (`clustering.rs`, `segmentation.rs`, `speakers.rs`, `pipeline.rs`)              |
+| Diarization process isolation                                  | `src-tauri/src/diarize_process/` (`transport.rs`, `worker.rs`, `supervise.rs`)                           |
+| Two-pane shell: Transcription library and editors              | `src/`                                                                                                   |
+| Meeting capture / decode / persistence / IPC facade            | `src-tauri/src/streaming_audio.rs` / `streaming_session.rs` / `streaming_store.rs` / `streaming.rs`      |
+| Recorder capture / audio / persistence / IPC facade            | `src-tauri/src/microphone_audio.rs` / `recorder_audio.rs` / `recorder_store.rs` / `commands/recorder.rs` |
+| Meeting tab                                                    | `src/StreamingView.tsx`                                                                                  |
+| Recorder tab and settings                                      | `src/RecorderView.tsx` / `src/RecorderSettingsSection.tsx` / `src/AiModelsSection.tsx`                   |

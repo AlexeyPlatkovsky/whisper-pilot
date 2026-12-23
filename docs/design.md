@@ -461,7 +461,7 @@ All choices persist across restarts.
   Transcribe disabled.
 - **File attached** — status bar lists the file with ×; Transcribe enabled.
 - **Transcribing** — UI blocked; indeterminate spinner+timer.
-- **Transcription error** — a banner with the `AppError` message (ffmpeg missing,
+- **Transcription error** — a banner with the `AppError` message (unreadable file,
   model missing); the transcription item is otherwise unchanged.
 - **Finished** — transcript populated; Create MFU enabled.
 - **Creating MFU** — whole UI blocked; spinner+timer; no cancel.

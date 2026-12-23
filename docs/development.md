@@ -9,7 +9,7 @@ working on this repo is [`../AGENTS.md`](../AGENTS.md).
 
 - macOS on Apple Silicon (macOS 13+)
 - Rust 1.97.1 (the version CI pins; newer Cargo breaks `sherpa-rs-sys`), Node.js 20.19+ or 22.12+
-- `ffmpeg` on PATH (`brew install ffmpeg`)
+- Optional: `ffmpeg` on PATH (`brew install ffmpeg`) for files macOS cannot read
 - libclang (bundled with Xcode Command Line Tools; already required for other
   native deps) — `sherpa-rs`'s build script always runs `bindgen`, download or
   not
@@ -53,29 +53,29 @@ TAURI_ENV_PLATFORM=darwin TAURI_ENV_DEBUG=false sh ../scripts/stage-native-dylib
 
 ## Scripts
 
-| Command | Purpose |
-|---|---|
-| `npm run tauri:dev` | Run the app in development |
-| `npm run build` | Type-check and build the front end |
-| `npm test` / `npm run test:run` | Front-end tests (Vitest) |
-| `npm run test:api` | Rust core tests (`cargo test`) |
-| `npm run test:coverage` | Front-end tests with the enforced coverage thresholds |
-| `npm run typecheck` | TypeScript type-check only |
-| `npm run lint` | ESLint over `src/` |
-| `npm run lint:ui` | Enforce shared confirmation and destructive-action UI contracts |
-| `npm run lint:comments` | Reject oversized explanatory comment blocks |
-| `npm run format` / `npm run format:check` | Write or verify Prettier formatting in `src/` |
-| `npm run lint:ai-instructions` / `npm run test:ai-instructions` | Validate active agent/skill contracts, model-effort compatibility, TOML syntax, and validator regressions |
-| `npm run lint:source-size` / `npm run test:source-size` | Reject production modules at 750 lines, test modules at 1,750, and documentation over 600; also covers scripts, workflows, and `build.rs` |
-| `npm run test:repository-policy` | Test staged version and pre-commit enforcement |
-| `npm run version:check` | Verify all release-version records and the README badge agree |
-| `npm run version:minor` / `npm run commit:minor` | Small fix or local change: increment SemVer PATCH |
-| `npm run version:feature` (`version:major`) / `npm run commit:feature` (`commit:major`) | Feature or medium change: increment SemVer MINOR |
-| `WHISPERPILOT_RELEASE_AUTHORIZED=1 npm run commit:release -- -m "…"` | Increment SemVer MAJOR; only after an explicit user release request |
-| `cargo fmt --manifest-path src-tauri/Cargo.toml --check` | Verify Rust formatting |
-| `cargo build --manifest-path src-tauri/Cargo.toml --all-targets --all-features` | Build every Rust target and feature |
-| `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings` | Reject Rust warnings and lints |
-| `cargo test --manifest-path src-tauri/Cargo.toml` | Run the default Rust suite |
+| Command                                                                                         | Purpose                                                                                                                                   |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run tauri:dev`                                                                             | Run the app in development                                                                                                                |
+| `npm run build`                                                                                 | Type-check and build the front end                                                                                                        |
+| `npm test` / `npm run test:run`                                                                 | Front-end tests (Vitest)                                                                                                                  |
+| `npm run test:api`                                                                              | Rust core tests (`cargo test`)                                                                                                            |
+| `npm run test:coverage`                                                                         | Front-end tests with the enforced coverage thresholds                                                                                     |
+| `npm run typecheck`                                                                             | TypeScript type-check only                                                                                                                |
+| `npm run lint`                                                                                  | ESLint over `src/`                                                                                                                        |
+| `npm run lint:ui`                                                                               | Enforce shared confirmation and destructive-action UI contracts                                                                           |
+| `npm run lint:comments`                                                                         | Reject oversized explanatory comment blocks                                                                                               |
+| `npm run format` / `npm run format:check`                                                       | Write or verify Prettier formatting in `src/`                                                                                             |
+| `npm run lint:ai-instructions` / `npm run test:ai-instructions`                                 | Validate active agent/skill contracts, model-effort compatibility, TOML syntax, and validator regressions                                 |
+| `npm run lint:source-size` / `npm run test:source-size`                                         | Reject production modules at 750 lines, test modules at 1,750, and documentation over 600; also covers scripts, workflows, and `build.rs` |
+| `npm run test:repository-policy`                                                                | Test staged version and pre-commit enforcement                                                                                            |
+| `npm run version:check`                                                                         | Verify all release-version records and the README badge agree                                                                             |
+| `npm run version:minor` / `npm run commit:minor`                                                | Small fix or local change: increment SemVer PATCH                                                                                         |
+| `npm run version:feature` (`version:major`) / `npm run commit:feature` (`commit:major`)         | Feature or medium change: increment SemVer MINOR                                                                                          |
+| `WHISPERPILOT_RELEASE_AUTHORIZED=1 npm run commit:release -- -m "…"`                            | Increment SemVer MAJOR; only after an explicit user release request                                                                       |
+| `cargo fmt --manifest-path src-tauri/Cargo.toml --check`                                        | Verify Rust formatting                                                                                                                    |
+| `cargo build --manifest-path src-tauri/Cargo.toml --all-targets --all-features`                 | Build every Rust target and feature                                                                                                       |
+| `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings` | Reject Rust warnings and lints                                                                                                            |
+| `cargo test --manifest-path src-tauri/Cargo.toml`                                               | Run the default Rust suite                                                                                                                |
 
 ## Debugging
 
@@ -95,7 +95,7 @@ which carries transcript text.
 React UI (src/)  ──Tauri IPC──▶  Rust core (src-tauri/src/)
   Transcriptions list              lib.rs        crate root; `run()` registration
   Transcription workspace          commands/     thin Tauri command layer
-  transcript editor                audio.rs      ffmpeg normalize + direct PCM decode
+  transcript editor                audio.rs      AVFoundation decode, ffmpeg fallback
   ...                               store.rs      SQLite Transcription library
 ```
 

@@ -27,7 +27,8 @@ user-initiated download of a model from the fixed catalog.
 - The packaged webview CSP allows connections to Tauri IPC only. Desktop
   `tauri dev` loads Vite directly, so the CSP must be checked in a package.
 - ffmpeg opens only the `file` and `pipe` protocols, so a crafted media file
-  cannot make it fetch a remote resource.
+  cannot make it fetch a remote resource. AVFoundation, which reads files first
+  (ADR-023), may not follow references to other media.
 - The Vite dev server binds to `localhost`; `TAURI_DEV_HOST` is not supported.
 - There is no in-app updater.
 

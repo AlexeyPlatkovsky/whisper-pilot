@@ -1,6 +1,6 @@
 [package]
 name = "whisper-pilot"
-version = "1.23.15"
+version = "1.24.0"
 edition = "2021"
 rust-version = "1.80"
 
@@ -61,7 +61,14 @@ screencapturekit = "8.0.1"
 cpal = "0.17.3"
 objc2 = { version = "0.6.4", default-features = false, features = ["std"] }
 block2 = { version = "0.6.2", default-features = false, features = ["std"] }
-objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat", "block2"] }
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = [
+    "std", "AVCaptureDevice", "AVMediaFormat", "block2",
+    # Decoding of audio and video files (audio/native.rs).
+    "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "objc2-core-media",
+] }
+objc2-avf-audio = { version = "0.3.2", default-features = false, features = ["std", "AVAudioSettings"] }
+objc2-core-media = { version = "0.3.2", default-features = false, features = ["std", "CMBase", "CMSampleBuffer", "CMBlockBuffer"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDictionary", "NSError", "NSString", "NSURL", "NSValue"] }
 tauri-plugin-global-shortcut = "2.3.2"
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 rfd = { version = "0.15", default-features = false, features = ["gtk3"] }

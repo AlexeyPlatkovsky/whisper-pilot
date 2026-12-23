@@ -23,8 +23,8 @@ attaching another one discards it, so the renderer asks first.
 
 Entities (indicative):
 
-| Entity     | Key fields                                                                        |
-| ---------- | --------------------------------------------------------------------------------- |
+| Entity     | Key fields                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------- |
 | `meetings` | `id`, `title`, `source_path`, `source_name`, `created_at_ms`, `duration_ms`, `language`, `status` |
 | `segments` | `meeting_id` + `ordinal` (composite key), `start_ms`, `end_ms`, `text`, `speaker_id` (M2)         |
 | `MFU`      | `meeting_id`, `summary`, `decisions`, `action_items`, `open_questions`, `participants` (M3)       |
@@ -56,13 +56,12 @@ persisted; only segment text and MFU are in WP-17's scope.
 
 ## Audio Ingestion (`audio.rs`)
 
-Any input — audio or video — is normalized through **one** path: ffmpeg emits
-16 kHz mono signed-16-bit PCM (`-vn -ac 1 -ar 16000 -f s16le`) to stdout, and
-`audio.rs` converts those bytes directly into normalized f32 samples. There is
-no synthetic in-memory WAV copy and no temporary audio file. An incomplete
-final PCM sample is rejected rather than truncated. ffmpeg extracts audio from
-video and resamples audio identically, so no branch on file type is needed.
-ffmpeg is a required external dependency (system binary on PATH for now).
+Any input, audio or video, becomes 16 kHz mono f32 samples. On macOS
+`audio/native.rs` reads it through AVFoundation; a file macOS cannot read goes
+to ffmpeg, which emits signed-16-bit PCM to stdout, and an incomplete final
+sample is rejected. ffmpeg is optional, and its absence is reported only when
+such a file needs it ([ADR-023](../decisions/ADR-023-macos-media-decoding.md)).
+No temporary audio file is written.
 
 ## Transcription (`commands/transcription.rs`, `transcribe.rs`, `qwen_gguf_asr.rs`, `gigaam_asr.rs`)
 

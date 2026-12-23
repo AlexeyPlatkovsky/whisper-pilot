@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-170
+title: Files cannot be transcribed without installing ffmpeg
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T11:43:31Z'
+updated_at: '2026-12-23T11:43:34Z'
+parent_id: WP-154
+description: 'Goal: macOS decodes media files itself; ffmpeg stays as an optional fallback. DoD: lengths and levels match ffmpeg on the supported formats, no external media references are followed, ADR recorded.'
