@@ -59,7 +59,9 @@ master as signed-16 PCM at the same declared rate. An independent, band-limited 
 local-ASR stream. Recorder never mixes microphone and system audio. A change
 to the system default does not migrate an active stream; CPAL interruptions and
 bounded-queue overload are surfaced once so the coordinator can end capture as
-a recoverable error.
+a recoverable error. CPAL 0.17.3 ignores errors of the default input, so a watch
+thread also ends capture when input callbacks stop for 3 seconds, or do not
+start within 10. A live but silent microphone keeps calling back.
 
 ASR selection is capability-driven (ADR-019), not inferred from catalog order.
 The static model specification declares engine, runtime, compatible modes,

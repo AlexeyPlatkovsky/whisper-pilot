@@ -46,6 +46,8 @@ unbounded transcript memory. If Stop finds the bounded audio queue full, the
 capture pump returns immediately and a detached sender delivers an explicit
 zero-sample terminal-gap marker once queue space opens; the original capture
 timeline is therefore never silently truncated.
+If macOS itself ends the stream (display lost, access revoked, sharing stopped),
+the ScreenCaptureKit delegate reports it and the session fails with that reason.
 
 The macOS-only **system-audio loopback** uses the `screencapturekit` crate.
 Its `SCStreamOutputTrait::did_output_sample_buffer` callback reinterprets the

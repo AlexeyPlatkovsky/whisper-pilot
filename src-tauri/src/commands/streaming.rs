@@ -371,8 +371,8 @@ pub(crate) async fn start_streaming_session(
     }
 
     let (samples_tx, samples_rx) = std::sync::mpsc::sync_channel(AUDIO_CHUNK_QUEUE_CAPACITY);
-    let capture = match streaming_audio::StreamingSession::start(samples_tx, capture_spec) {
-        Ok(capture) => capture,
+    let started = match streaming_audio::StreamingSession::start(samples_tx, capture_spec) {
+        Ok(started) => started,
         Err(e) => {
             streaming_session::release_whisper_busy(&state.whisper_busy);
             return fail_start_after_status_cleanup(
@@ -388,7 +388,7 @@ pub(crate) async fn start_streaming_session(
     };
     let runtime = LiveCaptureRuntime::Streaming(StreamingRuntime {
         session_id,
-        capture,
+        capture: started.session,
     });
     let snapshot = match state
         .live_capture
@@ -447,6 +447,23 @@ pub(crate) async fn start_streaming_session(
             results_rx,
             decoder,
         )
+    });
+
+    let monitor_app = app.clone();
+    std::thread::spawn(move || {
+        if let Ok(reason) = started.failures.recv() {
+            log::error!("streaming session {session_id}: macOS stopped the capture: {reason}");
+            let message =
+                format!("Meeting stopped because macOS ended the audio capture: {reason}");
+            let _ = monitor_app.emit(
+                "streaming_error",
+                StreamingErrorEvent {
+                    session_id,
+                    message: message.clone(),
+                },
+            );
+            fail_running_capture(&monitor_app, generation, message);
+        }
     });
 
     emit_streaming_sources(&app, session_id, capture_spec);

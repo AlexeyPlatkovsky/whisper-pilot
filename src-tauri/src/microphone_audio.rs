@@ -10,6 +10,8 @@ use std::fmt;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError};
 
 mod resampler;
+#[cfg(any(target_os = "macos", test))]
+mod stall;
 
 pub use resampler::BandlimitedChunkResampler;
 
@@ -235,15 +237,17 @@ impl ReusableMicrophoneBufferPool {
 
 #[cfg(target_os = "macos")]
 mod platform {
+    use super::stall::{StallDetector, POLL_INTERVAL};
     use super::*;
     use crate::error::{AppError, Result};
     use crate::microphone_permission::{self, MicrophonePermissionStatus};
     use crate::streaming_audio::QueueSendOutcome;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use cpal::{FromSample, Sample, SampleFormat, SizedSample};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
-    use std::sync::Arc;
+    use std::sync::{Arc, Weak};
+    use std::time::Instant;
 
     const ERROR_QUEUE_CAPACITY: usize = 4;
     const CALLBACK_FRAME_CAPACITY: usize = 8_192;
@@ -302,6 +306,64 @@ mod platform {
     /// input device; CPAL's callback never waits for ASR or persistence.
     pub struct MicrophoneCaptureSession {
         _stream: cpal::Stream,
+        /// The device watch ends when this last strong reference is dropped.
+        _callbacks: Arc<AtomicU64>,
+    }
+
+    /// Reports the first failure of one capture and ignores later ones.
+    #[derive(Clone)]
+    struct FailureReporter {
+        tx: SyncSender<MicrophoneCaptureFailure>,
+        reported: Arc<AtomicBool>,
+    }
+
+    impl FailureReporter {
+        fn has_failed(&self) -> bool {
+            self.reported.load(Ordering::Acquire)
+        }
+
+        fn report_once(&self, kind: MicrophoneCaptureFailureKind, message: &str) {
+            if self.reported.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            let failure = MicrophoneCaptureFailure {
+                kind,
+                message: message.to_string(),
+            };
+            match self.tx.try_send(failure) {
+                Ok(()) | Err(TrySendError::Disconnected(_)) => {}
+                Err(TrySendError::Full(_)) => {
+                    log::warn!("microphone failure queue is full; keeping the first failure");
+                }
+            }
+        }
+    }
+
+    /// What the input callbacks tell the non-realtime side.
+    #[derive(Clone)]
+    struct CallbackSignals {
+        failures: FailureReporter,
+        callbacks: Arc<AtomicU64>,
+    }
+
+    /// See [`super::stall`] for why the stream itself cannot be trusted here.
+    fn watch_for_lost_device(callbacks: Weak<AtomicU64>, failures: FailureReporter) {
+        std::thread::spawn(move || {
+            let mut detector = StallDetector::new(Instant::now());
+            loop {
+                std::thread::sleep(POLL_INTERVAL);
+                let Some(callbacks) = callbacks.upgrade() else {
+                    return;
+                };
+                if detector.is_stalled(callbacks.load(Ordering::Relaxed), Instant::now()) {
+                    failures.report_once(
+                        MicrophoneCaptureFailureKind::DeviceUnavailable,
+                        "the microphone stopped sending audio; check the input device. The recording up to this point is saved",
+                    );
+                    return;
+                }
+            }
+        });
     }
 
     impl MicrophoneCaptureSession {
@@ -342,93 +404,51 @@ mod platform {
             let sample_format = supported_config.sample_format();
             let config = supported_config.config();
             let (failure_tx, failures) = sync_channel(ERROR_QUEUE_CAPACITY);
-            let failure_reported = Arc::new(AtomicBool::new(false));
+            let signals = CallbackSignals {
+                failures: FailureReporter {
+                    tx: failure_tx,
+                    reported: Arc::new(AtomicBool::new(false)),
+                },
+                callbacks: Arc::new(AtomicU64::new(0)),
+            };
 
             let stream = match sample_format {
-                SampleFormat::I8 => build_input_stream::<i8>(
-                    &device,
-                    &config,
-                    samples_tx,
-                    failure_tx,
-                    failure_reported,
-                ),
-                SampleFormat::I16 => build_input_stream::<i16>(
-                    &device,
-                    &config,
-                    samples_tx,
-                    failure_tx,
-                    failure_reported,
-                ),
-                SampleFormat::I24 => build_input_stream::<cpal::I24>(
-                    &device,
-                    &config,
-                    samples_tx,
-                    failure_tx,
-                    failure_reported,
-                ),
-                SampleFormat::I32 => build_input_stream::<i32>(
-                    &device,
-                    &config,
-                    samples_tx,
-                    failure_tx,
-                    failure_reported,
-                ),
-                SampleFormat::I64 => build_input_stream::<i64>(
-                    &device,
-                    &config,
-                    samples_tx,
-                    failure_tx,
-                    failure_reported,
-                ),
-                SampleFormat::U8 => build_input_stream::<u8>(
-                    &device,
-                    &config,
-                    samples_tx,
-                    failure_tx,
-                    failure_reported,
-                ),
-                SampleFormat::U16 => build_input_stream::<u16>(
-                    &device,
-                    &config,
-                    samples_tx,
-                    failure_tx,
-                    failure_reported,
-                ),
-                SampleFormat::U24 => build_input_stream::<cpal::U24>(
-                    &device,
-                    &config,
-                    samples_tx,
-                    failure_tx,
-                    failure_reported,
-                ),
-                SampleFormat::U32 => build_input_stream::<u32>(
-                    &device,
-                    &config,
-                    samples_tx,
-                    failure_tx,
-                    failure_reported,
-                ),
-                SampleFormat::U64 => build_input_stream::<u64>(
-                    &device,
-                    &config,
-                    samples_tx,
-                    failure_tx,
-                    failure_reported,
-                ),
-                SampleFormat::F32 => build_input_stream::<f32>(
-                    &device,
-                    &config,
-                    samples_tx,
-                    failure_tx,
-                    failure_reported,
-                ),
-                SampleFormat::F64 => build_input_stream::<f64>(
-                    &device,
-                    &config,
-                    samples_tx,
-                    failure_tx,
-                    failure_reported,
-                ),
+                SampleFormat::I8 => {
+                    build_input_stream::<i8>(&device, &config, samples_tx, signals.clone())
+                }
+                SampleFormat::I16 => {
+                    build_input_stream::<i16>(&device, &config, samples_tx, signals.clone())
+                }
+                SampleFormat::I24 => {
+                    build_input_stream::<cpal::I24>(&device, &config, samples_tx, signals.clone())
+                }
+                SampleFormat::I32 => {
+                    build_input_stream::<i32>(&device, &config, samples_tx, signals.clone())
+                }
+                SampleFormat::I64 => {
+                    build_input_stream::<i64>(&device, &config, samples_tx, signals.clone())
+                }
+                SampleFormat::U8 => {
+                    build_input_stream::<u8>(&device, &config, samples_tx, signals.clone())
+                }
+                SampleFormat::U16 => {
+                    build_input_stream::<u16>(&device, &config, samples_tx, signals.clone())
+                }
+                SampleFormat::U24 => {
+                    build_input_stream::<cpal::U24>(&device, &config, samples_tx, signals.clone())
+                }
+                SampleFormat::U32 => {
+                    build_input_stream::<u32>(&device, &config, samples_tx, signals.clone())
+                }
+                SampleFormat::U64 => {
+                    build_input_stream::<u64>(&device, &config, samples_tx, signals.clone())
+                }
+                SampleFormat::F32 => {
+                    build_input_stream::<f32>(&device, &config, samples_tx, signals.clone())
+                }
+                SampleFormat::F64 => {
+                    build_input_stream::<f64>(&device, &config, samples_tx, signals.clone())
+                }
                 format => {
                     return Err(AppError::Capture(format!(
                         "microphone sample format {format} is not supported; select another input device"
@@ -443,8 +463,17 @@ mod platform {
                 AppError::Capture(format!("failed to start microphone capture: {error}"))
             })?;
 
+            let CallbackSignals {
+                failures: reporter,
+                callbacks,
+            } = signals;
+            watch_for_lost_device(Arc::downgrade(&callbacks), reporter);
+
             Ok(MicrophoneCaptureStart {
-                session: MicrophoneCaptureSession { _stream: stream },
+                session: MicrophoneCaptureSession {
+                    _stream: stream,
+                    _callbacks: callbacks,
+                },
                 failures,
                 info,
             })
@@ -493,8 +522,7 @@ mod platform {
         device: &cpal::Device,
         config: &cpal::StreamConfig,
         samples_tx: SyncSender<PooledMicrophoneSamples>,
-        failure_tx: SyncSender<MicrophoneCaptureFailure>,
-        failure_reported: Arc<AtomicBool>,
+        signals: CallbackSignals,
     ) -> std::result::Result<cpal::Stream, cpal::BuildStreamError>
     where
         T: Sample + SizedSample,
@@ -507,12 +535,12 @@ mod platform {
             CALLBACK_BUFFER_POOL_SIZE,
         )
         .expect("CPAL returned a non-zero channel count and the pool is non-empty");
-        let data_failure_tx = failure_tx.clone();
-        let data_failure_reported = Arc::clone(&failure_reported);
+        let data_signals = signals.clone();
         device.build_input_stream::<T, _, _>(
             config,
             move |input, _| {
-                if data_failure_reported.load(Ordering::Acquire) {
+                data_signals.callbacks.fetch_add(1, Ordering::Relaxed);
+                if data_signals.failures.has_failed() {
                     return;
                 }
                 match callback_buffers.prepare_from_with(input, f32::from_sample) {
@@ -524,65 +552,34 @@ mod platform {
                             Err(TrySendError::Disconnected(_)) => QueueSendOutcome::Disconnected,
                         };
                         if let Some(failure) = microphone_delivery_failure(outcome) {
-                            report_failure_once(
-                                &data_failure_tx,
-                                &data_failure_reported,
+                            data_signals.failures.report_once(
                                 failure.kind,
                                 &failure.message,
                             );
                         }
                     }
-                    Err(MicrophoneBufferPoolError::Exhausted) => report_failure_once(
-                        &data_failure_tx,
-                        &data_failure_reported,
+                    Err(MicrophoneBufferPoolError::Exhausted) => data_signals.failures.report_once(
                         MicrophoneCaptureFailureKind::CaptureOverloaded,
                         "Recorder callback buffer pool was exhausted; recording stopped to avoid silent data loss",
                     ),
-                    Err(MicrophoneBufferPoolError::Disconnected) => report_failure_once(
-                        &data_failure_tx,
-                        &data_failure_reported,
+                    Err(MicrophoneBufferPoolError::Disconnected) => data_signals.failures.report_once(
                         MicrophoneCaptureFailureKind::DownstreamDisconnected,
                         "Recorder callback buffer pool disconnected; recording stopped",
                     ),
-                    Err(error) => report_failure_once(
-                        &data_failure_tx,
-                        &data_failure_reported,
+                    Err(error) => data_signals.failures.report_once(
                         MicrophoneCaptureFailureKind::UnsupportedFormat,
                         &format!("microphone input could not be converted: {error}"),
                     ),
                 }
             },
             move |error| {
-                report_failure_once(
-                    &failure_tx,
-                    &failure_reported,
+                signals.failures.report_once(
                     MicrophoneCaptureFailureKind::InputInterrupted,
                     &format!("microphone input was interrupted: {error}"),
                 );
             },
             None,
         )
-    }
-
-    fn report_failure_once(
-        tx: &SyncSender<MicrophoneCaptureFailure>,
-        reported: &AtomicBool,
-        kind: MicrophoneCaptureFailureKind,
-        message: &str,
-    ) {
-        if reported.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let failure = MicrophoneCaptureFailure {
-            kind,
-            message: message.to_string(),
-        };
-        match tx.try_send(failure) {
-            Ok(()) | Err(TrySendError::Disconnected(_)) => {}
-            Err(TrySendError::Full(_)) => {
-                log::warn!("microphone failure queue is full; keeping the first failure");
-            }
-        }
     }
 }
 
