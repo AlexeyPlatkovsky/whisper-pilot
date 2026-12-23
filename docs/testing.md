@@ -25,7 +25,7 @@ checklist), and the build/lint/format/typecheck gates pass.
 | End-to-end pipeline        | file → ffmpeg → Whisper → segments, on a real model                                                              | `cargo test --test pipeline -- --ignored` (needs model + ffmpeg) |
 | Unit/Component (front-end) | IPC bindings, transcript state, editing, save                                                                    | Vitest (`npm run test`)                                          |
 | Typecheck                  | TS ↔ Rust IPC shape agreement                                                                                    | `npm run typecheck`                                              |
-| Source structure           | Production, test, and architecture-document size boundaries                                                     | `npm run lint:source-size`                                      |
+| Source structure           | Production, test, and architecture-document size boundaries                                                      | `npm run lint:source-size`                                       |
 
 The front-end suite grows as the UI does; M1 keeps logic thin and Rust-side.
 
@@ -126,8 +126,7 @@ input; it must be run with the real-Metal gate before Recorder release evidence 
 complete.
 
 ASR engine regressions resolve stable IDs rather than catalog order, use one
-selection for every mode, require all files in a model bundle, key caches by
-engine/model/fingerprint, normalize removed selections, and persist immutable
+selection for every mode, require all files in a model bundle, normalize removed selections, and persist immutable
 Recorder session engine identity. The opt-in real Qwen gate covers the 1.7B
 text/projector GGUF pair through the production MTMD decoder when `QWEN3_ASR_GGUF_MODEL`,
 `QWEN3_ASR_GGUF_MMPROJ`, and `QWEN3_ASR_GGUF_TEST_AUDIO` are set. The frozen

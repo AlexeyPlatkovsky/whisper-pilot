@@ -227,13 +227,6 @@ fn drive_streaming_results(
 /// persistence loops. Returns once capture has started — decoding continues
 /// in the background; the caller listens for `streaming_window` events.
 #[cfg(target_os = "macos")]
-enum LocalStreamingDecoderModel {
-    Whisper(std::sync::Arc<whisper_rs::WhisperContext>),
-    QwenGguf(std::sync::Arc<crate::qwen_gguf_asr::QwenGgufAsrModel>),
-    GigaAm(std::sync::Arc<crate::gigaam_asr::GigaAmModel>),
-}
-
-#[cfg(target_os = "macos")]
 #[tauri::command]
 pub(crate) async fn start_streaming_session(
     app: tauri::AppHandle,
@@ -325,21 +318,7 @@ pub(crate) async fn start_streaming_session(
     // reject safely; do not serialize model load/capture startup behind it.
     drop(local_asr_mutation);
 
-    let decoder_model = match asr_spec.runtime {
-        crate::asr::AsrRuntime::WhisperCpp => state
-            .model(app_support_dir.clone())
-            .await
-            .map(LocalStreamingDecoderModel::Whisper),
-        crate::asr::AsrRuntime::SherpaOnnx => state
-            .gigaam_model(app_support_dir.clone(), asr_spec)
-            .await
-            .map(LocalStreamingDecoderModel::GigaAm),
-        crate::asr::AsrRuntime::LlamaCppMtmd => state
-            .qwen_gguf_asr_model(app_support_dir.clone(), asr_spec)
-            .await
-            .map(LocalStreamingDecoderModel::QwenGguf),
-    };
-    let decoder_model = match decoder_model {
+    let model = match state.speech_model(app_support_dir.clone(), asr_spec).await {
         Ok(model) => model,
         Err(e) => {
             streaming_session::release_whisper_busy(&state.whisper_busy);
@@ -408,28 +387,14 @@ pub(crate) async fn start_streaming_session(
     };
     emit_live_capture_state(&app, snapshot);
     let (results_tx, results_rx) = streaming_session::result_channel();
-    let decoder = tauri::async_runtime::spawn_blocking(move || match decoder_model {
-        LocalStreamingDecoderModel::Whisper(ctx) => streaming_session::run_windowed_decode_from(
-            move || streaming_session::WhisperSessionDecoder::new(&ctx),
+    let decoder = tauri::async_runtime::spawn_blocking(move || {
+        streaming_session::run_windowed_decode_from(
+            model.session_decoder(),
             samples_rx,
             results_tx,
             resume.next_window_index,
             resume.last_persisted_end_ms,
-        ),
-        LocalStreamingDecoderModel::GigaAm(model) => streaming_session::run_windowed_decode_from(
-            move || Ok(streaming_session::GigaAmSessionDecoder::new(model)),
-            samples_rx,
-            results_tx,
-            resume.next_window_index,
-            resume.last_persisted_end_ms,
-        ),
-        LocalStreamingDecoderModel::QwenGguf(model) => streaming_session::run_windowed_decode_from(
-            move || Ok(streaming_session::QwenGgufSessionDecoder::new(model)),
-            samples_rx,
-            results_tx,
-            resume.next_window_index,
-            resume.last_persisted_end_ms,
-        ),
+        )
     });
 
     let results_app = app.clone();

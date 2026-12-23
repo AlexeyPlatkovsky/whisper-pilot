@@ -8,21 +8,13 @@ use crate::error::{AppError, Result};
 use crate::events::{TranscriptionPhaseEvent, TranscriptionProgressEvent};
 use crate::meetings::MeetingDto;
 use crate::settings;
+use crate::speech_model::SpeechModel;
 use crate::state::{app_data_dir, AppState};
 use crate::streaming_session;
 use crate::transcribe;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::Arc;
 use tauri::{Emitter, State};
-use whisper_rs::WhisperContext;
-
-enum MeetingDecoderModel {
-    Whisper(Arc<WhisperContext>),
-    #[cfg(target_os = "macos")]
-    QwenGguf(Arc<crate::qwen_gguf_asr::QwenGgufAsrModel>),
-    GigaAm(Arc<crate::gigaam_asr::GigaAmModel>),
-}
 
 /// `transcribe_meeting`'s result: the persisted meeting plus a non-fatal
 /// warning when diarization was requested but degraded (its active model's
@@ -83,7 +75,7 @@ where
 async fn decode_and_transcribe(
     app: tauri::AppHandle,
     id: i64,
-    model: MeetingDecoderModel,
+    model: SpeechModel,
     path: String,
 ) -> Result<(transcribe::Transcription, Vec<f32>)> {
     let input = PathBuf::from(&path);
@@ -100,18 +92,7 @@ async fn decode_and_transcribe(
                 TranscriptionProgressEvent { id, percent },
             );
         };
-        match model {
-            MeetingDecoderModel::Whisper(ctx) => {
-                transcribe::transcribe(&ctx, samples, emit_progress)
-            }
-            #[cfg(target_os = "macos")]
-            MeetingDecoderModel::QwenGguf(model) => {
-                model.transcribe_recording(samples, emit_progress)
-            }
-            MeetingDecoderModel::GigaAm(model) => {
-                model.transcribe_recording(samples, emit_progress)
-            }
-        }
+        model.transcribe_recording(samples, emit_progress)
     })
     .await?;
     ensure_non_empty_transcript(&transcription)?;
@@ -278,27 +259,10 @@ pub(crate) async fn transcribe_meeting(
     let active_diarization_variant =
         diarization_variant_to_run(&app_settings.active_model_diarization).map(str::to_string);
 
-    let decoder_model = match asr_spec.runtime {
-        crate::asr::AsrRuntime::WhisperCpp => state
-            .model(app_support_dir.clone())
-            .await
-            .map(MeetingDecoderModel::Whisper),
-        crate::asr::AsrRuntime::SherpaOnnx => state
-            .gigaam_model(app_support_dir.clone(), asr_spec)
-            .await
-            .map(MeetingDecoderModel::GigaAm),
-        #[cfg(target_os = "macos")]
-        crate::asr::AsrRuntime::LlamaCppMtmd => state
-            .qwen_gguf_asr_model(app_support_dir.clone(), asr_spec)
-            .await
-            .map(MeetingDecoderModel::QwenGguf),
-        #[cfg(not(target_os = "macos"))]
-        crate::asr::AsrRuntime::LlamaCppMtmd => Err(AppError::InvalidSetting(
-            "Qwen3-ASR GGUF is currently available on macOS".into(),
-        )),
-    }?;
-    let (transcription, samples) =
-        decode_and_transcribe(app.clone(), id, decoder_model, path).await?;
+    let model = state
+        .speech_model(app_support_dir.clone(), asr_spec)
+        .await?;
+    let (transcription, samples) = decode_and_transcribe(app.clone(), id, model, path).await?;
 
     let diarization: Option<PendingDiarization> = active_diarization_variant.map(|variant| {
         let app = app.clone();

@@ -25,14 +25,16 @@ impl SpeechDetector for LevelDetector {
     fn reset(&mut self) {}
 }
 
-fn run_windowed_decode<D: SessionDecoder>(
+fn run_windowed_decode<D: SessionDecoder + 'static>(
     make_decoder: impl FnOnce() -> crate::error::Result<D>,
     samples_rx: Receiver<CapturedAudioChunk>,
     results_tx: ResultSender,
     window_index: u64,
 ) {
     let pipeline = Pipeline {
-        decoder: make_decoder().map_err(|error| error.to_string()),
+        decoder: make_decoder()
+            .map(|decoder| Box::new(decoder) as Box<dyn SessionDecoder>)
+            .map_err(|error| error.to_string()),
         audio: SpeechBuffer::new(LevelDetector),
         results_tx,
         window_index,

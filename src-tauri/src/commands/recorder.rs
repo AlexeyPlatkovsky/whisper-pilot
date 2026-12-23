@@ -9,6 +9,8 @@ use crate::recorder_audio::{ms_to_samples, RecorderAudioWriter};
 use crate::recorder_store::RecorderSessionId;
 #[cfg(target_os = "macos")]
 use crate::recorder_store::{NewRecorderSegment, RecorderSession, RecorderStore};
+#[cfg(target_os = "macos")]
+use crate::speech_model::SpeechModel;
 use crate::state::AppState;
 #[cfg(target_os = "macos")]
 use std::path::PathBuf;
@@ -134,7 +136,7 @@ fn drive_recorder_results(
     generation: u64,
     results_rx: streaming_session::ResultReceiver,
     finalization: RecorderFinalizationChannels,
-    quality_model: RecorderDecoderModel,
+    quality_model: SpeechModel,
 ) {
     // The first problem of this capture. The quality pass settles it unless the
     // text cannot be rebuilt from the saved audio.
@@ -342,7 +344,7 @@ pub(super) fn spawn_recorder_pipeline(
     app_support_dir: PathBuf,
     session: RecorderSession,
     generation: u64,
-    decoder_model: RecorderDecoderModel,
+    model: SpeechModel,
     samples_rx: Receiver<PooledMicrophoneSamples>,
     mut writer: RecorderAudioWriter,
 ) -> std::sync::mpsc::Sender<String> {
@@ -354,7 +356,7 @@ pub(super) fn spawn_recorder_pipeline(
     let (terminal_failure_tx, terminal_failure_rx) = std::sync::mpsc::channel();
     let (decoder_finished_tx, decoder_finished_rx) = std::sync::mpsc::channel();
     let sample_rate = session.sample_rate;
-    let quality_model = decoder_model.clone();
+    let quality_model = model.clone();
 
     std::thread::spawn(move || {
         let resampler = match BandlimitedChunkResampler::new(sample_rate, crate::audio::SAMPLE_RATE)
@@ -375,32 +377,15 @@ pub(super) fn spawn_recorder_pipeline(
     });
 
     std::thread::spawn(move || {
-        let outcome =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match decoder_model {
-                RecorderDecoderModel::Whisper(ctx) => streaming_session::run_windowed_decode_from(
-                    move || streaming_session::WhisperSessionDecoder::new(&ctx),
-                    asr_rx,
-                    results_tx,
-                    0,
-                    timeline_start_ms,
-                ),
-                RecorderDecoderModel::GigaAm(model) => streaming_session::run_windowed_decode_from(
-                    move || Ok(streaming_session::GigaAmSessionDecoder::new(model)),
-                    asr_rx,
-                    results_tx,
-                    0,
-                    timeline_start_ms,
-                ),
-                RecorderDecoderModel::QwenGguf(model) => {
-                    streaming_session::run_windowed_decode_from(
-                        move || Ok(streaming_session::QwenGgufSessionDecoder::new(model)),
-                        asr_rx,
-                        results_tx,
-                        0,
-                        timeline_start_ms,
-                    )
-                }
-            }));
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            streaming_session::run_windowed_decode_from(
+                model.session_decoder(),
+                asr_rx,
+                results_tx,
+                0,
+                timeline_start_ms,
+            )
+        }));
         let failure = decoder_exit_failure(&outcome);
         let _ = decoder_finished_tx.send(failure);
     });
@@ -422,14 +407,6 @@ pub(super) fn spawn_recorder_pipeline(
         )
     });
     terminal_failure_tx
-}
-
-#[cfg(target_os = "macos")]
-#[derive(Clone)]
-pub(super) enum RecorderDecoderModel {
-    Whisper(std::sync::Arc<whisper_rs::WhisperContext>),
-    QwenGguf(std::sync::Arc<crate::qwen_gguf_asr::QwenGgufAsrModel>),
-    GigaAm(std::sync::Arc<crate::gigaam_asr::GigaAmModel>),
 }
 
 #[cfg(target_os = "macos")]

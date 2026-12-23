@@ -24,6 +24,7 @@ pub mod recorder_shortcut;
 pub mod recorder_store;
 mod recording_windows;
 pub mod settings;
+mod speech_model;
 mod state;
 pub mod store;
 pub mod streaming;

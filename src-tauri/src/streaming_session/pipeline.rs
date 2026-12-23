@@ -22,22 +22,19 @@ const REPLAYED: usize = RATE * 3 / 4;
 struct Closed;
 
 /// Blocking decode loop; call from `spawn_blocking` while holding the claim.
-/// The decoder is created once, and a creation failure fails every window
-/// instead of the session. `starting_window_index` and `timeline_start_ms`
+/// A decoder that could not be created fails every window instead of the
+/// session. `starting_window_index` and `timeline_start_ms`
 /// continue a resumed session.
-pub fn run_windowed_decode_from<D, F>(
-    make_decoder: F,
+pub fn run_windowed_decode_from(
+    decoder: Result<Box<dyn SessionDecoder>>,
     samples_rx: Receiver<CapturedAudioChunk>,
     results_tx: ResultSender,
     starting_window_index: u64,
     timeline_start_ms: u64,
-) where
-    D: SessionDecoder,
-    F: FnOnce() -> Result<D>,
-{
+) {
     let pipeline = Pipeline {
         // Kept as a message because `AppError` is not `Clone`.
-        decoder: make_decoder().map_err(|error| error.to_string()),
+        decoder: decoder.map_err(|error| error.to_string()),
         audio: SpeechBuffer::new(SileroDetector::new()),
         results_tx,
         window_index: starting_window_index,
@@ -50,8 +47,8 @@ pub fn run_windowed_decode_from<D, F>(
     pipeline.run(samples_rx);
 }
 
-pub(super) struct Pipeline<D, S> {
-    pub decoder: std::result::Result<D, String>,
+pub(super) struct Pipeline<S> {
+    pub decoder: std::result::Result<Box<dyn SessionDecoder>, String>,
     pub audio: SpeechBuffer<S>,
     pub results_tx: ResultSender,
     pub window_index: u64,
@@ -65,7 +62,7 @@ pub(super) struct Pipeline<D, S> {
     pub replayed: Vec<f32>,
 }
 
-impl<D: SessionDecoder, S: SpeechDetector> Pipeline<D, S> {
+impl<S: SpeechDetector> Pipeline<S> {
     pub(super) fn run(mut self, samples_rx: Receiver<CapturedAudioChunk>) {
         for chunk in samples_rx {
             if self.accept(chunk).is_err() {
@@ -110,7 +107,7 @@ impl<D: SessionDecoder, S: SpeechDetector> Pipeline<D, S> {
         let can_replay = self
             .decoder
             .as_ref()
-            .is_ok_and(SessionDecoder::uses_boundary_overlap);
+            .is_ok_and(|decoder| decoder.uses_boundary_overlap());
         if utterance.is_forced && can_replay {
             let tail = utterance.samples.len() - REPLAYED;
             self.replayed.extend_from_slice(&utterance.samples[tail..]);
@@ -196,7 +193,7 @@ impl<D: SessionDecoder, S: SpeechDetector> Pipeline<D, S> {
         let has_timestamps = self
             .decoder
             .as_ref()
-            .is_ok_and(SessionDecoder::has_reliable_segment_timestamps);
+            .is_ok_and(|decoder| decoder.has_reliable_segment_timestamps());
         if let (Ok(transcription), true, false) =
             (outcome.as_mut(), has_timestamps, self.replayed.is_empty())
         {

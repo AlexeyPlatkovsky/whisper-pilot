@@ -169,7 +169,7 @@ mod tests {
     fn real_gigaam_live_pipeline_commits_text_when_fixture_paths_are_available() {
         use crate::streaming_audio::CapturedAudioChunk;
         use crate::streaming_session::{
-            result_channel, run_windowed_decode_from, GigaAmSessionDecoder, WindowResultKind,
+            result_channel, run_windowed_decode_from, WindowResultKind,
         };
 
         let Some((model, samples)) = fixtures() else {
@@ -190,13 +190,7 @@ mod tests {
         drop(samples_tx);
         let decoder = std::thread::spawn(move || {
             let model = std::sync::Arc::new(model);
-            run_windowed_decode_from(
-                move || Ok(GigaAmSessionDecoder::new(model)),
-                samples_rx,
-                results_tx,
-                0,
-                0,
-            );
+            run_windowed_decode_from(Ok(Box::new(model)), samples_rx, results_tx, 0, 0);
         });
 
         let mut committed = Vec::new();

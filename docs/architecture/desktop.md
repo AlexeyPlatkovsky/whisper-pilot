@@ -75,11 +75,12 @@ application logs.
 | Concern                                                        | Owner                                                                                                    |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Tauri command layer (per-domain) + registration in `run()`     | `src-tauri/src/commands/` + `src-tauri/src/lib.rs`                                                       |
-| App state, model cache, running-run slots                      | `src-tauri/src/state.rs`                                                                                 |
-| ASR identity, capabilities, compatibility, bundle fingerprint  | `src-tauri/src/asr.rs`                                                                                   |
+| App state, the loaded speech model                             | `src-tauri/src/state.rs`                                                                                 |
+| Speech models: identity, capabilities, modes                   | `src-tauri/src/asr.rs`                                                                                   |
 | IPC event payloads                                             | `src-tauri/src/events.rs`                                                                                |
 | Audio normalize + decode                                       | `src-tauri/src/audio.rs`                                                                                 |
-| Selected Whisper/Qwen Transcription orchestration and progress | `src-tauri/src/commands/transcription.rs`, `transcribe.rs`, `qwen_gguf_asr.rs`                           |
+| A loaded speech model of any engine, for files and live audio  | `src-tauri/src/speech_model.rs` over `transcribe.rs`, `qwen_gguf_asr.rs`, `gigaam_asr.rs`                |
+| Transcription of files and its progress                        | `src-tauri/src/commands/transcription.rs`                                                                |
 | SQLite meeting library                                         | `src-tauri/src/store.rs`                                                                                 |
 | Transcription persistence facade / DTOs (legacy Meeting names) | `src-tauri/src/meetings/` (`mod.rs` facade, `dto.rs` DTOs + coalesce)                                    |
 | Error type                                                     | `src-tauri/src/error.rs`                                                                                 |

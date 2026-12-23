@@ -18,13 +18,6 @@ pub enum AsrEngine {
     GigaAm,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AsrRuntime {
-    WhisperCpp,
-    LlamaCppMtmd,
-    SherpaOnnx,
-}
-
 impl AsrEngine {
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -66,14 +59,10 @@ pub struct AsrCapabilities {
 pub struct AsrModelSpec {
     pub model_id: &'static str,
     pub engine: AsrEngine,
-    pub runtime: AsrRuntime,
     pub capabilities: AsrCapabilities,
     pub compatible_modes: &'static [AsrMode],
     pub min_memory_gb: u16,
     pub license: &'static str,
-    /// Stable identity of the exact verified asset bundle. It is part of the
-    /// model cache key, so changing any shipped asset revision invalidates it.
-    pub asset_fingerprint: &'static str,
 }
 
 const ALL_MODES: &[AsrMode] = &[AsrMode::Meeting, AsrMode::Streaming, AsrMode::Recorder];
@@ -82,7 +71,6 @@ pub const ASR_SPECS: &[AsrModelSpec] = &[
     AsrModelSpec {
         model_id: DEFAULT_ASR_MODEL_ID,
         engine: AsrEngine::Whisper,
-        runtime: AsrRuntime::WhisperCpp,
         capabilities: AsrCapabilities {
             offline: true,
             streaming: true,
@@ -93,12 +81,10 @@ pub const ASR_SPECS: &[AsrModelSpec] = &[
         compatible_modes: ALL_MODES,
         min_memory_gb: 8,
         license: "MIT",
-        asset_fingerprint: "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
     },
     AsrModelSpec {
         model_id: QWEN3_ASR_17_GGUF_MODEL_ID,
         engine: AsrEngine::Qwen3Asr,
-        runtime: AsrRuntime::LlamaCppMtmd,
         capabilities: AsrCapabilities {
             offline: true,
             streaming: true,
@@ -109,15 +95,10 @@ pub const ASR_SPECS: &[AsrModelSpec] = &[
         compatible_modes: ALL_MODES,
         min_memory_gb: 8,
         license: "Apache-2.0",
-        asset_fingerprint: concat!(
-            "model:58e22d0532d4eacaf034cfac17a6fed159f37c41390c710186783be439d1fc57;",
-            "mmproj:46c1d533af3f354ceb37ce855dbceff7da7fa7cf1e6a523df3b13440bd164c0d"
-        ),
     },
     AsrModelSpec {
         model_id: GIGAAM_V4_MODEL_ID,
         engine: AsrEngine::GigaAm,
-        runtime: AsrRuntime::SherpaOnnx,
         capabilities: AsrCapabilities {
             offline: true,
             streaming: true,
@@ -129,7 +110,6 @@ pub const ASR_SPECS: &[AsrModelSpec] = &[
         compatible_modes: ALL_MODES,
         min_memory_gb: 8,
         license: "MIT",
-        asset_fingerprint: "963201ca6ea635f0c37efa8b1d1ab62f9b47cdb1",
     },
 ];
 

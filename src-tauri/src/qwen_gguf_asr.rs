@@ -15,7 +15,7 @@ use llama_cpp_2::mtmd::{
 };
 use llama_cpp_2::sampling::LlamaSampler;
 use std::num::NonZeroU32;
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 const CONTEXT_TOKENS: u32 = 8_192;
@@ -33,11 +33,13 @@ pub struct QwenGgufAsrModel {
 }
 
 impl QwenGgufAsrModel {
-    pub(crate) fn load(
-        model_path: &Path,
-        mmproj_path: &Path,
-        backend: Arc<SharedLlamaBackend>,
-    ) -> Result<Self> {
+    /// `paths` follow the catalog's asset order: text model, audio projector.
+    pub(crate) fn load(paths: &[PathBuf], backend: Arc<SharedLlamaBackend>) -> Result<Self> {
+        let [model_path, mmproj_path] = paths else {
+            return Err(AppError::ModelLoad(
+                "Qwen3-ASR GGUF requires a model and audio projector".into(),
+            ));
+        };
         let model =
             LlamaModel::load_from_file(backend.get()?, model_path, &LlamaModelParams::default())
                 .map_err(|error| AppError::ModelLoad(format!("Qwen3-ASR GGUF model: {error}")))?;
@@ -283,12 +285,8 @@ mod tests {
             return;
         };
         let backend = std::sync::Arc::new(crate::llm::SharedLlamaBackend::default());
-        let model = QwenGgufAsrModel::load(
-            std::path::Path::new(&model_path),
-            std::path::Path::new(&mmproj_path),
-            backend,
-        )
-        .expect("load Qwen3-ASR GGUF bundle");
+        let model = QwenGgufAsrModel::load(&[model_path.into(), mmproj_path.into()], backend)
+            .expect("load Qwen3-ASR GGUF bundle");
         let samples = crate::audio::load_samples(std::path::Path::new(&audio_path))
             .expect("decode the looping fixture");
         let started = std::time::Instant::now();
@@ -379,12 +377,8 @@ mod tests {
             return;
         };
         let backend = std::sync::Arc::new(crate::llm::SharedLlamaBackend::default());
-        let model = QwenGgufAsrModel::load(
-            std::path::Path::new(&model_path),
-            std::path::Path::new(&mmproj_path),
-            backend,
-        )
-        .expect("load Qwen3-ASR GGUF bundle");
+        let model = QwenGgufAsrModel::load(&[model_path.into(), mmproj_path.into()], backend)
+            .expect("load Qwen3-ASR GGUF bundle");
         let samples = crate::audio::load_samples(std::path::Path::new(&audio_path))
             .expect("decode real ASR fixture");
         let transcription = model

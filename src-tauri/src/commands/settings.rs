@@ -80,7 +80,7 @@ pub(crate) async fn set_setting(
         // A later switch back must load the selected runtime afresh. Retaining
         // the previously selected Whisper/Qwen weights wastes several GB and
         // makes model-selection memory behaviour depend on switch direction.
-        state.clear_asr_model_caches().await;
+        state.unload_speech_model().await;
         Ok(updated)
     } else {
         settings::set_setting(&dir, &key, &value)

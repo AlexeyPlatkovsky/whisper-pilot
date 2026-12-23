@@ -74,9 +74,10 @@ thread also ends capture when input callbacks stop for 3 seconds, or do not
 start within 10. A live but silent microphone keeps calling back.
 
 ASR selection is capability-driven (ADR-019), not inferred from catalog order.
-The static model specification declares engine, runtime, compatible modes,
-streaming, timestamps, language detection, mixed-language support, memory,
-license, and an exact asset fingerprint. `active_model.transcription` is the
+The static model specification declares engine, compatible modes, streaming,
+timestamps, language detection, mixed-language support, memory and license.
+`speech_model.rs` loads any of them and decodes files and live audio with it;
+`AppState` keeps one loaded model for the next use. `active_model.transcription` is the
 single selection for Transcription, local Meeting, and Recorder. Older or unknown
 selections normalize back to Whisper. Qwen3-ASR 1.7B Q8_0 is accepted for all
 three modes with automatic language detection. Unsupported combinations and
@@ -99,8 +100,7 @@ Every new Recorder row stores `asr_model_id`, `asr_engine`, and `asr_language`, 
 session immutability and historical provenance across settings changes.
 A single async mutation barrier spans ASR selection changes, model loading, and
 deletion. Any active Transcription, Meeting, or Recorder pipeline blocks model
-mutation. Successful Qwen deletion also invalidates both Qwen caches; deleting
-a selected multi-asset bundle first resets every affected mode to Whisper, and
+mutation. A successful deletion unloads the speech model; deleting a selected multi-asset bundle first resets every affected mode to Whisper, and
 a partial deletion keeps that safe selection until the bundle is complete.
 
 An observable `finalizing` session state sits between capture and completion.

@@ -2,9 +2,9 @@
 
 use super::{
     begin_recorder_capture, emit_error, emit_session, fail_recorder_capture,
-    spawn_recorder_pipeline, RecorderDecoderModel,
+    spawn_recorder_pipeline,
 };
-use crate::asr::{self, AsrMode, AsrModelSpec, AsrRuntime};
+use crate::asr::{self, AsrMode};
 use crate::error::{AppError, Result};
 use crate::live_capture::{LiveCapturePhase, LiveCaptureSource};
 use crate::microphone_audio::{MicrophoneCaptureSession, CAPTURE_QUEUE_CAPACITY};
@@ -13,7 +13,6 @@ use crate::recorder_store::{NewRecorderSession, RecorderSessionId, RecorderStore
 use crate::state::{app_data_dir, now_ms, AppState, LiveCaptureRuntime, RecorderRuntime};
 use crate::streaming_session;
 use crate::transcribe::UNDETECTED_LANGUAGE;
-use std::path::Path;
 use std::sync::mpsc::sync_channel;
 use tauri::Emitter;
 
@@ -29,28 +28,6 @@ pub(super) fn claim_recorder(state: &AppState) -> Result<()> {
             streaming_session::WhisperUser::Recorder => "Recorder is already running".into(),
         })
     })
-}
-
-pub(super) async fn load_decoder_model(
-    state: &AppState,
-    app_support_dir: &Path,
-    spec: &'static AsrModelSpec,
-) -> Result<RecorderDecoderModel> {
-    let app_support_dir = app_support_dir.to_path_buf();
-    match spec.runtime {
-        AsrRuntime::WhisperCpp => state
-            .model(app_support_dir)
-            .await
-            .map(RecorderDecoderModel::Whisper),
-        AsrRuntime::SherpaOnnx => state
-            .gigaam_model(app_support_dir, spec)
-            .await
-            .map(RecorderDecoderModel::GigaAm),
-        AsrRuntime::LlamaCppMtmd => state
-            .qwen_gguf_asr_model(app_support_dir, spec)
-            .await
-            .map(RecorderDecoderModel::QwenGguf),
-    }
 }
 
 pub(crate) async fn start_recorder_impl(
@@ -102,7 +79,7 @@ pub(crate) async fn start_recorder_impl(
         .transpose()?
         .flatten();
     claim_recorder(state)?;
-    let decoder_model = load_decoder_model(state, &app_support_dir, asr_spec).await;
+    let decoder_model = state.speech_model(app_support_dir.clone(), asr_spec).await;
     let decoder_model = match decoder_model {
         Ok(model) => model,
         Err(error) => {

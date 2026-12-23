@@ -1,7 +1,7 @@
 //! The final decode of saved Recorder audio, after a capture and in Recover.
 
-use super::lifecycle::{claim_recorder, load_decoder_model};
-use super::{emit_error, emit_session, open_dto, RecorderDecoderModel, RecorderSessionDto};
+use super::lifecycle::claim_recorder;
+use super::{emit_error, emit_session, open_dto, RecorderSessionDto};
 use crate::asr::{self, AsrMode};
 use crate::error::{AppError, Result};
 use crate::microphone_audio::{BandlimitedChunkResampler, MicrophoneAudioError};
@@ -9,6 +9,7 @@ use crate::recorder_audio::{ms_to_samples, read_caf_metadata, read_caf_samples};
 use crate::recorder_store::{
     NewRecorderSegment, RecorderSession, RecorderSessionId, RecorderStore,
 };
+use crate::speech_model::SpeechModel;
 use crate::state::{app_data_dir, AppState};
 use crate::streaming_session;
 use std::path::Path;
@@ -24,7 +25,7 @@ pub(super) fn unresolved_failure(failure: Option<String>, refined: &Result<()>) 
 pub(super) fn refine_recorder_transcript(
     app_support_dir: &Path,
     session: &RecorderSession,
-    model: &RecorderDecoderModel,
+    model: &SpeechModel,
 ) -> Result<()> {
     let Some(from_sample) = session.refine_from_sample else {
         return Ok(());
@@ -34,11 +35,7 @@ pub(super) fn refine_recorder_transcript(
         return Ok(());
     }
 
-    let transcription = match model {
-        RecorderDecoderModel::Whisper(ctx) => crate::transcribe::transcribe(ctx, &samples, |_| {})?,
-        RecorderDecoderModel::GigaAm(model) => model.transcribe_recording(&samples, |_| {})?,
-        RecorderDecoderModel::QwenGguf(model) => model.transcribe_recording(&samples, |_| {})?,
-    };
+    let transcription = model.transcribe_recording(&samples, |_| {})?;
     if transcription.segments.is_empty() {
         log::info!("Recorder {}: the quality pass found no speech", session.id);
         return Ok(());
@@ -150,10 +147,12 @@ async fn load_usable_model(
     state: &AppState,
     app_support_dir: &Path,
     session: &RecorderSession,
-) -> Result<RecorderDecoderModel> {
+) -> Result<SpeechModel> {
     let load = |model_id: String| async move {
         let spec = asr::resolve_selection(&model_id, AsrMode::Recorder)?;
-        load_decoder_model(state, app_support_dir, spec).await
+        state
+            .speech_model(app_support_dir.to_path_buf(), spec)
+            .await
     };
     let own_error = match load(session.asr_model_id.clone()).await {
         Ok(model) => return Ok(model),

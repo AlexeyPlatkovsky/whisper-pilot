@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-186
+title: Use one speech model type in all modes
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T12:43:48Z'
+updated_at: '2026-12-23T12:43:51Z'
+parent_id: WP-154
+description: 'Goal: Transcription, Meeting and Recorder each had their own enum for the three speech engines, with the same loading and decoding code, and the app state kept three caches, so two models could stay in memory at once. One SpeechModel type loads any engine, decodes files and gives a live decoder; one slot keeps the loaded model. A missing model gives a message that a user can act on. DoD: all engines run through it with the real models; docs.'

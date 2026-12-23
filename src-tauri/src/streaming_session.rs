@@ -17,9 +17,6 @@ pub use claim::{
     current_whisper_user, release_whisper_busy, try_claim_recorder, try_claim_streaming,
     WhisperUsageGuard, WhisperUser,
 };
-pub use decoder::GigaAmSessionDecoder;
-#[cfg(target_os = "macos")]
-pub use decoder::QwenGgufSessionDecoder;
 pub use decoder::WhisperSessionDecoder;
 pub use pipeline::run_windowed_decode_from;
 pub use results::{

@@ -13,7 +13,7 @@ pub enum AppError {
     #[error("could not read audio: {0}")]
     Audio(String),
 
-    #[error("transcription model not found at {0} — set WHISPERPILOT_MODEL_PATH")]
+    #[error("the speech model is not installed ({0}). Download it in Settings → AI Models")]
     ModelNotFound(String),
 
     #[error("failed to load transcription model: {0}")]
