@@ -22,12 +22,12 @@ fn parse_chatml_prompt(prompt: &str) -> Option<ChatPrompt<'_>> {
     })
 }
 
-fn prepare_prompt(loaded: &LoadedLlmModel, raw: &str) -> Result<(String, AddBos)> {
+fn prepare_prompt(loaded: &LoadedLlmModel, raw: &str) -> Result<(String, bool)> {
     let Some(spec) = loaded.spec else {
-        return Ok((raw.to_string(), AddBos::Always));
+        return Ok((raw.to_string(), true));
     };
     let Some(chat) = parse_chatml_prompt(raw) else {
-        return Ok((raw.to_string(), AddBos::Always));
+        return Ok((raw.to_string(), true));
     };
     if spec.chat_template == "gemma4-canonical-no-think" {
         let mut prompt = format!(
@@ -42,7 +42,7 @@ fn prepare_prompt(loaded: &LoadedLlmModel, raw: &str) -> Result<(String, AddBos)
             .unwrap_or(chat.assistant_prefill.trim_start())
             .trim_start();
         prompt.push_str(prefill);
-        return Ok((prompt, AddBos::Always));
+        return Ok((prompt, true));
     }
     let template = if spec.chat_template == "embedded" {
         loaded
@@ -87,11 +87,7 @@ fn prepare_prompt(loaded: &LoadedLlmModel, raw: &str) -> Result<(String, AddBos)
     if spec.template_family != "gemma" {
         prompt.push_str(chat.assistant_prefill.trim_start());
     }
-    let add_bos = if spec.template_family == "gemma" {
-        AddBos::Always
-    } else {
-        AddBos::Never
-    };
+    let add_bos = spec.template_family == "gemma";
     Ok((prompt, add_bos))
 }
 
@@ -129,8 +125,8 @@ pub(crate) fn run_inference_with_model(
 
     let tokens_list = loaded
         .model
-        .str_to_token(&prompt, add_bos)
-        .map_err(|e| AppError::Llm(format!("tokenize: {e}")))?;
+        .vocab()
+        .tokenize(prompt.as_bytes(), add_bos, true);
 
     run_with_token_preflight(
         tokens_list.len(),
@@ -171,15 +167,12 @@ pub(crate) fn run_inference_with_model(
 
         sampler.accept(token);
 
-        if loaded.model.is_eog_token(token) {
+        if loaded.model.vocab().is_eog(token) {
             finished = true;
             break;
         }
 
-        match loaded.model.token_to_piece(token, &mut decoder, true, None) {
-            Ok(piece) => output.push_str(&piece),
-            Err(e) => return Err(AppError::Llm(format!("token to piece: {e}"))),
-        }
+        output.push_str(&token_text(&loaded.model, token, &mut decoder));
 
         if matches!(kind, LlmJobKind::Mfu) && first_complete_json_object(&output).is_some() {
             finished = true;

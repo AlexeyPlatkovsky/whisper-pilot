@@ -58,6 +58,9 @@ impossible and one phonetically close replacement is overwhelmingly clear.
 Slang, conversational phrasing, jargon, names, brands, technical terms,
 numbers, identifiers, and language switches remain protected instructions;
 ambiguous fragments stay verbatim.
+The model sometimes translates English words anyway, so `llm/language_guard.rs`
+word-aligns the candidate with the original and restores every span where Latin
+words were replaced by Cyrillic ones only.
 The backend rejects empty, language-dropping, excessively shortened or
 expanded candidates and candidates that omit protected numbers or technical
 terms, so an unsafe rewrite never reaches the review UI. Unlike Craft/MFU,

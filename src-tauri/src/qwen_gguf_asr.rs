@@ -1,5 +1,7 @@
 //! Qwen3-ASR GGUF inference through llama.cpp's MTMD audio path.
 
+mod repetition;
+
 use crate::error::{AppError, Result};
 use crate::llm::SharedLlamaBackend;
 use crate::transcribe::{Segment, Transcription};
@@ -9,12 +11,12 @@ use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::{LlamaChatMessage, LlamaModel};
 use llama_cpp_2::mtmd::{
-    mtmd_default_marker, MtmdBitmap, MtmdContext, MtmdContextParams, MtmdInputText,
+    mtmd_default_marker, MtmdBitmap, MtmdContext, MtmdContextParams, MtmdInputChunks, MtmdInputText,
 };
 use llama_cpp_2::sampling::LlamaSampler;
 use std::num::NonZeroU32;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 const CONTEXT_TOKENS: u32 = 8_192;
 const BATCH_TOKENS: u32 = 2_048;
@@ -24,7 +26,8 @@ const MAX_OUTPUT_TOKENS: i32 = 2_048;
 /// context per bounded audio window; model weights and Metal allocations stay
 /// cached for the selected ASR model.
 pub struct QwenGgufAsrModel {
-    mtmd: MtmdContext,
+    /// Encoding mutates the projector context, and decodes share this model.
+    mtmd: Mutex<MtmdContext>,
     model: LlamaModel,
     backend: Arc<SharedLlamaBackend>,
 }
@@ -62,7 +65,7 @@ impl QwenGgufAsrModel {
             )));
         }
         Ok(Self {
-            mtmd,
+            mtmd: Mutex::new(mtmd),
             model,
             backend,
         })
@@ -85,7 +88,7 @@ impl QwenGgufAsrModel {
             .apply_chat_template(&template, &messages, true)
             .map_err(|error| AppError::Transcribe(format!("Qwen3-ASR prompt template: {error}")))?;
         let chunks = self
-            .mtmd
+            .projector()?
             .tokenize(
                 MtmdInputText {
                     text: prompt,
@@ -96,6 +99,34 @@ impl QwenGgufAsrModel {
             )
             .map_err(|error| AppError::Transcribe(format!("Qwen3-ASR tokenize: {error}")))?;
 
+        let (mut output, looped) = self.generate(
+            &chunks,
+            LlamaSampler::greedy(),
+            repetition::FIRST_PASS_TAIL_WORDS,
+        )?;
+        if looped {
+            // Greedy decoding can get stuck on one word until the token limit.
+            log::warn!("Qwen3-ASR repeated itself; decoding the window again with a penalty");
+            let penalties = LlamaSampler::penalties(self.model.n_vocab(), 64, 1.1, 0.0, 0.0);
+            let sampler = LlamaSampler::chain_simple([penalties, LlamaSampler::greedy()]);
+            let second = repetition::SECOND_PASS_TAIL_WORDS;
+            output = self.generate(&chunks, sampler, second)?.0;
+        }
+        if let Some(kept) = repetition::without_runaway_tail(&output) {
+            output.truncate(kept.len());
+        }
+
+        Ok(protocol_output_to_transcription(&output, samples.len()))
+    }
+
+    /// One decode of an already tokenized window. Stops early, and says so, once the
+    /// output ends in a repeated run of `stop_tail_words` words.
+    fn generate(
+        &self,
+        chunks: &MtmdInputChunks,
+        mut sampler: LlamaSampler,
+        stop_tail_words: usize,
+    ) -> Result<(String, bool)> {
         let params = LlamaContextParams::default()
             .with_n_ctx(NonZeroU32::new(CONTEXT_TOKENS))
             .with_n_batch(BATCH_TOKENS)
@@ -105,28 +136,32 @@ impl QwenGgufAsrModel {
             .new_context(self.backend.get()?, params)
             .map_err(|error| AppError::Transcribe(format!("Qwen3-ASR context: {error}")))?;
         let initial_n_past = chunks
-            .eval_chunks(&self.mtmd, &context, 0, 0, BATCH_TOKENS as i32, true)
+            .eval_chunks(
+                &mut *self.projector()?,
+                &mut context,
+                0,
+                0,
+                BATCH_TOKENS as i32,
+                true,
+            )
             .map_err(|error| AppError::Transcribe(format!("Qwen3-ASR audio decode: {error}")))?;
 
-        let mut sampler = LlamaSampler::greedy();
         let mut decoder = UTF_8.new_decoder();
         let mut output = String::new();
         let mut batch = LlamaBatch::new(1, 1);
         for generated in 0..MAX_OUTPUT_TOKENS {
+            // `sample` also records the token for the samplers that look back.
             let token = sampler.sample(&context, -1);
-            sampler.accept(token);
-            if self.model.is_eog_token(token) {
+            if self.model.vocab().is_eog(token) {
                 break;
             }
-            let piece = self
-                .model
-                .token_to_piece(token, &mut decoder, true, None)
-                .map_err(|error| {
-                    AppError::Transcribe(format!("Qwen3-ASR output token: {error}"))
-                })?;
-            output.push_str(&piece);
+            output.push_str(&crate::llm::token_text(&self.model, token, &mut decoder));
             if output.contains("<|im_end|>") || output.contains("<|endoftext|>") {
                 break;
+            }
+            if let Some(keep) = repetition::stop_point(&output, stop_tail_words) {
+                output.truncate(keep);
+                return Ok((output, true));
             }
             batch.clear();
             batch
@@ -136,8 +171,13 @@ impl QwenGgufAsrModel {
                 .decode(&mut batch)
                 .map_err(|error| AppError::Transcribe(format!("Qwen3-ASR decode: {error}")))?;
         }
+        Ok((output, false))
+    }
 
-        Ok(protocol_output_to_transcription(&output, samples.len()))
+    fn projector(&self) -> Result<MutexGuard<'_, MtmdContext>> {
+        self.mtmd
+            .lock()
+            .map_err(|_| AppError::Transcribe("Qwen3-ASR projector lock is poisoned".into()))
     }
 }
 
@@ -209,6 +249,49 @@ mod tests {
         audio_prompt, context_prompt, mtmd_default_marker, protocol_output_to_transcription,
         qwen_messages, LlamaChatMessage, QwenGgufAsrModel,
     };
+
+    /// A recording window on which greedy decoding is known to loop.
+    #[test]
+    fn real_qwen_looping_window_is_contained_when_fixture_paths_are_available() {
+        let (Ok(model_path), Ok(mmproj_path), Ok(audio_path)) = (
+            std::env::var("QWEN3_ASR_GGUF_MODEL"),
+            std::env::var("QWEN3_ASR_GGUF_MMPROJ"),
+            std::env::var("QWEN3_ASR_GGUF_LOOP_AUDIO"),
+        ) else {
+            eprintln!("SKIP: set QWEN3_ASR_GGUF_MODEL, _MMPROJ and _LOOP_AUDIO");
+            return;
+        };
+        let backend = std::sync::Arc::new(crate::llm::SharedLlamaBackend::default());
+        let model = QwenGgufAsrModel::load(
+            std::path::Path::new(&model_path),
+            std::path::Path::new(&mmproj_path),
+            backend,
+        )
+        .expect("load Qwen3-ASR GGUF bundle");
+        let samples = crate::audio::load_samples(std::path::Path::new(&audio_path))
+            .expect("decode the looping fixture");
+        let started = std::time::Instant::now();
+        let transcription = model
+            .transcribe_window_with_context(&samples, None)
+            .expect("transcribe the looping fixture");
+        let words: Vec<&str> = transcription
+            .segments
+            .iter()
+            .flat_map(|segment| segment.text.split_whitespace())
+            .collect();
+        let longest_run = words
+            .chunk_by(|a, b| a == b)
+            .map(<[&str]>::len)
+            .max()
+            .unwrap_or(0);
+        eprintln!(
+            "looping window: {} words, longest same-word run {longest_run}, {:?}",
+            words.len(),
+            started.elapsed()
+        );
+        assert!(!words.is_empty(), "the window has speech in it");
+        assert!(longest_run < 8, "the decoder ran away");
+    }
 
     #[test]
     fn qwen_user_prompt_contains_only_the_audio_marker() {

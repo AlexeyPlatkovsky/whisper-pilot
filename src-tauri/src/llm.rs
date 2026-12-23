@@ -8,7 +8,7 @@ use crate::error::{AppError, Result};
 use crate::models::catalog::LlmModelSpec;
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_batch::LlamaBatch;
-use llama_cpp_2::model::{AddBos, LlamaChatMessage, LlamaChatTemplate};
+use llama_cpp_2::model::{LlamaChatMessage, LlamaChatTemplate};
 use llama_cpp_2::sampling::LlamaSampler;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
@@ -16,8 +16,11 @@ use std::num::NonZeroU32;
 use std::path::Path;
 
 mod inference;
+mod language_guard;
+mod native_logs;
 mod policy;
 mod runtime;
+mod token_text;
 mod translation;
 
 pub use policy::{
@@ -31,6 +34,7 @@ pub use runtime::{
     run_with_token_preflight, BoundedLlmScheduler, LlmJobKind, LlmRuntime, LlmScheduleError,
     ModelFingerprint, ScheduledLlmJob, SelectedModelCache,
 };
+pub(crate) use token_text::token_text;
 pub use translation::{
     is_supported_target_language, translate_paragraph, translate_paragraph_with_model_resolver,
     SUPPORTED_TRANSLATION_TARGETS,

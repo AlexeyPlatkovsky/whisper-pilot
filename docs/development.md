@@ -34,6 +34,23 @@ dylibs that the bundler puts into `Contents/Frameworks`. It is generated and
 gitignored; do not edit or commit it. See
 [`architecture/desktop.md`](architecture/desktop.md#build-mfu) for why it exists.
 
+`llama-cpp-sys-2` does not overwrite libraries that already sit in `target/`. In a
+checkout built with another llama.cpp version, the app then aborts at launch with
+`dyld: Symbol not found`, and `tauri build` bundles the old copies without an
+error. Remove them once and restage, for each profile you build:
+
+```bash
+cd src-tauri
+find target \( -name 'libllama*.dylib' -o -name 'libggml*.dylib' -o -name 'libmtmd*.dylib' \) -not -path '*/out/*' -not -path '*/bundle/*' -delete
+cargo clean -p llama-cpp-sys-2
+# debug
+cargo build || true   # stops at the missing staged library
+TAURI_ENV_PLATFORM=darwin TAURI_ENV_DEBUG=true sh ../scripts/stage-native-dylibs.sh
+# release
+cargo build --release || true
+TAURI_ENV_PLATFORM=darwin TAURI_ENV_DEBUG=false sh ../scripts/stage-native-dylibs.sh
+```
+
 ## Scripts
 
 | Command | Purpose |
@@ -68,7 +85,9 @@ amend the current task commit without incrementing its version again.
 
 Run with `RUST_LOG=info npm run tauri:dev` and capture stderr before drawing
 conclusions from behavior alone. Transcription decodes are logged at debug
-level.
+level. Once a llama.cpp model is loaded, llama.cpp, `mtmd` and ggml report only
+errors (`llm/native_logs.rs`): their debug output repeats the decode prompt,
+which carries transcript text.
 
 ## Project Layout
 

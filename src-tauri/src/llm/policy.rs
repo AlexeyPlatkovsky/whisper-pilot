@@ -1,3 +1,4 @@
+use super::language_guard::restore_translated_words;
 use super::*;
 
 #[derive(Debug, Deserialize)]
@@ -303,7 +304,7 @@ pub fn prettify_transcript_with_model_resolver(
     })
 }
 
-fn prettify_transcript_with_inference(
+pub(super) fn prettify_transcript_with_inference(
     transcript: &str,
     inference: impl FnOnce(&str) -> Result<String>,
 ) -> Result<String> {
@@ -311,6 +312,7 @@ fn prettify_transcript_with_inference(
     ensure_prompt_fits_context_budget(&prompt)?;
     let raw_output = inference(&prompt)?;
     let cleaned = clean_prettify_output(&raw_output);
+    let cleaned = restore_translated_words(transcript, &cleaned);
     validate_prettify_candidate(transcript, &cleaned)
 }
 

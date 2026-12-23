@@ -27,7 +27,8 @@ for name in \
   libggml-metal.0.dylib \
   libggml.0.dylib \
   libllama-common.0.dylib \
-  libllama.0.dylib
+  libllama.0.dylib \
+  libmtmd.0.dylib
 do
   source_file="$source_dir/$name"
   if [ ! -f "$source_file" ]; then

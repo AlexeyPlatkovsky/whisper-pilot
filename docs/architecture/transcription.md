@@ -73,7 +73,10 @@ logical windows. Every Qwen window includes one second of preceding audio and
 the recent confirmed text as context; placement offsets model-relative times by
 the decode start, discards output wholly inside the overlap, clips a
 boundary-crossing segment to the logical range, and suppresses an exact repeated
-boundary segment. GigaAM v4 runs through sherpa-onnx on the CPU over contiguous
+boundary segment. Greedy Qwen decoding can loop on one word: a window whose
+output ends in a long repeated run is decoded once more with a repetition
+penalty, and any run still left is cut to one copy (Meeting and Recorder share
+this path). GigaAM v4 runs through sherpa-onnx on the CPU over contiguous
 windows of at most 20 seconds, cut at a pause; each window is one segment
 (ADR-022). Every branch returns timestamped `Segment`s and incremental
 progress, then use the same atomic persistence and diarization path.

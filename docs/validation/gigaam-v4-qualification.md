@@ -49,3 +49,28 @@ GIGAAM_MODEL_DIR=/path/to/gigaam-v4 GIGAAM_TEST_AUDIO=/path/to/speech.wav \
 ```
 
 Set `GIGAAM_LIVE_TRANSCRIPT_OUT` to also write the live pipeline's committed text for scoring.
+
+## Public test sets, all three engines
+
+Date: 2026-12-23, same machine; Qwen3-ASR 1.7B Q8_0 on llama.cpp 0.1.161. Clips were decoded one
+at a time by a standalone harness. Word error rate; lower-cased, punctuation dropped, numbers not
+unified.
+
+| Set | Clips | Whisper | Qwen3-ASR | GigaAM |
+| --- | ---: | ---: | ---: | ---: |
+| Mixed Russian/English (`byan/cs-fleurs`, read speech) | 337 | 15.7% | 33.8% | 10.4% |
+| — English words kept in Latin script | | 73% | 57% | 85% |
+| — answered almost entirely in English | | 8 | 72 | 2 |
+| Russian (`google/fleurs`) | 775 | 4.6% | 5.0% | 3.6% |
+| English (`google/fleurs`) | 647 | 5.0% | 4.1% | 5.9% |
+| English meetings (AMI IHM, first test shard, ≥2 s) | 1091 | 21.7% | 15.0% | 12.6% |
+
+Real-time factor on 150 of these clips (mean 9 s): Whisper 8x, Qwen 21x, GigaAM 29x. Whisper pads
+every clip to 30 seconds, which understates its speed on long files.
+
+On the private recording cut into 20-second windows Qwen looped on one of 26 windows, repeating one
+word about 240 times. 0.1.152 produced the same output. The app now contains such a run
+([`asr-cleanup-guards.md`](asr-cleanup-guards.md)).
+
+Neither GigaAM's training data nor the others' is published, so contamination of these public sets
+cannot be ruled out. `cs-fleurs` is licensed for non-commercial use and is not stored here.

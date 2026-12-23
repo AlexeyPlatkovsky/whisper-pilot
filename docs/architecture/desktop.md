@@ -49,13 +49,17 @@ application logs.
   Capture above.
 - M2 adds an HTTP client for SHA-verified model downloads and a settings store;
   front-end gains theming (light/dark/system) and i18n (English default).
+- `mtmd` (Qwen3-ASR audio) is a dylib linked against llama.cpp's own ggml, and
+  whisper.cpp keeps a separate static ggml inside the binary. A statically
+  linked `mtmd` would silently compute on whisper.cpp's older copy, so keep
+  `llama-cpp-2` at 0.1.161 or later.
 - Native dylib packaging (WP-60/WP-86): sherpa-rs-sys and dynamically linked
-  llama-cpp place eight runtime libraries in the Cargo profile directory:
-  sherpa-onnx, ONNX Runtime, and six llama/ggml dylibs. The linker records them
+  llama-cpp place nine runtime libraries in the Cargo profile directory:
+  sherpa-onnx, ONNX Runtime, and seven llama/mtmd/ggml dylibs. The linker records them
   as `@rpath/…`. `build.rs` links every binary with
   `@executable_path/../Frameworks` and `@executable_path` rpaths. After Cargo
   compilation and immediately before bundling, Tauri's `beforeBundleCommand`
-  runs `scripts/stage-native-dylibs.sh`; the script stages all eight dylibs into
+  runs `scripts/stage-native-dylibs.sh`; the script stages all nine dylibs into
   the generated `src-tauri/frameworks/` for
   `bundle.macOS.frameworks` to copy into `Contents/Frameworks`. Without both, a
   packaged build aborts at dyld before `main` while `cargo run` keeps working,

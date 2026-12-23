@@ -937,3 +937,13 @@ fn a_generation_cut_at_the_token_limit_is_an_error_not_a_short_answer() {
     let error = finished_output("Cut off mid-sen".into(), false).unwrap_err();
     assert!(matches!(error, AppError::Llm(_)));
 }
+
+#[test]
+fn prettify_returns_english_words_the_model_translated() {
+    let original = "Хм, this could действительно break payments.";
+    let cleaned = super::policy::prettify_transcript_with_inference(original, |_| {
+        Ok("Хм, это действительно может сломать платежи.".to_string())
+    })
+    .expect("a repaired suggestion passes validation");
+    assert_eq!(cleaned, original);
+}
