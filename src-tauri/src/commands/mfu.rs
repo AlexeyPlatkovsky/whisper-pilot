@@ -34,6 +34,19 @@ fn resolve_llm_model_path(app_support_dir: &std::path::Path) -> Result<PathBuf> 
     Ok(model_path)
 }
 
+/// Speaker ids count from 0, but the workspace shows "Speaker 1" first, and the
+/// MFU must name the same people.
+fn mfu_transcript(segments: &[store::StoredSegment]) -> String {
+    segments
+        .iter()
+        .map(|segment| match segment.speaker_id {
+            Some(id) => format!("Speaker {}: {}", id + 1, segment.text),
+            None => segment.text.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Generate structured meeting MFU (summary, decisions, action items, open
 /// questions, participants) from the current transcript using the active LLM
 /// model. Requires an LLM model to be downloaded and selected in Settings.
@@ -57,17 +70,7 @@ pub(crate) async fn generate_mfu(
         ));
     }
 
-    let transcript: String = segments
-        .iter()
-        .map(|seg| {
-            if let Some(sid) = seg.speaker_id {
-                format!("Speaker {}: {}", sid, seg.text)
-            } else {
-                seg.text.clone()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    let transcript = mfu_transcript(&segments);
 
     let app_support_dir_clone = app_support_dir.clone();
     let model_dir = app_support_dir.clone();
@@ -294,6 +297,26 @@ pub(crate) async fn translate_streaming_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mfu_prompt_names_speakers_like_the_workspace() {
+        let segment = |ordinal, speaker_id, text: &str| store::StoredSegment {
+            meeting_id: 1,
+            ordinal,
+            start_ms: 0,
+            end_ms: 1_000,
+            text: text.into(),
+            speaker_id,
+        };
+
+        let transcript = mfu_transcript(&[
+            segment(0, Some(0), "Hello."),
+            segment(1, Some(1), "Hi."),
+            segment(2, None, "Noise."),
+        ]);
+
+        assert_eq!(transcript, "Speaker 1: Hello.\nSpeaker 2: Hi.\nNoise.");
+    }
 
     // --- WP-92: model-resolution error path for translate_streaming_window ---
 
