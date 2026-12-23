@@ -187,6 +187,11 @@ pub(crate) async fn export_recorder_wav(
         return Ok(None);
     };
     let target = path.path().to_path_buf();
-    export_caf_to_wav(&session.audio_path, &target)?;
-    Ok(Some(target.to_string_lossy().into_owned()))
+    // An hour of audio is over 300 MB, and other commands share this thread.
+    tokio::task::spawn_blocking(move || {
+        export_caf_to_wav(&session.audio_path, &target)?;
+        Ok(Some(target.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|error| AppError::Audio(error.to_string()))?
 }

@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-217
+title: WAV export blocks the async runtime
+priority: low
+type: task
+status: done
+created_at: '2026-12-23T13:49:09Z'
+updated_at: '2026-12-23T13:49:11Z'
+parent_id: WP-154
+description: 'Goal: copying a long recording ran on a thread that other commands need. DoD: it runs on a blocking thread.'
