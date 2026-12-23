@@ -1,6 +1,10 @@
-use super::policy::first_complete_json_object;
+use super::policy::MFU_GRAMMAR;
 use super::runtime::{LoadedLlmModel, CTX_SIZE, N_BATCH};
 use super::*;
+use llama_cpp_2::context::LlamaContext;
+use llama_cpp_2::token::data::LlamaTokenData;
+use llama_cpp_2::token::data_array::LlamaTokenDataArray;
+use llama_cpp_2::token::LlamaToken;
 
 struct ChatPrompt<'a> {
     system: &'a str,
@@ -91,15 +95,51 @@ fn prepare_prompt(loaded: &LoadedLlmModel, raw: &str) -> Result<(String, bool)> 
     Ok((prompt, add_bos))
 }
 
-fn sampler_for(spec: Option<&LlmModelSpec>) -> LlamaSampler {
-    match spec {
-        Some(spec) if spec.temperature > 0.0 => LlamaSampler::chain_simple([
-            LlamaSampler::top_k(spec.top_k),
-            LlamaSampler::top_p(spec.top_p, 1),
-            LlamaSampler::temp(spec.temperature),
-            LlamaSampler::dist(0x5750_4c54),
-        ]),
-        _ => LlamaSampler::greedy(),
+struct AnswerSampler {
+    chain: LlamaSampler,
+    grammar: Option<LlamaSampler>,
+}
+
+impl AnswerSampler {
+    fn new(loaded: &LoadedLlmModel, kind: LlmJobKind) -> Result<Self> {
+        let chain = match loaded.spec {
+            Some(spec) if spec.temperature > 0.0 => LlamaSampler::chain_simple([
+                LlamaSampler::top_k(spec.top_k),
+                LlamaSampler::top_p(spec.top_p, 1),
+                LlamaSampler::temp(spec.temperature),
+                LlamaSampler::dist(0x5750_4c54),
+            ]),
+            _ => LlamaSampler::greedy(),
+        };
+        let grammar = (kind == LlmJobKind::Mfu)
+            .then(|| LlamaSampler::grammar(&loaded.model, MFU_GRAMMAR, "root"))
+            .transpose()
+            .map_err(|error| AppError::Llm(format!("MFU grammar: {error}")))?;
+        Ok(Self { chain, grammar })
+    }
+
+    /// Checking the whole vocabulary against a grammar takes longer than the
+    /// decode itself, so that happens only when the model's own choice breaks it.
+    fn next(&mut self, ctx: &LlamaContext<'_>, index: i32) -> Result<LlamaToken> {
+        let choice = self.chain.sample(ctx, index);
+        let Some(grammar) = self.grammar.as_mut() else {
+            return Ok(choice);
+        };
+        let mut checked =
+            LlamaTokenDataArray::new(vec![LlamaTokenData::new(choice, 1.0, 0.0)], false);
+        checked.apply_sampler(grammar);
+        let token = if checked.data[0].logit().is_finite() {
+            choice
+        } else {
+            let mut candidates = ctx.token_data_array_ith(index);
+            candidates.apply_sampler(grammar);
+            candidates.apply_sampler(&mut self.chain);
+            candidates
+                .selected_token()
+                .ok_or_else(|| AppError::Llm("no token fits the MFU grammar".into()))?
+        };
+        grammar.accept(token);
+        Ok(token)
     }
 }
 
@@ -158,14 +198,12 @@ pub(crate) fn run_inference_with_model(
     }
 
     let mut decoder = encoding_rs::UTF_8.new_decoder();
-    let mut sampler = sampler_for(loaded.spec);
+    let mut sampler = AnswerSampler::new(loaded, kind)?;
     let mut output = String::new();
     let mut finished = false;
 
     while n_cur - (total as i32) < max_new_tokens {
-        let token = sampler.sample(&ctx, batch.n_tokens() - 1);
-
-        sampler.accept(token);
+        let token = sampler.next(&ctx, batch.n_tokens() - 1)?;
 
         if loaded.model.vocab().is_eog(token) {
             finished = true;
@@ -174,10 +212,6 @@ pub(crate) fn run_inference_with_model(
 
         output.push_str(&token_text(&loaded.model, token, &mut decoder));
 
-        if matches!(kind, LlmJobKind::Mfu) && first_complete_json_object(&output).is_some() {
-            finished = true;
-            break;
-        }
         if ["<|im_end|>", "<end_of_turn>", "<|endoftext|>"]
             .iter()
             .any(|stop| output.contains(stop))

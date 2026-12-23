@@ -268,31 +268,6 @@ fn parse_notes_accepts_valid_json() {
 }
 
 #[test]
-fn parse_notes_normalizes_array_and_object_fields_from_strict_json_models() {
-    let raw = r#"{"summary":"Release approved.","decisions":["Ship Friday"],"action_items":[{"task":"Publish","assignee":"Sam"}],"open_questions":[],"participants":["Alex","Sam"]}"#;
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.decisions, "Ship Friday");
-    assert_eq!(mfu.action_items, "assignee: Sam, task: Publish");
-    assert_eq!(mfu.open_questions, "");
-    assert_eq!(mfu.participants, "Alex\nSam");
-}
-
-#[test]
-fn parse_notes_strips_markdown_fences() {
-    let raw = "```json\n{\"summary\": \"Test.\", \"decisions\": \"\", \"action_items\": \"\", \"open_questions\": \"\", \"participants\": \"\"}\n```";
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.summary, "Test.");
-}
-
-#[test]
-fn parse_notes_extracts_a_complete_object_from_model_preamble() {
-    let raw = "Here is the requested result:\n{\"summary\":\"Done\",\"decisions\":[],\"action_items\":[],\"open_questions\":[],\"participants\":[\"Alex\"]}\nHope this helps.";
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.summary, "Done");
-    assert_eq!(mfu.participants, "Alex");
-}
-
-#[test]
 fn parse_notes_rejects_malformed_json_instead_of_reporting_summary_only_success() {
     let raw = "Not valid JSON at all.";
     let error = parse_notes_json(raw).expect_err("malformed MFU JSON must be explicit");
@@ -302,41 +277,11 @@ fn parse_notes_rejects_malformed_json_instead_of_reporting_summary_only_success(
 }
 
 #[test]
-fn parse_notes_strips_think_block() {
-    let raw = "<think>\nLet me think about this...\n</think>\n{\"summary\": \"Test.\", \"decisions\": \"\", \"action_items\": \"\", \"open_questions\": \"\", \"participants\": \"\"}";
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.summary, "Test.");
-}
-
-#[test]
-fn parse_notes_strips_think_without_closing_tag() {
-    let raw = "<think>\nreasoning here\n\n{\"summary\": \"Done.\", \"decisions\": \"\", \"action_items\": \"\", \"open_questions\": \"\", \"participants\": \"\"}";
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.summary, "Done.");
-}
-
-#[test]
 fn build_prompt_includes_transcript() {
     let transcript = "Alex: Hello\nSam: Hi there";
     let prompt = build_mfu_prompt(transcript, false, MfuSource::Transcript);
     assert!(prompt.contains("Alex: Hello"));
     assert!(prompt.contains("meeting mfu assistant"));
-    assert!(prompt.ends_with(ASSISTANT_PREFILL));
-}
-
-#[test]
-fn parse_notes_prefills_opening_brace_when_missing() {
-    let raw = "Test summary\", \"decisions\": \"D\", \"action_items\": \"A\", \"open_questions\": \"Q\", \"participants\": \"P\"}";
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.summary, "Test summary");
-    assert_eq!(mfu.decisions, "D");
-}
-
-#[test]
-fn parse_notes_handles_full_json_when_model_regenerates_opening() {
-    let raw = "{\"summary\": \"Test.\", \"decisions\": \"D\", \"action_items\": \"A\", \"open_questions\": \"Q\", \"participants\": \"P\"}";
-    let mfu = parse_notes_json(raw).unwrap();
-    assert_eq!(mfu.summary, "Test.");
 }
 
 #[test]

@@ -41,8 +41,11 @@ deleting the active model enters a highest-priority mutation barrier after the
 current inference, bumps the model generation, clears the cache, and cancels
 jobs that were already queued against the old selection. Every prompt is
 conservatively preflighted, then checked again with the
-real tokenizer before decode. MFU output that is not valid structured JSON
-fails explicitly instead of being presented as a summary-only success.
+real tokenizer before decode. MFU answers are generated under a llama.cpp
+grammar (`MFU_GRAMMAR`), so they always have the five sections. The model's own
+choice of token is checked first; the whole vocabulary is filtered only when
+that choice breaks the grammar, which costs no measurable time. An answer that
+the output limit cuts short fails explicitly.
 Application ownership also releases cached Metal resources before llama.cpp's
 process-global teardown.
 

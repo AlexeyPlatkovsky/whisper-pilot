@@ -2,20 +2,9 @@ use super::language_guard::restore_translated_words;
 use super::long_text::split_text;
 use super::*;
 
-#[derive(Debug, Deserialize)]
-struct MfuJson {
-    summary: JsonValue,
-    decisions: JsonValue,
-    #[serde(rename = "action_items")]
-    action_items: JsonValue,
-    #[serde(rename = "open_questions")]
-    open_questions: JsonValue,
-    participants: JsonValue,
-}
-
 /// Structured mfu generation output, domain-agnostic — the caller (Meeting
 /// or Streaming) attaches its own id before persisting.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct GeneratedMfu {
     pub summary: String,
     pub decisions: String,
@@ -24,7 +13,13 @@ pub struct GeneratedMfu {
     pub participants: String,
 }
 
-pub(crate) const ASSISTANT_PREFILL: &str = "{\"summary\":\"";
+/// The answer is generated under this grammar, so it always has the shape of
+/// [`GeneratedMfu`].
+pub(super) const MFU_GRAMMAR: &str = r#"
+root ::= "{\"summary\":" string ",\"decisions\":" string ",\"action_items\":" string ",\"open_questions\":" string ",\"participants\":" string "}"
+string ::= "\"" char* "\""
+char ::= [^"\\\x00-\x1F\x7F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F])
+"#;
 
 /// What an MFU is made from: the words of a meeting, or the MFUs of its parts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,9 +41,7 @@ pub(crate) fn build_mfu_prompt(text: &str, russian: bool, source: MfuSource) -> 
 - action_items: 2-3 предложения с дальнейшими шагами.\n\
 - open_questions: 2-3 предложения с нерешёнными вопросами.\n\
 - participants: имена через запятую или пустая строка.\n\
-- Около 100-200 слов на все секции.\n\
-- Экранируй двойные кавычки внутри значений как \\\".\n\
-- Продолжи ТОЧНО с того места, где начинается ответ ассистента.",
+- Около 100-200 слов на все секции.",
             "Заполни JSON-шаблон.",
         )
     } else {
@@ -63,9 +56,7 @@ pub(crate) fn build_mfu_prompt(text: &str, russian: bool, source: MfuSource) -> 
 - action_items: 2-3 sentences with next steps.\n\
 - open_questions: 2-3 sentences listing unanswered questions.\n\
 - participants: comma-separated names, or empty string if none.\n\
-- Target ~100-200 words total across all sections.\n\
-- Escape any double-quotes inside values as backslash-quote.\n\
-- Continue EXACTLY from where the assistant response starts below.",
+- Target ~100-200 words total across all sections.",
             "Fill the JSON template.",
         )
     };
@@ -82,8 +73,7 @@ pub(crate) fn build_mfu_prompt(text: &str, russian: bool, source: MfuSource) -> 
 {label}:\n{text}\n\n\
 {user}<|im_end|>\n\
 <|im_start|>assistant\n\
-<think>\n\n</think>\n\n\
-{ASSISTANT_PREFILL}"
+<think>\n\n</think>\n\n"
     )
 }
 
@@ -132,81 +122,8 @@ pub fn strip_internal_reasoning(raw: &str) -> String {
 }
 
 pub(crate) fn parse_notes_json(raw: &str) -> Result<GeneratedMfu> {
-    let cleaned_owned = strip_internal_reasoning(raw);
-    let cleaned = cleaned_owned.as_str();
-
-    let json_str = if let Some(object) = first_complete_json_object(cleaned) {
-        object.to_string()
-    } else {
-        format!("{ASSISTANT_PREFILL}{cleaned}")
-    };
-
-    let json_str = json_str.strip_suffix("```").unwrap_or(&json_str);
-    let json_str = json_str.trim();
-
-    if let Ok(parsed) = serde_json::from_str::<MfuJson>(json_str) {
-        return Ok(GeneratedMfu {
-            summary: mfu_value_to_text(parsed.summary),
-            decisions: mfu_value_to_text(parsed.decisions),
-            action_items: mfu_value_to_text(parsed.action_items),
-            open_questions: mfu_value_to_text(parsed.open_questions),
-            participants: mfu_value_to_text(parsed.participants),
-        });
-    }
-
-    Err(AppError::Llm(
-        "model did not return valid structured MFU JSON".to_string(),
-    ))
-}
-
-pub(crate) fn first_complete_json_object(text: &str) -> Option<&str> {
-    let start = text.find('{')?;
-    let mut depth = 0_u32;
-    let mut in_string = false;
-    let mut escaped = false;
-    for (offset, ch) in text[start..].char_indices() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match ch {
-            '"' => in_string = true,
-            '{' => depth += 1,
-            '}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(&text[start..start + offset + ch.len_utf8()]);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn mfu_value_to_text(value: JsonValue) -> String {
-    match value {
-        JsonValue::Null => String::new(),
-        JsonValue::String(text) => text,
-        JsonValue::Array(values) => values
-            .into_iter()
-            .map(mfu_value_to_text)
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n"),
-        JsonValue::Object(fields) => fields
-            .into_iter()
-            .map(|(key, value)| format!("{key}: {}", mfu_value_to_text(value)))
-            .collect::<Vec<_>>()
-            .join(", "),
-        other => other.to_string(),
-    }
+    serde_json::from_str(raw)
+        .map_err(|_| AppError::Llm("model did not return valid structured MFU JSON".to_string()))
 }
 
 pub fn generate_mfu(
@@ -328,8 +245,7 @@ Transcript:\n{transcript}\n\n\
 }
 
 /// Strips a `<think>` reasoning block and markdown fences the model may wrap
-/// its output in — the same class of cleanup `parse_notes_json` already does
-/// for the JSON path, applied here to plain text instead.
+/// its output in.
 pub(crate) fn clean_prettify_output(raw: &str) -> String {
     strip_internal_reasoning(raw)
 }

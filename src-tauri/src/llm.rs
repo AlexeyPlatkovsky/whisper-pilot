@@ -5,13 +5,11 @@
 //! prompt execution, and policy modules own MFU/prettify and translation.
 
 use crate::error::{AppError, Result};
-use crate::models::catalog::LlmModelSpec;
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::{LlamaChatMessage, LlamaChatTemplate};
 use llama_cpp_2::sampling::LlamaSampler;
 use serde::Deserialize;
-use serde_json::Value as JsonValue;
 use std::num::NonZeroU32;
 use std::path::Path;
 

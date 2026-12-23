@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-165
+title: MFU answers are free text parsed as JSON
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T11:22:37Z'
+updated_at: '2026-12-23T11:25:33Z'
+parent_id: WP-154
+description: 'Goal: the local model can only answer with the MFU JSON shape, through a llama.cpp grammar built from a JSON schema. DoD: a test that the schema converts to a grammar, a real-model check; docs match.'
