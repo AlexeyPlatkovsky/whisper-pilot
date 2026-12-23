@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type MutableRefObject,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getSettings,
   listStreamingTranslations,
@@ -38,17 +32,16 @@ function precedingWindowsContext(
 
 export function useStreamingTranslationController({
   activeId,
-  activeIdRef,
   windows,
-  paragraphs,
   settingsOpen,
 }: {
   settingsOpen: boolean;
   activeId: number | null;
-  activeIdRef: MutableRefObject<number | null>;
   windows: StreamingWindow[];
-  paragraphs: StreamingWindow[][];
 }) {
+  // Read across async boundaries, where the render's own value is out of date.
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
   // WP-93/WP-103: Live Translation — switch state, session-owned target
   // language (default Russian), and per-*window* translation status keyed by
   // window_index (WP-103 moved this off paragraph_key). The queue itself
@@ -257,21 +250,32 @@ export function useStreamingTranslationController({
     runTranslationQueue();
   }
 
-  // Clearing translations/queue on both directions (not just OFF) means
-  // turning back ON always re-derives fresh from current windows + a fresh
-  // persisted-translations fetch, so a stale target-language translation
-  // can never be reused. Also resets `persistedReady` synchronously,
-  // mirroring the persisted-fetch effect below — without this, a second
-  // activation in the same commit would see the previous run's leftover
-  // `persistedReady === true` against an already-cleared
-  // `persistedTranslationsRef`, queuing every window for an unneeded call.
+  /** Forget the translations on screen and in the queue. They are read from
+   * the store again unless `nothingStored`. */
+  const resetTranslation = useCallback(
+    ({
+      enabled,
+      language,
+      nothingStored = false,
+    }: {
+      enabled?: boolean;
+      language?: StreamingTranslationTargetLanguage;
+      nothingStored?: boolean;
+    }) => {
+      if (enabled !== undefined) setTranslationEnabled(enabled);
+      if (language !== undefined) commitTargetLanguage(language);
+      commitTranslations(new Map());
+      translationQueueRef.current = [];
+      translationTokenRef.current += 1;
+      persistedTranslationsRef.current = new Map();
+      // Otherwise a leftover `true` would queue every window for the model.
+      setPersistedReady(nothingStored);
+    },
+    [],
+  );
+
   const handleToggleTranslation = useCallback((next: boolean) => {
-    setTranslationEnabled(next);
-    commitTranslations(new Map());
-    translationQueueRef.current = [];
-    translationTokenRef.current += 1;
-    persistedTranslationsRef.current = new Map();
-    if (next) setPersistedReady(false);
+    resetTranslation({ enabled: next });
     // WP-101: best-effort persistence, mirroring handleToggleMfuPanel — the
     // switch already reflects `next`; a write failure is swallowed rather
     // than surfaced as a blocking error or used to revert the switch.
@@ -311,11 +315,7 @@ export function useStreamingTranslationController({
   // (like any other enqueue) by `runTranslationQueue`'s dequeue-time lookup,
   // from the windows' current state — not from whatever it was originally.
   const handleRetryTranslation = useCallback(
-    (paragraphKey: number) => {
-      const paragraph = paragraphs.find(
-        (p) => p[0].window_index === paragraphKey,
-      );
-      if (!paragraph) return;
+    (paragraph: StreamingWindow[]) => {
       const failedWindows = paragraph.filter((w) => {
         const entry = translations.get(w.window_index);
         return (
@@ -337,7 +337,7 @@ export function useStreamingTranslationController({
         enqueueTranslation(w.window_index, windowText(w));
       }
     },
-    [paragraphs, translations],
+    [translations],
   );
 
   // Loads this session+target-language's persisted translations once per
@@ -445,19 +445,12 @@ export function useStreamingTranslationController({
 
   return {
     translationEnabled,
-    setTranslationEnabled,
     translationSelectionColumn,
     setTranslationSelectionColumn,
     targetLanguage,
-    commitTargetLanguage,
     translations,
-    commitTranslations,
-    windowsRef,
     llmModelReady,
-    translationQueueRef,
-    translationTokenRef,
-    persistedTranslationsRef,
-    setPersistedReady,
+    resetTranslation,
     handleToggleTranslation,
     handleTargetLanguageChange,
     handleRetryTranslation,

@@ -305,26 +305,20 @@ it (its header also carries the same Toggle-sidebar/New/Settings icon group
 as Transcription's) renders `SettingsScreen` as a fixed-position `.settings-overlay`
 layered on top rather than replacing the tree — swapping to `SettingsScreen`
 outright would unmount `StreamingView` and drop a live recording's in-flight
-state; the overlay keeps it mounted underneath. `StreamingView` owns: the
-session list (rename/delete, styled with legacy `wp-meeting-row` classes,
-mirroring Transcription's), Start/Stop/Craft/Copy/Export/Delete in the header's Main Actions
-row, a live transcript that appends `streaming_window` events for whichever
-session is currently open (`upsertWindow` replaces rather than duplicates a
-resent `window_index`, and ignores events for a session that isn't the open
-one — stale events from a just-stopped session are possible during the
-transition), an Audio Source chip in the info bar for the `streaming_sources`
-indicator showing the active System Audio source, a header
-status widget (WP-76) cycling Ready → Starting… → On Air → Crafting
-MFU…/MFU Failed (WP-77) → Prettifying…/Prettify Failed (WP-75) (elapsed
-timer, `h:mm:ss` past one hour) as `isRunning`/`busy`/`craftingId`/
-`craftFailed`/`prettifyingId`/`prettifyFailed` change, driven by a single
-`src/streamingStatus.ts` resolver (mirroring `meetingStatus.ts`'s one-table
-approach) that both the header widget and the sidebar row's status dot read,
-reusing `App.tsx`'s existing `.wp-status`/`.wp-tone--*` pattern; a Craft
-button (WP-77, in the header's Main Actions row) that generates structured
-MFU into a `.wp-mfu` panel — see Structured MFU above; and a Prettify
-button (WP-75, in the transcript panel's own header actions, alongside its
-Accept/Cancel/Revert controls) — see Transcript Prettify below. A fail-open
+state; the overlay keeps it mounted underneath.
+
+The screen's state is one reducer, `src/streamingScreen.ts`: the open meeting
+with its windows, partial text, MFU and Prettify results; the last capture
+snapshot from Rust; the running model job; and the error on screen. Whatever
+belongs to the open meeting is replaced together with its id, and an event or
+a result that carries another meeting's id cannot reach it. The status widget
+and the elapsed clock are derived from this state. `src/useStreamingScreen.ts`
+holds the event subscriptions (`src/useIpcListeners.ts`) and the actions. Only
+the latest open, create or start request decides which meeting is shown: a
+meeting opened while another one is starting stays on screen. `StreamingView`
+itself holds only the dialogs, the sidebar and the layout.
+
+A fail-open
 window renders as `[unavailable]`, not blank space, so a decode failure reads
 differently from genuine silence — same distinction `outcome_ok` preserves
 in storage.

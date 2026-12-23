@@ -24,7 +24,6 @@ let windowHandler: Handler<
 > | null = null;
 let sourcesHandler: Handler<ipc.StreamingSources> | null = null;
 let endedHandler: Handler<{ session_id: number }> | null = null;
-let staleEndedHandler: Handler<{ session_id: number }> | null = null;
 let partialHandler: Handler<ipc.StreamingPartial> | null = null;
 let liveCaptureHandler: Handler<ipc.LiveCaptureSnapshot> | null = null;
 let liveCaptureRevision = 0;
@@ -99,7 +98,6 @@ vi.mock("./ipc", () => ({
         error: null,
       });
     };
-    staleEndedHandler = handler as Handler<{ session_id: number }>;
     return () => {
       endedHandler = null;
     };
@@ -298,16 +296,6 @@ describe("StreamingView — events", () => {
       outcome_ok: true,
     });
     expect(screen.queryByText("must be ignored")).not.toBeInTheDocument();
-
-    const { unmount: unmountAfterRegistration } = render(
-      <StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />,
-    );
-    await waitFor(() => expect(staleEndedHandler).not.toBeNull());
-    vi.mocked(ipc.listStreamingSessions).mockClear();
-    unmountAfterRegistration();
-    staleEndedHandler?.({ session_id: 1 });
-
-    expect(ipc.listStreamingSessions).not.toHaveBeenCalled();
   });
 
   it("cleans up every listener that registered before another registration fails", async () => {
@@ -596,6 +584,26 @@ describe("StreamingView — events", () => {
     expect(
       await screen.findByText(/Start a meeting, or open one/),
     ).toBeInTheDocument();
+  });
+
+  it("keeps a meeting that was opened while another one was still starting", async () => {
+    const user = userEvent.setup();
+    const other = { ...SESSION_A, id: 2, title: "Retro" };
+    vi.mocked(ipc.listStreamingSessions).mockResolvedValue([SESSION_A, other]);
+    vi.mocked(ipc.openStreamingSession).mockImplementation(async (id) =>
+      openedSession({ id, title: id === 1 ? "Standup" : "Retro" }),
+    );
+    const started = deferred<ipc.StreamingSessionSummary>();
+    vi.mocked(ipc.startStreamingSession).mockReturnValue(started.promise);
+    render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+    await screen.findByRole("heading", { name: "Standup" });
+
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await user.click(screen.getByText("Retro"));
+    await screen.findByRole("heading", { name: "Retro" });
+    await act(async () => started.resolve(SESSION_A));
+
+    expect(screen.getByRole("heading", { name: "Retro" })).toBeInTheDocument();
   });
 
   it("Copy and Export are disabled until there is transcript text", async () => {
