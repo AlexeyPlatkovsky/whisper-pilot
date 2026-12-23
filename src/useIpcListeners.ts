@@ -50,5 +50,7 @@ export function useIpcListeners(
       cancelled = true;
       dispose();
     };
+    // Subscribing anew on every render would lose events in between.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 }

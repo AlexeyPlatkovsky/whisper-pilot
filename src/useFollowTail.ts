@@ -19,6 +19,8 @@ export function useFollowTail(
     const container = containerRef.current;
     if (isGrowing && isFollowing.current && container)
       container.scrollTop = container.scrollHeight;
+    // The caller says what the transcript is made of.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isGrowing, ...content]);
 
   const onScroll = useCallback((event: UIEvent<HTMLDivElement>) => {

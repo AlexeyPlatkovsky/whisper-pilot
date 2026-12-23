@@ -34,15 +34,13 @@ export function ConfirmDialog({
   const confirmingRef = useRef(false);
   const [confirming, setConfirming] = useState(false);
   const descriptionId = useId();
-  const openerRef = useRef<HTMLElement | null>(
-    document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null,
-  );
+  const [opener] = useState(() => document.activeElement);
 
   useEffect(() => {
-    return () => openerRef.current?.focus();
-  }, []);
+    return () => {
+      if (opener instanceof HTMLElement) opener.focus();
+    };
+  }, [opener]);
 
   useLayoutEffect(() => {
     confirmRef.current?.focus();

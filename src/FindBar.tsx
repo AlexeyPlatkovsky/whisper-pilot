@@ -12,6 +12,12 @@ function paint(name: string, ranges: Range[]) {
   else CSS.highlights.delete(name);
 }
 
+function reveal(root: HTMLElement, match: Range) {
+  const { top } = match.getBoundingClientRect();
+  root.scrollTop +=
+    top - root.getBoundingClientRect().top - root.clientHeight / 2;
+}
+
 /** The ⌘F bar over the text in `container`. */
 export function FindBar({
   container,
@@ -28,13 +34,6 @@ export function FindBar({
   // A new query or item shows its first match, also when the text comes later.
   const isRevealDue = useRef(false);
   const current = Math.min(chosen, matches.length - 1);
-
-  function reveal(match: Range) {
-    const root = container.current!;
-    const { top } = match.getBoundingClientRect();
-    root.scrollTop +=
-      top - root.getBoundingClientRect().top - root.clientHeight / 2;
-  }
 
   useMenuCommand("find", () => {
     setIsOpen(true);
@@ -59,7 +58,7 @@ export function FindBar({
       setMatches(found);
       if (isRevealDue.current && found[0]) {
         isRevealDue.current = false;
-        reveal(found[0]);
+        reveal(root, found[0]);
       }
     };
     refresh();
@@ -89,7 +88,7 @@ export function FindBar({
     if (matches.length === 0) return;
     const next = (current + by + matches.length) % matches.length;
     setChosen(next);
-    reveal(matches[next]);
+    if (container.current) reveal(container.current, matches[next]);
   }
 
   return (

@@ -201,9 +201,10 @@ export function App() {
       meetingOpenGenerationRef.current += 1;
     };
   }, [applyActiveMeeting, meetingOpenGenerationRef, openSelectedMeeting]);
-  function resolveSpeakerLabel(speakerId: number): string {
-    return speakerNames?.[speakerId] ?? speakerLabel(speakerId);
-  }
+  const resolveSpeakerLabel = useCallback(
+    (speakerId: number) => speakerNames?.[speakerId] ?? speakerLabel(speakerId),
+    [speakerNames],
+  );
 
   async function renameSpeaker(speakerId: number, name: string) {
     if (!activeMeeting) return;
@@ -229,7 +230,7 @@ export function App() {
       mfu,
       cues: [],
     }),
-    [activeMeeting?.title, exportFileType, segments, mfu, speakerNames],
+    [activeMeeting?.title, exportFileType, segments, mfu, resolveSpeakerLabel],
   );
 
   const durationLabel = useMemo(() => {

@@ -246,22 +246,25 @@ export function useStreamingTranslationController({
     [],
   );
 
-  const handleToggleTranslation = useCallback((next: boolean) => {
-    resetTranslation({ enabled: next });
-    // WP-101: best-effort persistence, mirroring handleToggleMfuPanel — the
-    // switch already reflects `next`; a write failure is swallowed rather
-    // than surfaced as a blocking error or used to revert the switch.
-    const sessionId = activeIdRef.current;
-    if (sessionId !== null) {
-      void (async () => {
-        try {
-          await setStreamingTranslationEnabled(sessionId, next);
-        } catch {
-          // Best-effort persistence: the switch already reflects `next`.
-        }
-      })();
-    }
-  }, []);
+  const handleToggleTranslation = useCallback(
+    (next: boolean) => {
+      resetTranslation({ enabled: next });
+      // WP-101: best-effort persistence, mirroring handleToggleMfuPanel — the
+      // switch already reflects `next`; a write failure is swallowed rather
+      // than surfaced as a blocking error or used to revert the switch.
+      const sessionId = activeIdRef.current;
+      if (sessionId !== null) {
+        void (async () => {
+          try {
+            await setStreamingTranslationEnabled(sessionId, next);
+          } catch {
+            // Best-effort persistence: the switch already reflects `next`.
+          }
+        })();
+      }
+    },
+    [resetTranslation],
+  );
 
   const handleTargetLanguageChange = useCallback(
     (next: StreamingTranslationTargetLanguage) => {
@@ -309,6 +312,8 @@ export function useStreamingTranslationController({
         enqueueTranslation(w.window_index, windowText(w));
       }
     },
+    // `enqueueTranslation` reads only refs, so any render's copy will do.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [translations],
   );
 
@@ -413,6 +418,8 @@ export function useStreamingTranslationController({
     // `translationsRef` to decide reuse without re-running this effect on
     // every status transition the queue itself writes (translating/done/
     // failed) — those don't change which windows are stale.
+    // `enqueueTranslation` reads only refs, so any render's copy will do.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [windows, translationEnabled, activeId, targetLanguage, persistedReady]);
 
   return {
