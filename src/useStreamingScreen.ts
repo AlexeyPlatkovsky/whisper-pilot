@@ -268,22 +268,23 @@ export function useStreamingScreen({
   );
 
   /** Rejects on failure, so that the dialog offers to try again. */
-  const clear = useCallback(async () => {
-    const { id } = stateRef.current;
-    if (id === null) return;
-    showError(null);
-    try {
-      await flushEdits();
-      const session = await clearStreamingSession(id);
-      if (stateRef.current.id !== id) return;
-      dispatch({ type: "cleared", session });
-      resetTranslation({ nothingStored: true });
-    } catch (reason) {
-      showError(reason, id);
-      throw reason;
-    }
-    await refreshSessions();
-  }, [flushEdits, refreshSessions, resetTranslation, showError]);
+  const clear = useCallback(
+    async (id: number) => {
+      showError(null);
+      try {
+        await flushEdits();
+        const session = await clearStreamingSession(id);
+        if (stateRef.current.id !== id) return;
+        dispatch({ type: "cleared", session });
+        resetTranslation({ nothingStored: true });
+      } catch (reason) {
+        showError(reason, id);
+        throw reason;
+      }
+      await refreshSessions();
+    },
+    [flushEdits, refreshSessions, resetTranslation, showError],
+  );
 
   /** Runs one model job for the open meeting and shows its result there. */
   const runLlmWork = useCallback(

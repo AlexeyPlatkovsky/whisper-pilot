@@ -1,14 +1,14 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { Meeting, MeetingMfu, MeetingSummary, Segment } from "./ipc";
-import { collapseToBubble } from "./ipc";
 import { MfuPanel } from "./MfuPanel";
-import { ModeToggle } from "./ModeToggle";
+import { LibraryHeader } from "./LibraryHeader";
+import { LibrarySidebar } from "./LibrarySidebar";
+import type { LibraryDialog } from "./LibraryDialogs";
 import { ToggleSwitch } from "./ToggleSwitch";
-import { AppLogo, Icon } from "./Icon";
+import { Icon } from "./Icon";
 import { ActionIcon } from "./ActionIcon";
 import { CopyButton } from "./CopyButton";
 import { SpeakerLabelEditor } from "./SpeakerLabelEditor";
-import { MeetingRow } from "./MeetingRow";
 import { speakerColorClass } from "./speakerColors";
 import { formatClock, formatDuration, formatRange } from "./format";
 import { formatDetectedLanguage } from "./meetingUtils";
@@ -18,7 +18,7 @@ import { t } from "./i18n";
 
 type TranscriptionWorkspaceProps = {
   sidebarOpen: boolean;
-  setSidebarOpen: Dispatch<SetStateAction<boolean>>;
+  onToggleSidebar: () => void;
   onCreate: () => void;
   busy: boolean;
   onOpenSettings: () => void;
@@ -27,8 +27,7 @@ type TranscriptionWorkspaceProps = {
   activeIsTranscribing: boolean;
   activeIsDiarizing: boolean;
   isGeneratingMfu: boolean;
-  openRename: (meeting: Pick<Meeting, "id" | "title">) => void;
-  onDeleteRequest: (meeting: MeetingSummary) => void;
+  onAsk: (dialog: LibraryDialog) => void;
   headerStatus: StatusView | null;
   transcribingProgress: number | null;
   elapsed: number;
@@ -43,7 +42,6 @@ type TranscriptionWorkspaceProps = {
   status: { kind: "idle" } | { kind: "error"; message: string };
   onStatusError: (message: string) => void;
   onSave: () => void;
-  onClearRequest: () => void;
   mfu: MeetingMfu | null;
   fileName: string | null;
   onChooseFile: () => void;
@@ -51,14 +49,11 @@ type TranscriptionWorkspaceProps = {
   durationLabel: string;
   setIsStreamingOpen: Dispatch<SetStateAction<boolean>>;
   setIsRecorderOpen: Dispatch<SetStateAction<boolean>>;
-  meetingSearch: string;
-  setMeetingSearch: Dispatch<SetStateAction<string>>;
   meetingSummaries: MeetingSummary[];
-  filteredMeetingSummaries: MeetingSummary[];
   transcribingId: number | null;
   diarizingId: number | null;
   generatingMfuId: number | null;
-  onOpenMeeting: (id: number) => Promise<void>;
+  onOpenMeeting: (id: number) => void;
   segments: Segment[];
   editingSegmentIndex: number | null;
   setEditingSegmentIndex: Dispatch<SetStateAction<number | null>>;
@@ -78,8 +73,8 @@ type TranscriptionWorkspaceProps = {
  */
 export function TranscriptionWorkspace({
   sidebarOpen,
-  setSidebarOpen,
-  onCreate: handleCreateMeeting,
+  onToggleSidebar,
+  onCreate,
   busy,
   onOpenSettings,
   meetingTitle,
@@ -87,8 +82,7 @@ export function TranscriptionWorkspace({
   activeIsTranscribing,
   activeIsDiarizing,
   isGeneratingMfu,
-  openRename,
-  onDeleteRequest: setDeleteTarget,
+  onAsk,
   headerStatus,
   transcribingProgress,
   elapsed,
@@ -103,7 +97,6 @@ export function TranscriptionWorkspace({
   status,
   onStatusError,
   onSave: handleSave,
-  onClearRequest,
   mfu,
   fileName,
   onChooseFile: handleChooseFile,
@@ -111,14 +104,11 @@ export function TranscriptionWorkspace({
   durationLabel,
   setIsStreamingOpen,
   setIsRecorderOpen,
-  meetingSearch,
-  setMeetingSearch,
   meetingSummaries,
-  filteredMeetingSummaries,
   transcribingId,
   diarizingId,
   generatingMfuId,
-  onOpenMeeting: handleOpenMeeting,
+  onOpenMeeting,
   segments,
   editingSegmentIndex,
   setEditingSegmentIndex,
@@ -131,204 +121,78 @@ export function TranscriptionWorkspace({
   onToggleMfuPanel: handleToggleMfuPanel,
   editMfuField,
 }: TranscriptionWorkspaceProps) {
+  const isLocked = activeIsTranscribing || isGeneratingMfu || activeIsDiarizing;
+  const ask = (
+    kind: LibraryDialog["kind"],
+    item: Pick<Meeting, "id" | "title"> | null = activeMeeting,
+  ) => item && onAsk({ kind, id: item.id, title: item.title });
   return (
     <>
-      {/* ---- Top header (shares the row with the macOS traffic lights, which
-          the OS draws via the Overlay titleBarStyle — we reserve space for
-          them on the left rather than drawing our own) ------------------------ */}
-      <header className="wp-header" data-tauri-drag-region="deep">
-        <div className="wp-header-lead">
-          <div className="wp-header-left">
-            {/* Reserved gap for the OS traffic lights (close/min/max) */}
-            <span
-              className="wp-traffic-space"
-              aria-hidden="true"
-              data-tauri-drag-region
-            />
-            <button
-              type="button"
-              className="wp-logo-button"
-              aria-label="Collapse to floating bubble"
-              onClick={() => void collapseToBubble()}
-            >
-              <AppLogo size={28} />
-            </button>
-            <div className="wp-action-group">
-              <button
-                type="button"
-                className="wp-icon-btn"
-                aria-label="Toggle sidebar"
-                aria-pressed={sidebarOpen}
-                onClick={() => setSidebarOpen((v) => !v)}
-              >
-                <Icon name="panel-left" size={18} />
-              </button>
-              <span className="wp-sep" />
-              <button
-                type="button"
-                className="wp-icon-btn"
-                aria-label="New transcription"
-                title="New transcription"
-                onClick={handleCreateMeeting}
-                disabled={busy}
-              >
-                <Icon name="plus" size={18} />
-              </button>
-              <span className="wp-sep" />
-              <button
-                type="button"
-                className="wp-icon-btn"
-                aria-label="Settings"
-                onClick={onOpenSettings}
-              >
-                <Icon name="settings" size={18} />
-              </button>
-            </div>
-          </div>
-
-          <div className="wp-title-group">
-            <h1 className="wp-title">{meetingTitle}</h1>
-            <button
-              type="button"
-              className="wp-icon-btn wp-icon-btn--ghost"
-              aria-label="Rename transcription"
-              onClick={() => activeMeeting && openRename(activeMeeting)}
-              disabled={
-                !activeMeeting ||
-                activeIsTranscribing ||
-                isGeneratingMfu ||
-                activeIsDiarizing
-              }
-            >
-              <Icon name="pencil" size={14} />
-            </button>
-            <button
-              type="button"
-              className="wp-icon-btn wp-icon-btn--ghost"
-              aria-label="Delete transcription"
-              onClick={() =>
-                activeMeeting &&
-                setDeleteTarget({
-                  id: activeMeeting.id,
-                  title: activeMeeting.title,
-                  created_at_ms: activeMeeting.created_at_ms,
-                  duration_ms: activeMeeting.duration_ms,
-                  status: activeMeeting.status,
-                })
-              }
-              disabled={
-                !activeMeeting ||
-                activeIsTranscribing ||
-                isGeneratingMfu ||
-                activeIsDiarizing
-              }
-            >
-              <Icon name="trash-2" size={14} />
-            </button>
-          </div>
-        </div>
-
-        <div className="wp-header-right">
-          <div className="wp-status" role="status">
-            {headerStatus && (
-              <>
-                <Icon
-                  name={headerStatus.icon}
-                  size={14}
-                  className={`${headerStatus.spinning ? "wp-spin " : ""}wp-tone--${headerStatus.tone} wp-status--${headerStatus.statusKey}`}
-                />
-                <span
-                  className={`wp-status-label wp-tone--${headerStatus.tone} wp-status--${headerStatus.statusKey}`}
-                >
-                  {headerStatus.label}
-                </span>
-                {headerStatus.showTimer && (
-                  <span className="wp-status-timer">
-                    {formatClock(elapsed)}
-                  </span>
-                )}
-                {activeIsTranscribing && transcribingProgress !== null && (
-                  <span className="wp-status-progress">
-                    <progress
-                      className="wp-status-progress-bar"
-                      value={transcribingProgress}
-                      max={100}
-                      aria-label="Transcription progress"
-                    />
-                    <span className="wp-status-progress-label">
-                      {transcribingProgress}%
-                    </span>
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-
-          <div className="wp-action-group">
-            <button
-              type="button"
-              className="wp-icon-btn"
-              aria-label="Transcribe"
-              title="Transcribe"
-              onClick={handleTranscribe}
-              disabled={
-                busy ||
-                isStreamingActive ||
-                !activeMeeting?.source_path ||
-                activeMeeting?.source_missing ||
-                transcriptionModelReady !== true
-              }
-            >
-              <Icon name="play" size={17} />
-            </button>
-            <span className="wp-sep" />
-            <ActionIcon
-              icon="sparkles"
-              label="Craft MFU"
-              accent
-              onClick={() => void handleGenerateMfu()}
-              disabled={
-                !hasTranscript ||
-                llmModelReady !== true ||
-                activeIsTranscribing ||
-                isGeneratingMfu ||
-                activeIsDiarizing
-              }
-            />
-            <span className="wp-sep" />
-            <CopyButton
-              text={exportText}
-              resetKey={activeMeeting?.id ?? null}
-              onError={onStatusError}
-              disabled={activeIsTranscribing || !hasTranscript}
-            />
-            <span className="wp-sep" />
-            <button
-              type="button"
-              className="wp-icon-btn"
-              aria-label={t("save")}
-              title={t("save")}
-              onClick={handleSave}
-              disabled={activeIsTranscribing || !hasTranscript}
-            >
-              <Icon name="download" size={17} />
-            </button>
-            <span className="wp-sep" />
-            <ActionIcon
-              icon="eraser"
-              label="Clear transcription"
-              onClick={onClearRequest}
-              disabled={
-                !activeMeeting ||
-                (!hasTranscript && !mfu) ||
-                activeIsTranscribing ||
-                isGeneratingMfu ||
-                activeIsDiarizing
-              }
-            />
-          </div>
-        </div>
-      </header>
+      <LibraryHeader
+        noun="transcription"
+        title={meetingTitle}
+        status={headerStatus}
+        timer={formatClock(elapsed)}
+        progress={activeIsTranscribing ? transcribingProgress : null}
+        sidebarOpen={sidebarOpen}
+        newDisabled={busy}
+        editDisabled={!activeMeeting || isLocked}
+        onToggleSidebar={onToggleSidebar}
+        onNew={onCreate}
+        onOpenSettings={onOpenSettings}
+        onRename={() => ask("rename")}
+        onDelete={() => ask("delete")}
+      >
+        <button
+          type="button"
+          className="wp-icon-btn"
+          aria-label="Transcribe"
+          title="Transcribe"
+          onClick={handleTranscribe}
+          disabled={
+            busy ||
+            isStreamingActive ||
+            !activeMeeting?.source_path ||
+            activeMeeting?.source_missing ||
+            transcriptionModelReady !== true
+          }
+        >
+          <Icon name="play" size={17} />
+        </button>
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="sparkles"
+          label="Craft MFU"
+          accent
+          onClick={() => void handleGenerateMfu()}
+          disabled={!hasTranscript || llmModelReady !== true || isLocked}
+        />
+        <span className="wp-sep" />
+        <CopyButton
+          text={exportText}
+          resetKey={activeMeeting?.id ?? null}
+          onError={onStatusError}
+          disabled={activeIsTranscribing || !hasTranscript}
+        />
+        <span className="wp-sep" />
+        <button
+          type="button"
+          className="wp-icon-btn"
+          aria-label={t("save")}
+          title={t("save")}
+          onClick={handleSave}
+          disabled={activeIsTranscribing || !hasTranscript}
+        >
+          <Icon name="download" size={17} />
+        </button>
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="eraser"
+          label="Clear transcription"
+          onClick={() => ask("clear")}
+          disabled={!activeMeeting || (!hasTranscript && !mfu) || isLocked}
+        />
+      </LibraryHeader>
 
       {/* ---- Meeting info bar ---------------------------------------------- */}
       <div className="wp-info-bar">
@@ -341,11 +205,7 @@ export function TranscriptionWorkspace({
             title="Choose an audio or video file"
             onClick={handleChooseFile}
             disabled={
-              activeIsTranscribing ||
-              isGeneratingMfu ||
-              activeIsDiarizing ||
-              !activeMeeting ||
-              transcriptionModelReady !== true
+              isLocked || !activeMeeting || transcriptionModelReady !== true
             }
           >
             <Icon name="folder" size={16} />
@@ -358,9 +218,7 @@ export function TranscriptionWorkspace({
                 className="wp-icon-btn wp-icon-btn--tiny"
                 aria-label="Remove file"
                 onClick={handleRemoveFile}
-                disabled={
-                  activeIsTranscribing || isGeneratingMfu || activeIsDiarizing
-                }
+                disabled={isLocked}
               >
                 <Icon name="x" size={12} />
               </button>
@@ -389,65 +247,32 @@ export function TranscriptionWorkspace({
       {/* ---- Main content -------------------------------------------------- */}
       <div className="wp-main">
         {sidebarOpen && (
-          <aside className="wp-sidebar">
-            <ModeToggle
-              mode="meeting"
-              onSelectMeeting={() => {}}
-              onSelectStreaming={() => setIsStreamingOpen(true)}
-              onSelectRecorder={() => setIsRecorderOpen(true)}
-            />
-            <div className="wp-search">
-              <Icon name="search" size={16} />
-              <input
-                type="search"
-                className="wp-search-input"
-                placeholder="Search transcriptions..."
-                aria-label="Search transcriptions"
-                value={meetingSearch}
-                onChange={(event) => setMeetingSearch(event.target.value)}
-              />
-            </div>
-            {/* The empty-state copy stays outside the list: a list may only
-                own list items. */}
-            {meetingSummaries.length === 0 ? (
-              <p className="wp-info-muted">No transcriptions yet</p>
-            ) : filteredMeetingSummaries.length === 0 ? (
-              <p className="wp-info-muted">No matches</p>
-            ) : (
-              // WebKit drops the implicit list role from a <ul> styled
-              // `list-style: none`, and from flex list items — and WKWebView is
-              // this app's only runtime. These roles restore the native
-              // semantics rather than override them.
-              <ul className="wp-meeting-list" role="list">
-                {filteredMeetingSummaries.map((meeting) => (
-                  <MeetingRow
-                    key={meeting.id}
-                    title={meeting.title}
-                    when={new Date(meeting.created_at_ms).toLocaleDateString()}
-                    dur={
-                      meeting.duration_ms
-                        ? formatDuration(meeting.duration_ms)
-                        : "—"
-                    }
-                    status={resolveMeetingStatus(
-                      meeting.status,
-                      transcribingId === meeting.id
-                        ? transcribingPhase
-                        : diarizingId === meeting.id
-                          ? "diarizing"
-                          : generatingMfuId === meeting.id
-                            ? "crafting"
-                            : "none",
-                    )}
-                    selected={activeMeeting?.id === meeting.id}
-                    onSelect={() => void handleOpenMeeting(meeting.id)}
-                    onRename={() => openRename(meeting)}
-                    onDelete={() => setDeleteTarget(meeting)}
-                  />
-                ))}
-              </ul>
-            )}
-          </aside>
+          <LibrarySidebar
+            mode="meeting"
+            noun="transcription"
+            items={meetingSummaries}
+            activeId={activeMeeting?.id ?? null}
+            durationOf={({ duration_ms }) =>
+              duration_ms ? formatDuration(duration_ms) : "—"
+            }
+            statusOf={({ id, status }) =>
+              resolveMeetingStatus(
+                status,
+                transcribingId === id
+                  ? transcribingPhase
+                  : diarizingId === id
+                    ? "diarizing"
+                    : generatingMfuId === id
+                      ? "crafting"
+                      : "none",
+              )
+            }
+            onOpen={onOpenMeeting}
+            onRename={(item) => ask("rename", item)}
+            onDelete={(item) => ask("delete", item)}
+            onSelectStreaming={() => setIsStreamingOpen(true)}
+            onSelectRecorder={() => setIsRecorderOpen(true)}
+          />
         )}
 
         <section className="wp-workspace">
@@ -533,11 +358,7 @@ export function TranscriptionWorkspace({
                               speakerId={seg.speaker_id!}
                               label={resolveSpeakerLabel(seg.speaker_id!)}
                               onRename={renameSpeaker}
-                              disabled={
-                                activeIsTranscribing ||
-                                isGeneratingMfu ||
-                                activeIsDiarizing
-                              }
+                              disabled={isLocked}
                             />
                           )}
                           <span className="wp-speaker-time">
@@ -553,11 +374,7 @@ export function TranscriptionWorkspace({
                             aria-label={`Transcript segment ${i + 1}`}
                             onChange={(e) => editSegment(i, e.target.value)}
                             onBlur={() => setEditingSegmentIndex(null)}
-                            disabled={
-                              activeIsTranscribing ||
-                              isGeneratingMfu ||
-                              activeIsDiarizing
-                            }
+                            disabled={isLocked}
                           />
                         ) : (
                           <p
@@ -570,20 +387,13 @@ export function TranscriptionWorkspace({
                               const selection = window.getSelection();
                               if (
                                 (!selection || selection.isCollapsed) &&
-                                !activeIsTranscribing &&
-                                !isGeneratingMfu &&
-                                !activeIsDiarizing
+                                !isLocked
                               ) {
                                 setEditingSegmentIndex(i);
                               }
                             }}
                             onKeyDown={(event) => {
-                              if (
-                                event.key === "Enter" &&
-                                !activeIsTranscribing &&
-                                !isGeneratingMfu &&
-                                !activeIsDiarizing
-                              ) {
+                              if (event.key === "Enter" && !isLocked) {
                                 event.preventDefault();
                                 setEditingSegmentIndex(i);
                               }
@@ -603,13 +413,7 @@ export function TranscriptionWorkspace({
               transcript panel above fills the freed width via its existing
               flex:1 in .wp-transcript-panel. */}
           {mfuPanelVisible && (
-            <MfuPanel
-              mfu={mfu}
-              disabled={
-                activeIsTranscribing || isGeneratingMfu || activeIsDiarizing
-              }
-              onEdit={editMfuField}
-            />
+            <MfuPanel mfu={mfu} disabled={isLocked} onEdit={editMfuField} />
           )}
         </section>
       </div>

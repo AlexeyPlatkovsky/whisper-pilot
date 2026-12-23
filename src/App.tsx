@@ -30,7 +30,8 @@ import { applyTheme, type Theme } from "./theme";
 import { applyStatusColors, parseStatusColors } from "./statusColors";
 import { formatDuration } from "./format";
 import { Icon } from "./Icon";
-import { MeetingDialogs } from "./MeetingDialogs";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { LibraryDialogs, type LibraryDialog } from "./LibraryDialogs";
 import { TranscriptionWorkspace } from "./TranscriptionWorkspace";
 import { speakerLabel } from "./speakerColors";
 import { toSummary } from "./meetingUtils";
@@ -69,28 +70,13 @@ export function App() {
   const [meetingSummaries, setMeetingSummaries] = useState<MeetingSummary[]>(
     [],
   );
-  const [meetingSearch, setMeetingSearch] = useState("");
   const [activeMeeting, setActiveMeeting] = useState<PersistedMeeting | null>(
     null,
   );
   const [editingSegmentIndex, setEditingSegmentIndex] = useState<number | null>(
     null,
   );
-  const filteredMeetingSummaries = useMemo(() => {
-    const query = meetingSearch.trim().toLocaleLowerCase();
-    if (query.length < 3) return meetingSummaries;
-    return meetingSummaries.filter((meeting) =>
-      meeting.title.toLocaleLowerCase().includes(query),
-    );
-  }, [meetingSearch, meetingSummaries]);
-  const [renameTarget, setRenameTarget] = useState<Pick<
-    PersistedMeeting,
-    "id" | "title"
-  > | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  const [renameError, setRenameError] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<MeetingSummary | null>(null);
-  const [clearPending, setClearPending] = useState(false);
+  const [dialog, setDialog] = useState<LibraryDialog | null>(null);
   const [isRepeatPending, setIsRepeatPending] = useState(false);
   const [diarizationWarning, setDiarizationWarning] = useState<string | null>(
     null,
@@ -421,102 +407,45 @@ export function App() {
     }
   }
 
-  async function handleOpenMeeting(id: number) {
-    await openSelectedMeeting(id);
-  }
-
-  function openRename(meeting: Pick<PersistedMeeting, "id" | "title">) {
-    setRenameTarget(meeting);
-    setRenameDraft(meeting.title);
-    setRenameError(null);
-  }
-
-  function closeRename() {
-    setRenameTarget(null);
-    setRenameError(null);
-  }
-
-  async function handleRename(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!renameTarget) return;
-    const title = renameDraft.trim();
-    if (!title) {
-      setRenameError("Transcription title is required");
-      return;
-    }
-    if (Array.from(title).length > 120) {
-      setRenameError("Transcription title must be 120 characters or fewer");
-      return;
-    }
-    try {
-      const meeting = await renameMeeting(renameTarget.id, title);
-      setMeetingSummaries((previous) =>
-        previous.map((summary) =>
-          summary.id === meeting.id
-            ? { ...summary, title: meeting.title }
-            : summary,
-        ),
-      );
-      if (activeMeetingIdRef.current === meeting.id) {
-        applyActiveMeeting(meeting);
-      }
-      closeRename();
-    } catch (error) {
-      setStatus({ kind: "error", message: String(error) });
-    }
-  }
-
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    const target = deleteTarget;
-    const remaining = meetingSummaries.filter(
-      (meeting) => meeting.id !== target.id,
+  async function rename(id: number, title: string) {
+    const renamed = await renameMeeting(id, title);
+    setMeetingSummaries((previous) =>
+      previous.map((summary) =>
+        summary.id === id ? { ...summary, title: renamed.title } : summary,
+      ),
     );
+    // Only the title: the editor may hold text that is not saved yet.
+    setActiveMeeting((current) =>
+      current?.id === id ? { ...current, title: renamed.title } : current,
+    );
+  }
+
+  async function remove(id: number) {
     try {
-      await deleteMeeting(target.id);
-      // A deleted row must never be revived by an earlier open request that
-      // resolves after the store has committed this deletion.
-      meetingOpenGenerationRef.current += 1;
-      const wasActive = activeMeetingIdRef.current === target.id;
-      // Deletion has committed. Make the library and dialog reflect that
-      // durable boundary before best-effort opening/creating a replacement.
-      setMeetingSummaries(remaining);
-      setDeleteTarget(null);
-      if (!wasActive) return;
-      clearActiveMeeting();
-      if (wasActive && remaining[0]) {
-        await openSelectedMeeting(remaining[0].id);
-      } else {
-        // Deleting the last meeting seeds a fresh empty one so the workspace
-        // always has a real, persisted meeting backing it.
-        const generation = ++meetingOpenGenerationRef.current;
-        const meeting = await createMeeting();
-        upsertSummary(meeting);
-        if (generation === meetingOpenGenerationRef.current) {
-          applyActiveMeeting(meeting);
-        }
-      }
+      await deleteMeeting(id);
     } catch (error) {
       setStatus({ kind: "error", message: String(error) });
-      // ConfirmDialog owns its in-flight guard. Propagating the failure lets
-      // it release that guard while this workspace keeps the error visible.
       throw error;
     }
+    // An earlier request to open the deleted item must not bring it back.
+    meetingOpenGenerationRef.current += 1;
+    const remaining = meetingSummaries.filter((meeting) => meeting.id !== id);
+    setMeetingSummaries(remaining);
+    if (activeMeetingIdRef.current !== id) return;
+    clearActiveMeeting();
+    // The workspace always shows a stored item, so the last one is replaced.
+    if (remaining[0]) await openSelectedMeeting(remaining[0].id);
+    else await handleCreateMeeting();
   }
 
-  async function handleClear() {
-    if (!activeMeeting) return;
-    const id = activeMeeting.id;
+  async function clear(id: number) {
     try {
       await flushMeetingWrites(id);
       const meeting = await clearMeeting(id);
       if (activeMeetingIdRef.current === id) applyActiveMeeting(meeting);
       upsertSummary(meeting);
-      setClearPending(false);
     } catch (error) {
       setStatus({ kind: "error", message: String(error) });
-      setClearPending(false);
-      throw error;
     }
   }
 
@@ -629,7 +558,7 @@ export function App() {
       )}
       <TranscriptionWorkspace
         sidebarOpen={sidebarOpen}
-        setSidebarOpen={setSidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
         onCreate={() => void handleCreateMeeting()}
         busy={busy}
         onOpenSettings={() => setIsSettingsOpen(true)}
@@ -638,8 +567,7 @@ export function App() {
         activeIsTranscribing={activeIsTranscribing}
         activeIsDiarizing={activeIsDiarizing}
         isGeneratingMfu={isGeneratingMfu}
-        openRename={openRename}
-        onDeleteRequest={setDeleteTarget}
+        onAsk={setDialog}
         headerStatus={headerStatus}
         transcribingProgress={transcribingProgress}
         elapsed={elapsed}
@@ -654,7 +582,6 @@ export function App() {
         status={status}
         onStatusError={(message) => setStatus({ kind: "error", message })}
         onSave={handleSave}
-        onClearRequest={() => setClearPending(true)}
         mfu={mfu}
         fileName={fileName}
         onChooseFile={() => void source.chooseFile()}
@@ -662,14 +589,11 @@ export function App() {
         durationLabel={durationLabel}
         setIsStreamingOpen={setIsStreamingOpen}
         setIsRecorderOpen={setIsRecorderOpen}
-        meetingSearch={meetingSearch}
-        setMeetingSearch={setMeetingSearch}
         meetingSummaries={meetingSummaries}
-        filteredMeetingSummaries={filteredMeetingSummaries}
         transcribingId={transcribingId}
         diarizingId={diarizingId}
         generatingMfuId={generatingMfuId}
-        onOpenMeeting={handleOpenMeeting}
+        onOpenMeeting={(id) => void openSelectedMeeting(id)}
         segments={segments}
         editingSegmentIndex={editingSegmentIndex}
         setEditingSegmentIndex={setEditingSegmentIndex}
@@ -683,38 +607,44 @@ export function App() {
         editMfuField={editMfuField}
       />
 
-      <MeetingDialogs
-        renameTarget={renameTarget}
-        renameDraft={renameDraft}
-        renameError={renameError}
-        onRenameDraftChange={(value) => {
-          setRenameDraft(value);
-          setRenameError(null);
-        }}
-        onRename={handleRename}
-        onCloseRename={closeRename}
-        deleteTarget={deleteTarget}
-        onDeleteCancel={() => setDeleteTarget(null)}
-        onDelete={handleDelete}
-        replacePending={
-          source.replacement !== null
-            ? "file"
-            : isRepeatPending
-              ? "transcript"
-              : null
-        }
-        onReplaceCancel={() => {
-          source.cancelReplacement();
-          setIsRepeatPending(false);
-        }}
-        onReplace={handleReplaceConfirmed}
-        clearPending={clearPending}
-        activeMeeting={activeMeeting}
-        onClearCancel={() => setClearPending(false)}
-        onClear={handleClear}
-        diarizationWarning={diarizationWarning}
-        onDismissDiarizationWarning={() => setDiarizationWarning(null)}
+      <LibraryDialogs
+        dialog={dialog}
+        noun="transcription"
+        deleteWarning="This permanently removes the transcription and its transcript."
+        clearWarning="The transcript and MFU will be permanently removed. The transcription and its source file will stay available."
+        onClose={() => setDialog(null)}
+        onRename={rename}
+        onDelete={remove}
+        onClear={clear}
       />
+      {(source.replacement !== null || isRepeatPending) && (
+        <ConfirmDialog
+          label="Replace transcript"
+          title={
+            isRepeatPending ? "Transcribe again?" : "Replace the source file?"
+          }
+          description="The current transcript with your edits, speaker names and MFU will be permanently replaced."
+          confirmLabel={isRepeatPending ? "Transcribe" : "Replace file"}
+          destructive
+          onCancel={() => {
+            source.cancelReplacement();
+            setIsRepeatPending(false);
+          }}
+          onConfirm={handleReplaceConfirmed}
+        />
+      )}
+      {diarizationWarning && (
+        <ConfirmDialog
+          label="Speaker identification issue"
+          title="Speaker identification issue"
+          description={diarizationWarning}
+          confirmLabel="OK"
+          destructive={false}
+          showCancel={false}
+          onCancel={() => setDiarizationWarning(null)}
+          onConfirm={() => setDiarizationWarning(null)}
+        />
+      )}
     </div>
   );
 }

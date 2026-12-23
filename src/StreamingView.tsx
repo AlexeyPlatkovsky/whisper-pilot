@@ -1,20 +1,24 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState } from "react";
+import { ActionIcon } from "./ActionIcon";
+import { CopyButton } from "./CopyButton";
 import {
   copyContent,
   meetingText,
   saveExport,
   type ExportFileType,
 } from "./export";
+import { formatElapsedClock } from "./format";
+import { LibraryDialogs, type LibraryDialog } from "./LibraryDialogs";
+import { LibraryHeader } from "./LibraryHeader";
+import { LibrarySidebar } from "./LibrarySidebar";
 import { MfuPanel } from "./MfuPanel";
 import { groupWindowsIntoParagraphs } from "./paragraphs";
-import {
-  StreamingDialogs,
-  type StreamingDialogTarget,
-} from "./StreamingDialogs";
-import { StreamingHeader } from "./StreamingHeader";
 import { StreamingInfoBar } from "./StreamingInfoBar";
 import { streamingWidgetStatus } from "./streamingScreen";
-import { StreamingSidebar } from "./StreamingSidebar";
+import {
+  resolveStreamingRowStatus,
+  resolveStreamingWidgetStatus,
+} from "./streamingStatus";
 import { formatClockTime, plainTranscript } from "./streamingText";
 import { StreamingTranscriptPanel } from "./StreamingTranscriptPanel";
 import { useElapsedSeconds } from "./useElapsedSeconds";
@@ -42,13 +46,7 @@ export function StreamingView({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const { mfuPanelVisible, handleToggleMfuPanel } = useStreamingPreferences();
-  const [renameTarget, setRenameTarget] =
-    useState<StreamingDialogTarget | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  const [renameError, setRenameError] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] =
-    useState<StreamingDialogTarget | null>(null);
-  const [isClearing, setIsClearing] = useState(false);
+  const [dialog, setDialog] = useState<LibraryDialog | null>(null);
 
   const screen = useStreamingScreen({ settingsOpen });
   const { state, isRunning, liveId, translation, showError } = screen;
@@ -106,39 +104,6 @@ export function StreamingView({
     }
   }
 
-  function openRename(target: StreamingDialogTarget) {
-    setRenameTarget(target);
-    setRenameDraft(target.title);
-    setRenameError(null);
-  }
-
-  async function submitRename(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!renameTarget) return;
-    const title = renameDraft.trim();
-    if (!title) return setRenameError("Meeting title is required");
-    if (Array.from(title).length > 120)
-      return setRenameError("Meeting title must be 120 characters or fewer");
-    showError(null);
-    try {
-      await screen.rename(renameTarget.id, title);
-      setRenameTarget(null);
-    } catch (reason) {
-      showError(reason);
-    }
-  }
-
-  async function confirmDelete() {
-    if (!deleteTarget) return;
-    await screen.remove(deleteTarget.id);
-    setDeleteTarget(null);
-  }
-
-  async function confirmClear() {
-    await screen.clear();
-    setIsClearing(false);
-  }
-
   const captureHydrated = capture !== null;
   const isLocked = !captureHydrated || isRunning || pending === "start";
   const hasText = plainText.length > 0;
@@ -146,48 +111,82 @@ export function StreamingView({
     (window) => window.outcome_ok && window.text.length > 0,
   );
   const activeBusy = isRunning || work !== null;
-  const opened = id === null ? null : { id, title: state.title };
+  const ask = (kind: LibraryDialog["kind"]) =>
+    id !== null && setDialog({ kind, id, title: state.title });
   const widget = streamingWidgetStatus(state);
 
   return (
     <div className="app streaming-view">
-      <StreamingHeader
-        activeId={id}
-        activeTitle={state.title}
-        activeBusy={activeBusy}
-        captureHydrated={captureHydrated}
-        busy={pending === "create"}
-        isRunning={isRunning}
-        isStartPending={pending === "start"}
-        isStopPending={pending === "stop"}
-        meetingTranscriptionActive={meetingTranscriptionActive}
+      <LibraryHeader
+        noun="meeting"
+        title={state.title}
+        status={widget}
+        timer={formatElapsedClock(elapsed)}
         sidebarOpen={sidebarOpen}
-        elapsed={elapsed}
-        widget={widget}
-        windowsCount={windows.length}
-        exportText={copyContent(exportFileType, exportDocument)}
-        hasText={hasText}
-        craftDisabled={isLocked || !hasSpeech || work !== null}
-        canClear={
-          id !== null &&
-          !activeBusy &&
-          (windows.length > 0 || state.mfu !== null || prettified !== null)
-        }
+        newDisabled={!captureHydrated || pending === "create" || isRunning}
+        settingsDisabled={!captureHydrated}
+        editDisabled={id === null || activeBusy}
         onToggleSidebar={() => setSidebarOpen((value) => !value)}
-        onCreate={() => void screen.create()}
+        onNew={() => void screen.create()}
         onOpenSettings={onOpenSettings}
-        onRename={() => opened && openRename(opened)}
-        onDelete={() => setDeleteTarget(opened)}
-        onStart={() => void screen.start()}
-        onStop={() => void screen.stop()}
-        onCraft={() => {
-          handleToggleMfuPanel(true);
-          void screen.craftMfu();
-        }}
-        onExport={() => void handleExport()}
-        onClear={() => setIsClearing(true)}
-        onError={showError}
-      />
+        onRename={() => ask("rename")}
+        onDelete={() => ask("delete")}
+      >
+        <ActionIcon
+          icon="play"
+          label={
+            id !== null && !isRunning && windows.length > 0 ? "Resume" : "Start"
+          }
+          onClick={() => void screen.start()}
+          disabled={
+            meetingTranscriptionActive || isLocked || pending === "create"
+          }
+        />
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="square"
+          label="Stop"
+          onClick={() => void screen.stop()}
+          disabled={!isRunning || pending === "stop"}
+        />
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="sparkles"
+          label="Craft MFU"
+          accent
+          onClick={() => {
+            handleToggleMfuPanel(true);
+            void screen.craftMfu();
+          }}
+          disabled={isLocked || !hasSpeech || work !== null}
+        />
+        <span className="wp-sep" />
+        <CopyButton
+          text={copyContent(exportFileType, exportDocument)}
+          resetKey={id}
+          onError={showError}
+          onCopied={() => showError(null)}
+          disabled={!hasText}
+        />
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="download"
+          label="Export transcript"
+          onClick={() => void handleExport()}
+          disabled={!hasText}
+        />
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="eraser"
+          label="Clear meeting"
+          onClick={() => ask("clear")}
+          disabled={
+            id === null ||
+            activeBusy ||
+            (windows.length === 0 && state.mfu === null && prettified === null)
+          }
+        />
+      </LibraryHeader>
       <StreamingInfoBar
         sources={state.sources?.session_id === id ? state.sources : null}
         durationLabel={
@@ -196,15 +195,26 @@ export function StreamingView({
       />
       <div className="wp-main">
         {sidebarOpen && (
-          <StreamingSidebar
-            sessions={screen.sessions}
+          <LibrarySidebar
+            mode="streaming"
+            noun="meeting"
+            items={screen.sessions}
             activeId={id}
-            liveId={liveId}
-            isStarting={capture?.phase === "starting"}
-            activeWidget={widget}
+            durationOf={({ duration_ms }) =>
+              formatClockTime(Math.max(0, duration_ms ?? 0))
+            }
+            statusOf={(session) => {
+              if (session.id === liveId)
+                return resolveStreamingWidgetStatus(
+                  capture?.phase === "starting" ? "starting" : "on-air",
+                );
+              return session.id === id
+                ? widget
+                : resolveStreamingRowStatus(session.status);
+            }}
             onOpen={(target) => void screen.open(target)}
-            onRename={(target, title) => openRename({ id: target, title })}
-            onDelete={(target, title) => setDeleteTarget({ id: target, title })}
+            onRename={(item) => setDialog({ kind: "rename", ...item })}
+            onDelete={(item) => setDialog({ kind: "delete", ...item })}
             onSelectMeeting={onClose}
             onSelectRecorder={onSelectRecorder}
           />
@@ -232,23 +242,15 @@ export function StreamingView({
           )}
         </section>
       </div>
-      <StreamingDialogs
-        renameTarget={renameTarget}
-        renameDraft={renameDraft}
-        renameError={renameError}
-        onRenameDraftChange={(value) => {
-          setRenameDraft(value);
-          setRenameError(null);
-        }}
-        onRenameCancel={() => setRenameTarget(null)}
-        onSaveRename={(event) => void submitRename(event)}
-        deleteTarget={deleteTarget}
-        onDeleteCancel={() => setDeleteTarget(null)}
-        onDelete={confirmDelete}
-        clearPending={isClearing}
-        hasActiveSession={id !== null}
-        onClearCancel={() => setIsClearing(false)}
-        onClear={confirmClear}
+      <LibraryDialogs
+        dialog={dialog}
+        noun="meeting"
+        deleteWarning="This permanently removes the meeting and its transcript."
+        clearWarning="The transcript, translation, MFU, and Prettify result will be permanently removed. The empty meeting will stay in the list."
+        onClose={() => setDialog(null)}
+        onRename={screen.rename}
+        onDelete={screen.remove}
+        onClear={screen.clear}
       />
     </div>
   );

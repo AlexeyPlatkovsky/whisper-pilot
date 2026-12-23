@@ -604,10 +604,10 @@ describe("Recorder mode", () => {
     ).toHaveTextContent("Committed phrase");
 
     await user.click(screen.getByRole("button", { name: "Rename Voice note" }));
-    const title = screen.getByRole("textbox", { name: "Recorder title" });
+    const title = screen.getByRole("textbox", { name: "Recording title" });
     await user.clear(title);
     await user.type(title, "Renamed note");
-    await user.click(screen.getByRole("button", { name: "Save rename" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(ipc.renameRecorderSession).toHaveBeenCalledWith(1, "Renamed note");
 
     await user.click(
@@ -1045,7 +1045,9 @@ describe("Recorder mode", () => {
       });
     });
     expect(screen.getByRole("status")).toHaveTextContent("Error");
-    expect(screen.getByRole("status")).toHaveClass("wp-status--error");
+    expect(within(screen.getByRole("status")).getByText("Error")).toHaveClass(
+      "wp-status--error",
+    );
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Microphone disconnected",
     );

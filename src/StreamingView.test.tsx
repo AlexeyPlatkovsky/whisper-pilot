@@ -579,7 +579,7 @@ describe("StreamingView", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Ready");
   });
 
-  it("filters sessions by title only after three characters and shows no matches", async () => {
+  it("filters the library by title and shows no matches", async () => {
     const user = userEvent.setup();
     vi.mocked(ipc.listStreamingSessions).mockResolvedValue([
       SESSION_A,
@@ -589,8 +589,7 @@ describe("StreamingView", () => {
     render(<StreamingView onClose={vi.fn()} onOpenSettings={vi.fn()} />);
 
     const search = await screen.findByLabelText("Search meetings");
-    // BVA: filtering starts at exactly three characters and resets at two.
-    await user.type(search, "sta");
+    await user.type(search, "ST");
     expect(screen.getByText("Standup")).toBeInTheDocument();
     expect(screen.queryByText("Retro")).not.toBeInTheDocument();
 
@@ -598,7 +597,6 @@ describe("StreamingView", () => {
     expect(await screen.findByText("No matches")).toBeInTheDocument();
 
     await user.clear(search);
-    await user.type(search, "st");
     expect(screen.getByText("Standup")).toBeInTheDocument();
     expect(screen.getByText("Retro")).toBeInTheDocument();
   });

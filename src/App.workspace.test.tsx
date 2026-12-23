@@ -286,7 +286,7 @@ describe("App — sidebar", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("filters meetings by title only after three characters and shows no matches", async () => {
+  it("filters the library by title and shows no matches", async () => {
     vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
     vi.mocked(ipc.listMeetings).mockResolvedValue([
       {
@@ -313,8 +313,7 @@ describe("App — sidebar", () => {
     const search = await screen.findByLabelText("Search transcriptions");
     const sidebar = search.closest("aside");
     expect(sidebar).not.toBeNull();
-    // BVA: filtering starts at exactly three characters and resets at two.
-    await user.type(search, "roa");
+    await user.type(search, "RO");
     expect(within(sidebar!).getByText("Roadmap review")).toBeInTheDocument();
     expect(within(sidebar!).queryByText("Weekly sync")).not.toBeInTheDocument();
 
@@ -322,7 +321,6 @@ describe("App — sidebar", () => {
     expect(await screen.findByText("No matches")).toBeInTheDocument();
 
     await user.clear(search);
-    await user.type(search, "ro");
     expect(within(sidebar!).getByText("Roadmap review")).toBeInTheDocument();
     expect(within(sidebar!).getByText("Weekly sync")).toBeInTheDocument();
   });

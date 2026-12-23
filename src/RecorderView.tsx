@@ -9,7 +9,6 @@ import {
 import {
   acceptRecorderPolish,
   clearRecorderRecording,
-  collapseToBubble,
   deleteRecorderSession,
   exportRecorderWav,
   generateRecorderPolish,
@@ -27,16 +26,17 @@ import {
   type RecorderStatus,
 } from "./ipc";
 import {
-  filterRecorderSessions,
   persistedRecorderStatus,
   recorderCaptureStatus,
   resolveRecorderError,
   resolveRecorderStatus,
 } from "./recorderStatus";
-import { RecorderDialogs, type RecorderDialogTarget } from "./RecorderDialogs";
+import { ActionIcon } from "./ActionIcon";
+import { CopyButton } from "./CopyButton";
+import { LibraryDialogs, type LibraryDialog } from "./LibraryDialogs";
+import { LibraryHeader } from "./LibraryHeader";
+import { LibrarySidebar } from "./LibrarySidebar";
 import { RecorderInfoBar } from "./RecorderInfoBar";
-import { RecorderSidebar } from "./RecorderSidebar";
-import { RecorderHeader } from "./RecorderHeader";
 import {
   createRecorderDraftAction,
   runRecorderAction,
@@ -44,7 +44,7 @@ import {
 } from "./recorderCaptureActions";
 import { RecorderTranscriptPanel } from "./RecorderTranscriptPanel";
 import { copyContent, saveExport, type ExportFileType } from "./export";
-import { formatElapsedClock } from "./format";
+import { formatDuration, formatElapsedClock } from "./format";
 import { type StablePartial } from "./partialStability";
 import { useRecorderEventListeners } from "./useRecorderEventListeners";
 import { groupWindowsIntoParagraphs } from "./paragraphs";
@@ -80,16 +80,7 @@ export function RecorderView({
   });
   const [error, setError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [search, setSearch] = useState("");
-  const [renameTarget, setRenameTarget] = useState<RecorderDialogTarget | null>(
-    null,
-  );
-  const [renameDraft, setRenameDraft] = useState("");
-  const [renameError, setRenameError] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<RecorderDialogTarget | null>(
-    null,
-  );
-  const [clearPending, setClearPending] = useState(false);
+  const [dialog, setDialog] = useState<LibraryDialog | null>(null);
   const [polishingId, setPolishingId] = useState<number | null>(null);
   const [creatingDraft, setCreatingDraft] = useState(false);
   const [startPending, setStartPending] = useState(false);
@@ -368,40 +359,13 @@ export function RecorderView({
 
   const stop = () => runRecorderAction(stopRecorderSession, setError);
 
-  function openRename(id: number, title: string) {
-    setRenameTarget({ id, title });
-    setRenameDraft(title);
-    setRenameError(null);
+  async function rename(id: number, title: string) {
+    const renamed = await renameRecorderSession(id, title);
+    upsertSession(renamed);
+    if (activeId.current === id) displaySession(renamed);
   }
 
-  async function saveRename(event?: React.FormEvent) {
-    event?.preventDefault();
-    if (!renameTarget) return;
-    const title = renameDraft.trim();
-    if (!title) {
-      setRenameError("Title cannot be empty.");
-      return;
-    }
-    try {
-      const renamed = await renameRecorderSession(renameTarget.id, title);
-      upsertSession(renamed);
-      if (activeId.current === renamed.id) displaySession(renamed);
-      setRenameTarget(null);
-    } catch (reason) {
-      setRenameError(String(reason));
-    }
-  }
-
-  function openDelete(target: { id: number; title: string }) {
-    setDeleteTarget(target);
-  }
-
-  function closeDelete() {
-    setDeleteTarget(null);
-  }
-
-  async function deleteSession(target: RecorderDialogTarget) {
-    const id = target.id;
+  async function remove(id: number) {
     // Guard the in-flight initial list before the destructive IPC awaits.
     // Otherwise an old list response can resurrect an item just deleted here.
     libraryRevision.current += 1;
@@ -420,10 +384,8 @@ export function RecorderView({
         setActive(null);
         resetPartial();
       }
-      setDeleteTarget(null);
     } catch (reason) {
       setError(String(reason));
-      closeDelete();
       if (activeId.current === id) {
         try {
           const refreshed = await openRecorderSession(id);
@@ -533,11 +495,6 @@ export function RecorderView({
   const snapshotWidget = recorderCaptureStatus(snapshot);
   const effectiveError = resolveRecorderError(error, snapshot, active);
 
-  const filteredSessions = useMemo(
-    () => filterRecorderSessions(sessions, search),
-    [search, sessions],
-  );
-
   async function recover() {
     if (!active) return;
     const sessionId = active.id;
@@ -604,78 +561,109 @@ export function RecorderView({
     }
   }
 
-  async function clearRecording() {
-    if (!active) return;
-    const sessionId = active.id;
+  async function clear(id: number) {
     setError(null);
     try {
-      const cleared = await clearRecorderRecording(sessionId);
-      if (activeId.current === sessionId) {
+      const cleared = await clearRecorderRecording(id);
+      if (activeId.current === id) {
         setSegmentEdits({});
         displaySession(cleared);
       }
       upsertSession(cleared);
-      setClearPending(false);
     } catch (reason) {
       setError(String(reason));
-      setClearPending(false);
     }
   }
 
+  const text = copyContent(exportFileType, exportDocument);
+  const changeDisabled = !active || destructiveDisabled;
+  const isTextBusy = polishBusy || hasPendingSegmentEdits;
+  const ask = (kind: LibraryDialog["kind"]) =>
+    active && setDialog({ kind, id: active.id, title: active.title });
+
   return (
     <div className="app recorder-view">
-      <RecorderHeader
-        active={active}
+      <LibraryHeader
+        noun="recording"
+        title={active?.title ?? "New recording"}
+        status={widget}
+        timer={formatElapsedClock(elapsed)}
         sidebarOpen={sidebarOpen}
-        captureReady={snapshot !== null}
-        newRecordingDisabled={ownsCapture || creatingDraft}
-        destructiveDisabled={destructiveDisabled}
-        widget={widget}
-        elapsedLabel={formatElapsedClock(elapsed)}
-        transcript={copyContent(exportFileType, exportDocument)}
-        rawTranscript={rawTranscript}
-        canStart={canStart}
-        canStop={canStop}
-        polishBusy={polishBusy}
-        hasPendingSegmentEdits={hasPendingSegmentEdits}
-        onCollapse={() => void collapseToBubble()}
+        newDisabled={ownsCapture || creatingDraft}
+        settingsDisabled={snapshot === null}
+        editDisabled={changeDisabled}
         onToggleSidebar={() => setSidebarOpen((value) => !value)}
-        onNewRecording={() => void newRecording()}
+        onNew={() => void newRecording()}
         onOpenSettings={onOpenSettings}
-        onRename={openRename}
-        onDelete={(id, title) => openDelete({ id, title })}
-        onStart={() => void start()}
-        onStop={() => void stop()}
-        onPrettify={() => void prettify()}
-        onExport={() => void exportTranscript()}
-        onClear={() => setClearPending(true)}
-        onError={setError}
-      />
-
+        onRename={() => ask("rename")}
+        onDelete={() => ask("delete")}
+      >
+        <ActionIcon
+          icon="play"
+          label="Start"
+          onClick={() => void start()}
+          disabled={!canStart}
+        />
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="square"
+          label="Stop"
+          onClick={() => void stop()}
+          disabled={!canStop}
+        />
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="sparkles"
+          label="Prettify transcript"
+          accent
+          onClick={() => void prettify()}
+          disabled={changeDisabled || isTextBusy || !rawTranscript.trim()}
+        />
+        <span className="wp-sep" />
+        <CopyButton
+          text={text}
+          resetKey={active?.id ?? null}
+          onError={setError}
+          onCopied={() => setError(null)}
+          disabled={!exportDocument.text.trim()}
+        />
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="download"
+          label="Export transcript"
+          onClick={() => void exportTranscript()}
+          disabled={!exportDocument.text.trim()}
+        />
+        <span className="wp-sep" />
+        <ActionIcon
+          icon="eraser"
+          label="Clear recording"
+          onClick={() => ask("clear")}
+          disabled={changeDisabled || isTextBusy || active.is_draft}
+        />
+      </LibraryHeader>
       <RecorderInfoBar active={active} onExportWav={() => void exportWav()} />
 
       <div className="wp-main">
         {sidebarOpen && (
-          <RecorderSidebar
-            sessions={sessions}
-            filteredSessions={filteredSessions}
+          <LibrarySidebar
+            mode="recorder"
+            noun="recording"
+            items={sessions}
             activeId={active?.id ?? null}
-            search={search}
-            onSearchChange={setSearch}
+            durationOf={({ duration_ms }) => formatDuration(duration_ms)}
+            statusOf={(session) => {
+              if (snapshotWidget && session.id === snapshot?.session_id)
+                return snapshotWidget;
+              return session.id === active?.id
+                ? widget
+                : persistedRecorderStatus(session.status, session.is_draft);
+            }}
+            onOpen={(id) => void openSession(id)}
+            onRename={(item) => setDialog({ kind: "rename", ...item })}
+            onDelete={(item) => setDialog({ kind: "delete", ...item })}
             onSelectMeeting={onSelectMeeting}
             onSelectStreaming={onSelectStreaming}
-            onOpenSession={(id) => void openSession(id)}
-            onRename={openRename}
-            onDelete={(id, title) => openDelete({ id, title })}
-            statusFor={(session) =>
-              snapshot?.source === "recorder" &&
-              session.id === snapshot.session_id &&
-              snapshotWidget !== null
-                ? snapshotWidget
-                : session.id === active?.id
-                  ? widget
-                  : persistedRecorderStatus(session.status, session.is_draft)
-            }
           />
         )}
 
@@ -705,29 +693,19 @@ export function RecorderView({
             setSegmentEdits((current) => ({ ...current, [segmentId]: text }));
           }}
           onRecover={() => void recover()}
-          onRetryDelete={() =>
-            active && void deleteSession({ id: active.id, title: active.title })
-          }
+          onRetryDelete={() => active && void remove(active.id)}
         />
       </div>
 
-      <RecorderDialogs
-        renameTarget={renameTarget}
-        renameDraft={renameDraft}
-        renameError={renameError}
-        onRenameDraftChange={(value) => {
-          setRenameDraft(value);
-          setRenameError(null);
-        }}
-        onRenameCancel={() => setRenameTarget(null)}
-        onSaveRename={(event) => void saveRename(event)}
-        deleteTarget={deleteTarget}
-        onDeleteCancel={closeDelete}
-        onDelete={(target) => void deleteSession(target)}
-        clearPending={clearPending}
-        active={active}
-        onClearCancel={() => setClearPending(false)}
-        onClear={() => void clearRecording()}
+      <LibraryDialogs
+        dialog={dialog}
+        noun="recording"
+        deleteWarning="This permanently removes the recording, its transcript, and its app-owned audio."
+        clearWarning="Audio and all transcript text will be permanently removed. The empty recording will stay in the list."
+        onClose={() => setDialog(null)}
+        onRename={rename}
+        onDelete={remove}
+        onClear={clear}
       />
     </div>
   );

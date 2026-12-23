@@ -1,22 +1,9 @@
 import type {
   LiveCaptureSnapshot,
   RecorderSession,
-  RecorderSessionSummary,
   RecorderStatus,
 } from "./ipc";
 import { attention, settled, working, type StatusView } from "./status";
-
-export function filterRecorderSessions(
-  sessions: RecorderSessionSummary[],
-  search: string,
-) {
-  const query = search.trim().toLocaleLowerCase();
-  return query
-    ? sessions.filter((session) =>
-        session.title.toLocaleLowerCase().includes(query),
-      )
-    : sessions;
-}
 
 export function resolveRecorderError(
   error: string | null,

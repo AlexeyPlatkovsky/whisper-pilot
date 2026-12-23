@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-182
+title: Share the header, library list and dialogs between the three modes
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T12:26:29Z'
+updated_at: '2026-12-23T12:26:32Z'
+parent_id: WP-154
+description: 'Goal: Transcription, Meeting and Recorder each had their own copy of the window header, the library column, its rows and the rename, delete and clear dialogs. One LibraryHeader, LibrarySidebar and LibraryDialogs; the modes keep their action buttons, transcript panels and capture lifecycles. Search filters from the first letter in every mode. DoD: unit tests for the dialogs, existing view tests of all modes, all checks pass.'
