@@ -14,6 +14,7 @@ mod resampler;
 mod stall;
 
 pub use resampler::BandlimitedChunkResampler;
+pub(crate) use resampler::RESAMPLER_INPUT_CHUNK_FRAMES;
 
 pub use normalizer::{
     IntoMicrophoneF32, MicrophoneAudioError, MicrophoneChunkNormalizer, MicrophoneClockSpan,
@@ -251,7 +252,11 @@ mod platform {
 
     const ERROR_QUEUE_CAPACITY: usize = 4;
     const CALLBACK_FRAME_CAPACITY: usize = 8_192;
-    const CALLBACK_BUFFER_POOL_SIZE: usize = 33;
+    /// Callbacks that may wait for the audio writer: over 5 seconds at the
+    /// usual 512 frames, so a slow disk does not end the recording.
+    pub const CAPTURE_QUEUE_CAPACITY: usize = 512;
+    /// One more buffer than the queue holds, for the callback being filled.
+    const CALLBACK_BUFFER_POOL_SIZE: usize = CAPTURE_QUEUE_CAPACITY + 1;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum MicrophoneCaptureFailureKind {
@@ -587,6 +592,7 @@ mod platform {
 pub use platform::{
     microphone_delivery_failure, MicrophoneCaptureFailure, MicrophoneCaptureFailureKind,
     MicrophoneCaptureInfo, MicrophoneCaptureSession, MicrophoneCaptureStart,
+    CAPTURE_QUEUE_CAPACITY,
 };
 
 #[cfg(test)]

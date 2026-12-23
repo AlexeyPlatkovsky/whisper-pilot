@@ -2,12 +2,12 @@
 
 use super::{
     begin_recorder_capture, emit_error, emit_session, fail_recorder_capture,
-    spawn_recorder_pipeline, RecorderDecoderModel, AUDIO_QUEUE_CAPACITY,
+    spawn_recorder_pipeline, RecorderDecoderModel,
 };
 use crate::asr::{self, AsrLanguage, AsrMode, AsrModelSpec, AsrRuntime};
 use crate::error::{AppError, Result};
 use crate::live_capture::{LiveCapturePhase, LiveCaptureSource};
-use crate::microphone_audio::MicrophoneCaptureSession;
+use crate::microphone_audio::{MicrophoneCaptureSession, CAPTURE_QUEUE_CAPACITY};
 use crate::recorder_audio::RecorderAudioWriter;
 use crate::recorder_store::{NewRecorderSession, RecorderSessionId, RecorderStore};
 use crate::state::{app_data_dir, now_ms, AppState, LiveCaptureRuntime, RecorderRuntime};
@@ -197,7 +197,7 @@ pub(crate) async fn start_recorder_impl(
             return Err(error);
         }
     };
-    let (samples_tx, samples_rx) = sync_channel(AUDIO_QUEUE_CAPACITY);
+    let (samples_tx, samples_rx) = sync_channel(CAPTURE_QUEUE_CAPACITY);
     let started = match MicrophoneCaptureSession::start(samples_tx) {
         Ok(started) => started,
         Err(error) => {

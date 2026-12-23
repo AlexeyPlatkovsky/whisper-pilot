@@ -56,8 +56,10 @@ bounded, preallocated recycle pool; downstream receives only a read-only slice,
 and releasing a chunk returns a capacity-checked buffer to the pool. Exhaustion
 stops delivery as an explicit overload instead of allocating on CoreAudio's
 real-time thread. The native-rate CAF writer is the durability boundary and
-never waits for realtime ASR: its derived 16 kHz feed uses non-blocking
-drop-newest delivery when the decoder falls behind. A decoder that dies does not
+never waits for realtime ASR: its derived 16 kHz feed holds a minute of audio
+and uses non-blocking drop-newest delivery when the decoder falls further
+behind. The callback queue before the writer holds 512 buffers, over 5 seconds
+at the usual 512 frames, so a slow disk does not end the recording. A decoder that dies does not
 end the recording either. The post-stop quality pass rebuilds the transcript
 from the preserved master, so a capture is Recoverable only when its audio could
 not be finalized or that pass failed after an earlier error. The CAF writer encodes that

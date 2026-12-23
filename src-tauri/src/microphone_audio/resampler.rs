@@ -7,7 +7,8 @@ use rubato::{
 };
 use std::collections::VecDeque;
 
-const RESAMPLER_INPUT_CHUNK_FRAMES: usize = 1_024;
+/// Output comes in blocks of this many source frames.
+pub(crate) const RESAMPLER_INPUT_CHUNK_FRAMES: usize = 1_024;
 const RESAMPLER_SINC_LENGTH: usize = 128;
 
 /// Stateful, streaming sinc resampler for engine-specific audio derivatives.

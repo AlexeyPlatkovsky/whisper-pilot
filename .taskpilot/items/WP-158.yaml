@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-158
+title: Live Recorder queue is shorter than one decode
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T11:02:55Z'
+updated_at: '2026-12-23T11:09:13Z'
+parent_id: WP-154
+description: 'Goal: the live ASR feed holds 60 seconds of audio like Meeting instead of 0.7 seconds, and the native callback queue survives a disk stall of several seconds. DoD: a test states the capacity in seconds; docs match.'

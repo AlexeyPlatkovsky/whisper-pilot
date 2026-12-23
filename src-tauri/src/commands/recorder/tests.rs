@@ -1,5 +1,7 @@
 use super::quality_pass::unresolved_failure;
-use super::{decoder_exit_failure, live_decode_error_is_reported, record_audio};
+use super::{
+    decoder_exit_failure, live_decode_error_is_reported, record_audio, LIVE_ASR_QUEUE_CAPACITY,
+};
 use crate::commands::recorder_dto::RecorderSessionSummaryDto;
 use crate::error::AppError;
 use crate::microphone_audio::{BandlimitedChunkResampler, ReusableMicrophoneBufferPool};
@@ -37,18 +39,18 @@ fn only_a_lost_committed_window_is_reported_while_recording() {
     assert!(!live_decode_error_is_reported(WindowResultKind::Partial));
 }
 
-/// Records one second in ten callbacks and returns the frames in the file.
+/// Records one second in 512-frame callbacks and returns the frames in the file.
 fn record_one_second(
     asr_tx: std::sync::mpsc::SyncSender<crate::streaming_audio::CapturedAudioChunk>,
 ) -> u64 {
     let temp = tempfile::TempDir::new().unwrap();
     let path = temp.path().join("1.caf");
     let mut writer = RecorderAudioWriter::create(&path, 48_000).unwrap();
-    let mut pool = ReusableMicrophoneBufferPool::new(1, 4_800, 10).unwrap();
-    let (samples_tx, samples_rx) = sync_channel(10);
-    for _ in 0..10 {
+    let mut pool = ReusableMicrophoneBufferPool::new(1, 512, 94).unwrap();
+    let (samples_tx, samples_rx) = sync_channel(94);
+    for frames in std::iter::repeat(512).take(93).chain([384]) {
         samples_tx
-            .send(pool.prepare_from(&[0.25_f32; 4_800]).unwrap())
+            .send(pool.prepare_from(&[0.25_f32; 512][..frames]).unwrap())
             .unwrap();
     }
     drop(samples_tx);
@@ -65,6 +67,18 @@ fn a_slow_live_decoder_never_blocks_the_recording() {
     let (asr_tx, _asr_rx) = sync_channel(1);
 
     assert_eq!(record_one_second(asr_tx), 48_000);
+}
+
+#[test]
+fn the_live_queue_holds_a_minute_that_the_decoder_has_not_read() {
+    let (asr_tx, asr_rx) = sync_channel(LIVE_ASR_QUEUE_CAPACITY);
+
+    record_one_second(asr_tx);
+
+    // The resampler tail comes only once, at the end of a recording.
+    let chunks_per_second = asr_rx.iter().count() - 1;
+    assert!(chunks_per_second > 0);
+    assert!(chunks_per_second * 60 <= LIVE_ASR_QUEUE_CAPACITY);
 }
 
 #[test]

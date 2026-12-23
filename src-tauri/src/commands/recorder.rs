@@ -39,7 +39,9 @@ mod export;
 #[cfg(target_os = "macos")]
 use crate::events::RecorderPartialEvent;
 #[cfg(target_os = "macos")]
-use crate::microphone_audio::{BandlimitedChunkResampler, PooledMicrophoneSamples};
+use crate::microphone_audio::{
+    BandlimitedChunkResampler, PooledMicrophoneSamples, RESAMPLER_INPUT_CHUNK_FRAMES,
+};
 #[cfg(target_os = "macos")]
 use crate::streaming_audio::CapturedAudioChunk;
 #[cfg(target_os = "macos")]
@@ -50,7 +52,9 @@ use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use tauri::{Emitter, Manager};
 
 #[cfg(target_os = "macos")]
-pub(super) const AUDIO_QUEUE_CAPACITY: usize = 32;
+/// A minute of 48 kHz audio, like Meeting: the live decoder may need seconds
+/// for one window and must not lose the audio that arrives meanwhile.
+const LIVE_ASR_QUEUE_CAPACITY: usize = 60 * 48_000 / RESAMPLER_INPUT_CHUNK_FRAMES + 1;
 #[cfg(target_os = "macos")]
 pub(super) const CAPTION_WINDOW_LABEL: &str = "recorder-caption";
 
@@ -344,7 +348,7 @@ pub(super) fn spawn_recorder_pipeline(
     mut writer: RecorderAudioWriter,
 ) -> std::sync::mpsc::Sender<String> {
     let timeline_start_ms = writer.duration_ms();
-    let (asr_tx, asr_rx) = sync_channel(AUDIO_QUEUE_CAPACITY);
+    let (asr_tx, asr_rx) = sync_channel(LIVE_ASR_QUEUE_CAPACITY);
     let (results_tx, results_rx) = streaming_session::result_channel();
     let (tail_persisted_tx, tail_persisted_rx) = std::sync::mpsc::channel();
     let (audio_finalized_tx, audio_finalized_rx) = std::sync::mpsc::channel();
