@@ -76,17 +76,16 @@ decode it.
 ## Meeting Decode/Session Pipeline (WP-68/WP-71, `streaming_session.rs`)
 
 Decodes the continuous sample stream `streaming_audio.rs` produces into
-non-overlapping logical utterances. After at least two seconds of speech, a
-trailing 600 ms quiet run commits a natural phrase; the energy threshold adapts
-to the preceding second of speech, so a noisy pause remains detectable after
-both short and long utterances without classifying steady room noise as speech.
-Uninterrupted speech is capped at 20 seconds (`WINDOW_SECONDS`) and uses
-a short quiet boundary near that cap when available. This avoids mechanical
-seven-second word splits while keeping memory and latency bounded.
-A conservative energy/stationarity gate prevents confidently steady low-level
-noise from triggering partials, Stop-tail decode, or a forced hard-cap commit;
-a noise-only hard-cap span is discarded while its sample-clock time is retained.
-Varying low-gain audio fails safe toward ASR so quiet speech is not deleted.
+non-overlapping logical utterances. `streaming_session/speech.rs` scores every
+32 ms with the Silero VAD model, which runs on the CPU through whisper.cpp and
+is compiled into the app, so nothing has to be downloaded. Silence before
+speech is dropped except for a 256 ms lead-in, and its sample-clock time is
+retained. After at least two seconds, a pause of about 600 ms commits an
+utterance. Speech without pauses is capped at 20 seconds and cut in the
+quietest moment of the last two; without one it is cut at the cap. If the
+detector cannot be loaded, all audio counts as speech. Why Silero replaced the
+loudness thresholds is measured in
+[live speech detection](../validation/live-speech-detection.md).
 Once the unstable suffix reaches two seconds, local decode emits a transient
 partial and revises it for each additional two seconds. Replaceable partials
 use deterministic greedy decoding; committed, stop-tail, Recorder-final and
@@ -97,9 +96,8 @@ and renders it italic at 80% opacity. No prefix becomes visually final before
 the backend commits the acoustic window. A committed window replaces the
 hypothesis with one normal-weight committed
 `streaming_window`. On Stop, a meaningful trailing suffix of at least 500 ms
-is decoded and committed exactly once; silence and sub-threshold callback
-noise are discarded. One session decodes every result through a
-single `WhisperState` (WP-82): `run_windowed_decode` builds one
+that contains speech is decoded and committed exactly once. One session decodes every result through a
+single `WhisperState` (WP-82): `run_windowed_decode_from` builds one
 `WhisperSessionDecoder` when the loop starts and reuses it via
 `transcribe::transcribe_with_state_and_prompt_profile`, because each state owns a full GPU
 backend plus its KV/compute buffers — one state per window was one backend
@@ -344,9 +342,8 @@ boundary + length heuristic. A paragraph preferentially closes at terminal
 punctuation after either the soft character target or four acoustic windows.
 If ASR emits no terminal punctuation at all, a twelve-window hard ceiling keeps
 the render tree and visible block bounded; this is the only path allowed to cut
-without a semantic boundary. Windows carry no pause/VAD signal
-of their own to split on (they're fixed-size slices of continuous audio, not
-silence-delimited — see Meeting Decode/Session Pipeline above). Each
+without a semantic boundary. A window's end alone is not a paragraph break,
+because a 600 ms pause also separates sentences of one thought. Each
 window keeps its own span (fail-open styling, per-window tooltip) inside its
 paragraph, so this is purely a rendering grouping, not a change to the
 underlying transcript data. Prettify's LLM cleanup does not yet also emit

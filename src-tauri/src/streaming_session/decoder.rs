@@ -1,6 +1,12 @@
 //! Model-specific implementations of the Streaming decoder seam.
 
-use super::*;
+use super::{SessionDecodeProfile, SessionDecoder};
+use crate::error::AppError;
+use crate::transcribe::{self, Transcription};
+use whisper_rs::{WhisperContext, WhisperState};
+
+const WHISPER_PUNCTUATION_SEED: &str =
+    "Здравствуйте! Это пример текста с правильной пунктуацией. Hello! This text uses correct punctuation.";
 
 /// The production [`SessionDecoder`]: owns the session's single
 /// `WhisperState`, created once via [`WhisperSessionDecoder::new`] and reused

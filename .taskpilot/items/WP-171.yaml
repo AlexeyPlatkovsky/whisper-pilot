@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-171
+title: Live transcription invents text for silence and splits speech by loudness
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T11:54:29Z'
+updated_at: '2026-12-23T11:54:54Z'
+parent_id: WP-154
+description: 'Goal: Meeting and Recorder find utterances with a voice activity model. DoD: fewer word errors on the reference recording with Whisper and GigaAM, silence is not decoded, no extra download.'
