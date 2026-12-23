@@ -97,11 +97,28 @@ pub fn decode_pcm_s16le(data: &[u8]) -> Result<Vec<f32>> {
 /// Decode `input`: macOS first, ffmpeg for what macOS cannot read.
 pub fn load_samples(input: &Path) -> Result<Vec<f32>> {
     #[cfg(target_os = "macos")]
-    match native::load_samples(input) {
+    let native_error = match native::load_samples(input) {
         Ok(samples) => return Ok(samples),
-        Err(error) => log::info!("AVFoundation could not decode the file, trying ffmpeg: {error}"),
+        Err(error) => error,
+    };
+    let decoded = normalize_to_memory(input);
+    #[cfg(target_os = "macos")]
+    let decoded = decoded.map_err(|error| {
+        log::info!("AVFoundation could not decode the file: {native_error}");
+        with_native_reason(error, &native_error)
+    });
+    decode_pcm_s16le(&decoded?)
+}
+
+/// Without ffmpeg only macOS knows what is wrong with the file.
+#[cfg(target_os = "macos")]
+fn with_native_reason(error: AppError, native: &AppError) -> AppError {
+    match (error, native) {
+        (error @ AppError::FfmpegMissing, AppError::Audio(reason)) => {
+            AppError::Audio(format!("{reason}. {error}"))
+        }
+        (error, _) => error,
     }
-    decode_pcm_s16le(&normalize_to_memory(input)?)
 }
 
 #[cfg(test)]
@@ -123,6 +140,19 @@ mod tests {
             .map(|sample| *sample as f32 / i16::MAX as f32)
             .collect();
         assert_eq!(decoded, expected);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn without_ffmpeg_the_error_says_what_macos_found() {
+        let native = AppError::Audio("macOS found no audio track in this file".into());
+
+        let missing = with_native_reason(AppError::FfmpegMissing, &native).to_string();
+        assert!(missing.contains("no audio track"), "{missing}");
+        assert!(missing.contains("brew install ffmpeg"), "{missing}");
+
+        let failed = with_native_reason(AppError::Ffmpeg("Invalid data".into()), &native);
+        assert!(matches!(failed, AppError::Ffmpeg(_)));
     }
 
     #[test]

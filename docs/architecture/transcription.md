@@ -80,8 +80,8 @@ worker; `db.rs` holds what they share:
 Any input, audio or video, becomes 16 kHz mono f32 samples. On macOS
 `audio/native.rs` reads it through AVFoundation; a file macOS cannot read goes
 to ffmpeg, which emits signed-16-bit PCM to stdout, and an incomplete final
-sample is rejected. ffmpeg is optional, and its absence is reported only when
-such a file needs it ([ADR-023](../decisions/ADR-023-macos-media-decoding.md)).
+sample is rejected. ffmpeg is optional. Its absence is reported only when such a
+file needs it, together with what macOS found wrong with the file ([ADR-023](../decisions/ADR-023-macos-media-decoding.md)).
 No temporary audio file is written.
 
 ## Transcription (`commands/transcription.rs`, `transcribe.rs`, `qwen_gguf_asr.rs`, `gigaam_asr.rs`)

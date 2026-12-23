@@ -4,7 +4,7 @@ use serde::{Serialize, Serializer};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
-    #[error("macOS cannot read this file. Install ffmpeg to open it (brew install ffmpeg)")]
+    #[error("Install ffmpeg to open files that macOS cannot read (brew install ffmpeg)")]
     FfmpegMissing,
 
     #[error("ffmpeg failed to extract audio: {0}")]
