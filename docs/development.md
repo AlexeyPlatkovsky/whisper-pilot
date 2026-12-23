@@ -85,9 +85,9 @@ amend the current task commit without incrementing its version again.
 
 Run with `RUST_LOG=info npm run tauri:dev` and capture stderr before drawing
 conclusions from behavior alone. Transcription decodes are logged at debug
-level. Once a llama.cpp model is loaded, llama.cpp, `mtmd` and ggml report only
-errors (`llm/native_logs.rs`): their debug output repeats the decode prompt,
-which carries transcript text.
+level. whisper.cpp, llama.cpp, `mtmd` and ggml report only errors
+(`native_logs.rs`): the debug output of `mtmd` repeats the decode prompt, which
+carries transcript text.
 
 ## Project Layout
 

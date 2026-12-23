@@ -1,7 +1,9 @@
-//! llama.cpp, its audio front end (`mtmd`) and their ggml print to stderr by default, and `mtmd`'s
-//! debug lines include the prompt, which carries the latest transcript text. Only errors are kept.
+//! whisper.cpp, llama.cpp, its audio front end (`mtmd`) and their ggml print to stderr by default,
+//! and `mtmd`'s debug lines include the prompt, which carries the latest transcript text. Only
+//! errors are kept.
 
 use std::ffi::{c_char, c_uint, c_void, CStr};
+use std::sync::Once;
 
 /// `GGML_LOG_LEVEL_ERROR` in ggml.h.
 const ERROR_LEVEL: c_uint = 4;
@@ -15,8 +17,18 @@ extern "C" {
     fn mtmd_helper_log_set(callback: Option<NativeLogCallback>, user_data: *mut c_void);
 }
 
-/// Routes native logging through the app's logger. Process-wide; safe to repeat.
-pub(super) fn install() {
+/// Routes whisper.cpp's logging through the app's logger. Call it before each use.
+pub(crate) fn relay_whisper() {
+    static INSTALLED: Once = Once::new();
+    // SAFETY: the setter only stores the pointer to a static function that
+    // ignores `user_data`. It also covers whisper.cpp's own copy of ggml.
+    INSTALLED.call_once(|| unsafe {
+        whisper_rs::set_log_callback(Some(relay), std::ptr::null_mut());
+    });
+}
+
+/// The same for llama.cpp. Process-wide; safe to repeat.
+pub(crate) fn relay_llama() {
     // SAFETY: each setter only stores the pointer to a static function that
     // ignores `user_data`. `llama_log_set` also covers llama.cpp's ggml.
     unsafe {

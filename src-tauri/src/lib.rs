@@ -19,6 +19,7 @@ pub mod microphone_audio;
 pub mod microphone_permission;
 mod model_claim;
 pub mod models;
+mod native_logs;
 #[cfg(target_os = "macos")]
 pub mod qwen_gguf_asr;
 pub mod recorder_audio;

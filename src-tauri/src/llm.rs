@@ -15,7 +15,6 @@ use std::num::NonZeroU32;
 mod inference;
 mod language_guard;
 mod long_text;
-mod native_logs;
 mod policy;
 mod runtime;
 mod token_text;

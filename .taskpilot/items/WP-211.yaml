@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-211
+title: whisper.cpp floods stderr
+priority: low
+type: task
+status: done
+created_at: '2026-12-23T13:43:29Z'
+updated_at: '2026-12-23T13:43:42Z'
+parent_id: WP-154
+description: 'Goal: whisper.cpp prints its whole state for every model load and speech detection and buries the app log. DoD: only errors, through the app logger, as for llama.cpp.'

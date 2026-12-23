@@ -98,7 +98,7 @@ impl SharedLlamaBackend {
             .lock()
             .map_err(|_| AppError::Llm("llama.cpp backend init lock is poisoned".into()))?;
         if self.backend.get().is_none() {
-            super::native_logs::install();
+            crate::native_logs::relay_llama();
             let backend = LlamaBackend::init().map_err(|error| AppError::Llm(error.to_string()))?;
             let _ = self.backend.set(backend);
         }

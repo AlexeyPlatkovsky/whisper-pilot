@@ -145,6 +145,7 @@ pub fn load_model(app_support_dir: &Path) -> Result<WhisperContext> {
     let path_str = path
         .to_str()
         .ok_or_else(|| AppError::ModelLoad("model path is not valid UTF-8".into()))?;
+    crate::native_logs::relay_whisper();
     WhisperContext::new_with_params(path_str, params)
         .map_err(|e| AppError::ModelLoad(e.to_string()))
 }
