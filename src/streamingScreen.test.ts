@@ -152,7 +152,7 @@ describe("streamingScreenReducer", () => {
     ]);
 
     expect(liveSessionId(state)).toBeNull();
-    expect(streamingWidgetStatus(state).label).toBe("Ready");
+    expect(streamingWidgetStatus(state).label).toBe("Finished");
   });
 
   it("shows a live meeting that was still being read with its new phrases", () => {
@@ -172,7 +172,7 @@ describe("streamingScreenReducer", () => {
       { type: "workStarted", id: 1, kind: "craft", now: 5 },
       opened(2),
     ]);
-    expect(streamingWidgetStatus(working).label).toBe("Ready");
+    expect(streamingWidgetStatus(working).label).toBe("Finished");
 
     const done = run(
       [{ type: "workDone", id: 1, result: { prettified: "wrong place" } }],

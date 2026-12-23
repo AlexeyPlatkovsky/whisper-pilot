@@ -117,6 +117,9 @@ The header shows the state of the open Transcription:
 | **Creating MFU**     | spinner + live timer; **the whole UI is blocked** (no cancel for MFU)                                                                                                                                                                        |
 | **No model**         | warning that no Whisper model is available                                                                                                                                                                                                   |
 
+A Meeting that is not being captured is **Finished** when it has text and
+**Ready** when it has none, in the header and in the list alike.
+
 ### Center — transcript
 
 - Fills the pane between the list and the MFU panel.

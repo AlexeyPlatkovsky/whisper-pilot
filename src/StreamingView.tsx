@@ -211,7 +211,10 @@ export function StreamingView({
                 );
               return session.id === id
                 ? widget
-                : resolveStreamingRowStatus(session.status);
+                : resolveStreamingRowStatus(
+                    session.status,
+                    (session.duration_ms ?? 0) > 0,
+                  );
             }}
             onOpen={(target) => void screen.open(target)}
             onRename={(item) => setDialog({ kind: "rename", ...item })}

@@ -114,7 +114,8 @@ function widgetState(state: StreamingScreenState): StreamingWidgetState {
   if (work?.id === id)
     return work.kind === "craft" ? "crafting" : "prettifying";
   if (failedIds.craft === id) return "mfu-failed";
-  return failedIds.prettify === id ? "prettify-failed" : "ready";
+  if (failedIds.prettify === id) return "prettify-failed";
+  return state.windows.length > 0 ? "finished" : "ready";
 }
 
 function meetingFrom(session: StreamingSession): OpenMeeting {

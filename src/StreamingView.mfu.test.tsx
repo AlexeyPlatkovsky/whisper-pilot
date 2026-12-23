@@ -341,7 +341,7 @@ describe("StreamingView — mfu", () => {
       ).toBeInTheDocument();
       expect(screen.getByText("Ship M1 by Friday.")).toBeInTheDocument();
       expect(screen.queryByText("Run MFU Craft")).not.toBeInTheDocument();
-      await waitFor(() => expect(status).toHaveTextContent("Ready"));
+      await waitFor(() => expect(status).toHaveTextContent("Finished"));
     });
 
     it("ticks an elapsed timer once per second while Crafting MFU", async () => {
@@ -635,7 +635,7 @@ describe("StreamingView — mfu", () => {
       );
 
       await user.click(await screen.findByText("Design Review"));
-      expect(screen.getByRole("status")).toHaveTextContent("Ready");
+      expect(screen.getByRole("status")).toHaveTextContent("Finished");
 
       await user.click(await screen.findByText("Standup"));
       await waitFor(() =>

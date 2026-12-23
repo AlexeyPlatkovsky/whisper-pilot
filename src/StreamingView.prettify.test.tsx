@@ -291,7 +291,7 @@ describe("StreamingView — prettify", () => {
       });
       await screen.findByRole("button", { name: "Cancel Prettify" });
       expect(container.querySelector(".diff-del")).not.toBeNull();
-      await waitFor(() => expect(status).toHaveTextContent("Ready"));
+      await waitFor(() => expect(status).toHaveTextContent("Finished"));
 
       await user.click(acceptButton);
 
