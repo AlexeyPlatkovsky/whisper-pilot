@@ -540,13 +540,15 @@ export function RecorderView({
 
   async function recover() {
     if (!active) return;
+    const sessionId = active.id;
     setError(null);
     try {
-      const recovered = await recoverRecorderSession(active.id);
-      displaySession(recovered);
+      // Rebuilding the text can take minutes; the user may open another row.
+      const recovered = await recoverRecorderSession(sessionId);
+      if (activeId.current === sessionId) displaySession(recovered);
       upsertSession(recovered);
     } catch (reason) {
-      setError(String(reason));
+      if (activeId.current === sessionId) setError(String(reason));
     }
   }
 
@@ -685,7 +687,11 @@ export function RecorderView({
           effectiveError={effectiveError}
           ownsCapture={ownsCapture}
           polishBusy={polishBusy}
-          editable={!destructiveDisabled && !startPending}
+          editable={
+            active?.status === "completed" &&
+            !destructiveDisabled &&
+            !startPending
+          }
           editingSegmentId={editing?.id ?? null}
           transcriptScrollRef={transcriptScrollRef}
           onScroll={handleTranscriptScroll}

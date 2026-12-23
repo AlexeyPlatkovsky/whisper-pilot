@@ -26,8 +26,10 @@ final CAF into a `.copying` scratch file, renames the complete copy to
 final CAF only after Stop. Launch removes a leftover `.copying` file. Existing segments remain
 visible while recording; new window timestamps start at the prior audio
 duration, and the final quality pass retranscribes only the added audio, so
-earlier rows keep the user's edits. Segment edits are refused while the session
-is live, because its new rows are provisional. A
+earlier rows keep the user's edits. The row stores that resume point as
+`refine_from_sample`; NULL means the whole transcript is final. Segment edits
+are refused until the session is completed, because its new rows are
+provisional. A
 potentially large CAF copy runs on the blocking worker pool rather than a Tauri
 async command executor, so continuing a long note does not stall unrelated IPC.
 A different current microphone sample rate is rejected before capture instead
@@ -35,7 +37,10 @@ of producing a malformed concatenation. Failed startup removes only the new
 partial and restores the completed row and any accepted polish.
 After interruption, the normal Recover action validates and promotes the
 combined partial over the still-safe old final; invalid partial data leaves the
-old final untouched, and a partial shorter than that final is discarded. If failed-start cleanup itself cannot remove the partial,
+old final untouched, and a partial shorter than that final is discarded. Recover
+then runs the quality pass from `refine_from_sample` with the recording's model,
+or the selected one if that is gone. With no usable model the audio is saved and
+the row stays Recoverable for a retry. If failed-start cleanup itself cannot remove the partial,
 the row remains Recoverable rather than claiming the exactly-one-file Completed
 state.
 Shortcut Start has no preselected draft and retains the stricter boundary: no
@@ -52,9 +57,10 @@ and releasing a chunk returns a capacity-checked buffer to the pool. Exhaustion
 stops delivery as an explicit overload instead of allocating on CoreAudio's
 real-time thread. The native-rate CAF writer is the durability boundary and
 never waits for realtime ASR: its derived 16 kHz feed uses non-blocking
-drop-newest delivery when the decoder falls behind. Such preview gaps do not
-make the recording recoverable because the post-stop quality pass rebuilds the
-complete transcript from the preserved master. The CAF writer encodes that
+drop-newest delivery when the decoder falls behind. A decoder that dies does not
+end the recording either. The post-stop quality pass rebuilds the transcript
+from the preserved master, so a capture is Recoverable only when its audio could
+not be finalized or that pass failed after an earlier error. The CAF writer encodes that
 master as signed-16 PCM at the same declared rate. An independent, band-limited adapter derives the 16 kHz
 local-ASR stream. Recorder never mixes microphone and system audio. A change
 to the system default does not migrate an active stream; CPAL interruptions and

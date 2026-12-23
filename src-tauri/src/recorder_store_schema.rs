@@ -17,7 +17,10 @@ CREATE TABLE IF NOT EXISTS recorder_sessions (
     asr_model_id   TEXT NOT NULL DEFAULT 'transcription',
     asr_engine     TEXT NOT NULL DEFAULT 'whisper',
     asr_language   TEXT NOT NULL DEFAULT 'auto',
-    is_draft       INTEGER NOT NULL DEFAULT 0 CHECK (is_draft IN (0, 1))
+    is_draft       INTEGER NOT NULL DEFAULT 0 CHECK (is_draft IN (0, 1)),
+    -- First sample whose text still comes from the live decode; NULL when the
+    -- whole transcript is final.
+    refine_from_sample INTEGER
 );
 CREATE TABLE IF NOT EXISTS recorder_segments (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -55,6 +58,7 @@ pub(super) fn migrate(connection: &Connection) -> Result<()> {
         ("asr_engine", "ALTER TABLE recorder_sessions ADD COLUMN asr_engine TEXT NOT NULL DEFAULT 'whisper'"),
         ("asr_language", "ALTER TABLE recorder_sessions ADD COLUMN asr_language TEXT NOT NULL DEFAULT 'auto'"),
         ("is_draft", "ALTER TABLE recorder_sessions ADD COLUMN is_draft INTEGER NOT NULL DEFAULT 0 CHECK (is_draft IN (0, 1))"),
+        ("refine_from_sample", "ALTER TABLE recorder_sessions ADD COLUMN refine_from_sample INTEGER"),
     ] {
         if !columns.iter().any(|existing| existing == column) {
             connection.execute(sql, []).map_err(store_error)?;

@@ -241,7 +241,8 @@ Recorder retains app-owned CAF audio independently of ordinary transcript
 edits. The metadata row offers compact playback plus a visually distinct
 **Export WAV** file action after completion. During capture and Finalizing those
 controls remain unavailable. An interrupted `.caf.partial` remains visible with
-**Recover** and **Delete**. A
+**Recover** and **Delete**. Recover saves the audio, shows **Finalizing** while it
+rebuilds the missing text, and leaves the earlier text untouched. A
 failed delete remains visible as **Delete failed / Retry**. See ADR-017 for
 ownership and atomic-finalization rules.
 

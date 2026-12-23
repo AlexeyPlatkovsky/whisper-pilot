@@ -226,6 +226,10 @@ impl RecorderAudioWriter {
     }
 }
 
+pub(crate) fn ms_to_samples(ms: u64, sample_rate: u32) -> u64 {
+    ms.saturating_mul(u64::from(sample_rate)) / 1_000
+}
+
 fn write_header(file: &mut File, sample_rate: u32, data_chunk_size: i64) -> Result<()> {
     file.write_all(b"caff")?;
     file.write_all(&1_u16.to_be_bytes())?;

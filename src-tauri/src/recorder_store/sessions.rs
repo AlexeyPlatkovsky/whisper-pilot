@@ -5,7 +5,7 @@ use super::{
     RecorderStatus, RecorderStore,
 };
 use crate::error::{AppError, Result};
-use crate::recorder_audio::{read_caf_metadata, RecorderAudioWriter};
+use crate::recorder_audio::{ms_to_samples, read_caf_metadata, RecorderAudioWriter};
 use rusqlite::params;
 
 impl RecorderStore {
@@ -32,8 +32,8 @@ impl RecorderStore {
         transaction
             .execute(
                 "INSERT INTO recorder_sessions
-                    (title, created_at_ms, updated_at_ms, sample_rate, duration_ms, status, audio_path, asr_model_id, asr_engine, asr_language, is_draft)
-                 VALUES (?1, ?2, ?2, ?3, 0, ?4, '', ?5, ?6, ?7, ?8)",
+                    (title, created_at_ms, updated_at_ms, sample_rate, duration_ms, status, audio_path, asr_model_id, asr_engine, asr_language, is_draft, refine_from_sample)
+                 VALUES (?1, ?2, ?2, ?3, 0, ?4, '', ?5, ?6, ?7, ?8, ?9)",
                 params![
                     session.title,
                     session.created_at_ms,
@@ -43,6 +43,7 @@ impl RecorderStore {
                     session.asr_engine,
                     session.asr_language,
                     is_draft,
+                    (!is_draft).then_some(0),
                 ],
             )
             .map_err(store_error)?;
@@ -75,7 +76,7 @@ impl RecorderStore {
             .execute(
                 "UPDATE recorder_sessions
                  SET status = 'recording', is_draft = 0, sample_rate = ?1,
-                     duration_ms = 0, recovery_reason = NULL
+                     duration_ms = 0, recovery_reason = NULL, refine_from_sample = 0
                  WHERE id = ?2 AND is_draft = 1",
                 params![sample_rate, id],
             )
@@ -86,8 +87,8 @@ impl RecorderStore {
     }
 
     /// Re-open a completed recording for copy-on-write audio continuation.
-    /// Existing transcript rows remain visible until the combined quality
-    /// pass atomically replaces them after Stop.
+    /// Existing transcript rows are final; the quality pass after Stop adds
+    /// only the rows from the resume point on.
     pub fn resume_session(&self, id: RecorderSessionId) -> Result<RecorderSession> {
         let session = self
             .get_session(id)?
@@ -110,13 +111,20 @@ impl RecorderStore {
                 metadata.sample_rate, session.sample_rate
             )));
         }
+        // Rounded through milliseconds like the live rows, so every row the
+        // continuation adds starts at or after the resume point.
+        let rate = metadata.sample_rate;
+        let resume_sample = ms_to_samples(
+            metadata.frames.saturating_mul(1_000) / u64::from(rate),
+            rate,
+        );
         let changed = self
             .connection()?
             .execute(
                 "UPDATE recorder_sessions
-                 SET status = 'recording', recovery_reason = NULL
+                 SET status = 'recording', recovery_reason = NULL, refine_from_sample = ?2
                  WHERE id = ?1 AND status = 'completed' AND is_draft = 0",
-                params![id],
+                params![id, resume_sample],
             )
             .map_err(store_error)?;
         require_changed(changed, "Recorder session", id)?;
@@ -142,7 +150,7 @@ impl RecorderStore {
             .connection()?
             .execute(
                 "UPDATE recorder_sessions
-                 SET status = 'completed', recovery_reason = NULL
+                 SET status = 'completed', recovery_reason = NULL, refine_from_sample = NULL
                  WHERE id = ?1 AND status IN ('recording', 'finalizing') AND is_draft = 0",
                 params![id],
             )
@@ -159,7 +167,7 @@ impl RecorderStore {
             .execute(
                 "UPDATE recorder_sessions
                  SET status = 'completed', is_draft = 1, duration_ms = 0,
-                     recovery_reason = NULL
+                     recovery_reason = NULL, refine_from_sample = NULL
                  WHERE id = ?1 AND status IN ('recording', 'finalizing')",
                 params![id],
             )

@@ -434,9 +434,17 @@ fn interrupted_continuation_recovers_the_combined_partial_over_the_old_final() {
     let reopened = RecorderStore::open(temp.path()).unwrap();
     let recoverable = reopened.get_session(recorder.id).unwrap().unwrap();
     assert_eq!(recoverable.status, RecorderStatus::Recoverable);
-    let recovered = reopened.recover_session(recorder.id).unwrap();
+    let recovering = reopened.begin_recovery(recorder.id).unwrap();
+    assert_eq!(recovering.status, RecorderStatus::Finalizing);
+    assert_eq!(
+        recovering.refine_from_sample,
+        Some(48_000),
+        "only the interrupted part still needs its transcript"
+    );
+    let recovered = reopened.mark_completed(recorder.id).unwrap();
     assert_eq!(recovered.status, RecorderStatus::Completed);
     assert_eq!(recovered.duration_ms, 1_500);
+    assert_eq!(recovered.refine_from_sample, None);
     let combined = read_caf_audio(&recorder.audio_path).unwrap();
     assert_eq!(combined.metadata.frames, 72_000);
     assert_eq!(&combined.samples[..48_000], &[8_192; 48_000]);
@@ -621,10 +629,10 @@ fn active_sessions_cannot_be_deleted_or_recovered() {
     write_partial(&recorder.audio_path, 16_000, &[0.0; 1_600]);
 
     assert!(store.delete_session(recorder.id).is_err());
-    assert!(store.recover_session(recorder.id).is_err());
+    assert!(store.begin_recovery(recorder.id).is_err());
     store.mark_finalizing(recorder.id).unwrap();
     assert!(store.delete_session(recorder.id).is_err());
-    assert!(store.recover_session(recorder.id).is_err());
+    assert!(store.begin_recovery(recorder.id).is_err());
 }
 
 #[test]
@@ -639,7 +647,7 @@ fn recovery_rejects_malformed_and_conflicting_audio_artifacts() {
     )
     .unwrap();
     store.mark_recoverable(malformed.id, "interrupted").unwrap();
-    assert!(store.recover_session(malformed.id).is_err());
+    assert!(store.begin_recovery(malformed.id).is_err());
     assert_eq!(
         store.get_session(malformed.id).unwrap().unwrap().status,
         RecorderStatus::Recoverable
@@ -657,7 +665,7 @@ fn recovery_rejects_malformed_and_conflicting_audio_artifacts() {
     store
         .mark_recoverable(conflict.id, "two artifacts")
         .unwrap();
-    assert!(store.recover_session(conflict.id).is_err());
+    assert!(store.begin_recovery(conflict.id).is_err());
     assert!(RecorderAudioWriter::partial_path_for(&conflict.audio_path).exists());
 }
 
@@ -993,6 +1001,55 @@ fn quality_pass_of_a_continuation_keeps_the_edited_earlier_rows() {
 }
 
 #[test]
+fn a_new_recording_needs_its_whole_transcript_until_the_quality_pass_is_saved() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "New", 10, 48_000);
+    assert_eq!(recorder.refine_from_sample, Some(0));
+    store.mark_finalizing(recorder.id).unwrap();
+
+    store
+        .replace_transcript(
+            recorder.id,
+            0,
+            vec![RecorderTranscriptUpdate::Committed {
+                start_sample: 0,
+                end_sample: 48_000,
+                text: "Final text".into(),
+                language: "en".into(),
+            }],
+        )
+        .unwrap();
+
+    let saved = store.get_session(recorder.id).unwrap().unwrap();
+    assert_eq!(
+        saved.refine_from_sample, None,
+        "a crash after this point must not decode the recording again"
+    );
+}
+
+#[test]
+fn a_failed_continuation_leaves_the_kept_transcript_final() {
+    let temp = TempDir::new().unwrap();
+    let store = RecorderStore::open(temp.path()).unwrap();
+    let recorder = create_recorder(&store, "Failed start", 10, 48_000);
+    let mut initial = RecorderAudioWriter::create(&recorder.audio_path, 48_000).unwrap();
+    initial.append_f32(&[0.25; 48_000]).unwrap();
+    store.mark_finalizing(recorder.id).unwrap();
+    initial.finalize().unwrap();
+    store.mark_completed(recorder.id).unwrap();
+
+    let resumed = store.resume_session(recorder.id).unwrap();
+    assert_eq!(resumed.refine_from_sample, Some(48_000));
+    store
+        .restore_completed_after_failed_resume(recorder.id)
+        .unwrap();
+
+    let restored = store.get_session(recorder.id).unwrap().unwrap();
+    assert_eq!(restored.refine_from_sample, None);
+}
+
+#[test]
 fn quality_pass_rejects_rows_that_reach_into_the_kept_part() {
     let temp = TempDir::new().unwrap();
     let store = RecorderStore::open(temp.path()).unwrap();
@@ -1028,7 +1085,8 @@ fn recovery_keeps_the_original_audio_when_a_continuation_copy_was_cut_short() {
     drop(store);
 
     let reopened = RecorderStore::open(temp.path()).unwrap();
-    let recovered = reopened.recover_session(recorder.id).unwrap();
+    reopened.begin_recovery(recorder.id).unwrap();
+    let recovered = reopened.mark_completed(recorder.id).unwrap();
 
     assert_eq!(recovered.status, RecorderStatus::Completed);
     assert_eq!(recovered.duration_ms, 1_000);

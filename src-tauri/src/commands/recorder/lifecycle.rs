@@ -4,7 +4,7 @@ use super::{
     begin_recorder_capture, emit_error, emit_session, fail_recorder_capture,
     spawn_recorder_pipeline, RecorderDecoderModel, AUDIO_QUEUE_CAPACITY,
 };
-use crate::asr::{self, AsrLanguage, AsrMode, AsrRuntime};
+use crate::asr::{self, AsrLanguage, AsrMode, AsrModelSpec, AsrRuntime};
 use crate::error::{AppError, Result};
 use crate::live_capture::{LiveCapturePhase, LiveCaptureSource};
 use crate::microphone_audio::MicrophoneCaptureSession;
@@ -12,8 +12,45 @@ use crate::recorder_audio::RecorderAudioWriter;
 use crate::recorder_store::{NewRecorderSession, RecorderSessionId, RecorderStore};
 use crate::state::{app_data_dir, now_ms, AppState, LiveCaptureRuntime, RecorderRuntime};
 use crate::streaming_session;
+use std::path::Path;
 use std::sync::mpsc::sync_channel;
 use tauri::Emitter;
+
+pub(super) fn claim_recorder(state: &AppState) -> Result<()> {
+    streaming_session::try_claim_recorder(&state.whisper_busy).map_err(|holder| {
+        AppError::Capture(match holder {
+            streaming_session::WhisperUser::Meeting => {
+                "a file transcription is currently running; wait before using Recorder".into()
+            }
+            streaming_session::WhisperUser::Streaming => {
+                "Meeting is currently capturing; stop it before using Recorder".into()
+            }
+            streaming_session::WhisperUser::Recorder => "Recorder is already running".into(),
+        })
+    })
+}
+
+pub(super) async fn load_decoder_model(
+    state: &AppState,
+    app_support_dir: &Path,
+    spec: &'static AsrModelSpec,
+) -> Result<RecorderDecoderModel> {
+    let app_support_dir = app_support_dir.to_path_buf();
+    match spec.runtime {
+        AsrRuntime::WhisperCpp => state
+            .model(app_support_dir)
+            .await
+            .map(RecorderDecoderModel::Whisper),
+        AsrRuntime::SherpaOnnx => state
+            .gigaam_model(app_support_dir, spec)
+            .await
+            .map(RecorderDecoderModel::GigaAm),
+        AsrRuntime::LlamaCppMtmd => state
+            .qwen_gguf_asr_model(app_support_dir, spec)
+            .await
+            .map(RecorderDecoderModel::QwenGguf),
+    }
+}
 
 pub(crate) async fn start_recorder_impl(
     app: tauri::AppHandle,
@@ -65,31 +102,8 @@ pub(crate) async fn start_recorder_impl(
         .map(|session| store.get_polished(session.id))
         .transpose()?
         .flatten();
-    if let Err(holder) = streaming_session::try_claim_recorder(&state.whisper_busy) {
-        return Err(AppError::Capture(match holder {
-            streaming_session::WhisperUser::Meeting => {
-                "a file transcription is currently running; wait before starting Recorder".into()
-            }
-            streaming_session::WhisperUser::Streaming => {
-                "Meeting is currently capturing; stop it before starting Recorder".into()
-            }
-            streaming_session::WhisperUser::Recorder => "Recorder is already running".into(),
-        }));
-    }
-    let decoder_model = match asr_spec.runtime {
-        AsrRuntime::WhisperCpp => state
-            .model(app_support_dir.clone())
-            .await
-            .map(RecorderDecoderModel::Whisper),
-        AsrRuntime::SherpaOnnx => state
-            .gigaam_model(app_support_dir.clone(), asr_spec)
-            .await
-            .map(RecorderDecoderModel::GigaAm),
-        AsrRuntime::LlamaCppMtmd => state
-            .qwen_gguf_asr_model(app_support_dir.clone(), asr_spec)
-            .await
-            .map(RecorderDecoderModel::QwenGguf),
-    };
+    claim_recorder(state)?;
+    let decoder_model = load_decoder_model(state, &app_support_dir, asr_spec).await;
     let decoder_model = match decoder_model {
         Ok(model) => model,
         Err(error) => {

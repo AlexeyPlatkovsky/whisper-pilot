@@ -1,7 +1,10 @@
-use super::{decoder_exit_failure, recorder_result_error_is_terminal, try_forward_recorder_asr};
+use super::quality_pass::unresolved_failure;
+use super::{decoder_exit_failure, live_decode_error_is_reported, record_audio};
 use crate::commands::recorder_dto::RecorderSessionSummaryDto;
+use crate::error::AppError;
+use crate::microphone_audio::{BandlimitedChunkResampler, ReusableMicrophoneBufferPool};
+use crate::recorder_audio::{read_caf_metadata, RecorderAudioWriter};
 use crate::recorder_store::RecorderStatus;
-use crate::streaming_audio::CapturedAudioChunk;
 use crate::streaming_session::WindowResultKind;
 use std::sync::mpsc::sync_channel;
 
@@ -28,40 +31,69 @@ fn recorder_summary_serializes_draft_state_for_the_renderer() {
 }
 
 #[test]
-fn only_committed_decode_errors_make_recorder_recoverable() {
-    assert!(recorder_result_error_is_terminal(
-        WindowResultKind::Committed
-    ));
-    assert!(!recorder_result_error_is_terminal(WindowResultKind::Gap));
-    assert!(!recorder_result_error_is_terminal(
-        WindowResultKind::Partial
-    ));
+fn only_a_lost_committed_window_is_reported_while_recording() {
+    assert!(live_decode_error_is_reported(WindowResultKind::Committed));
+    assert!(!live_decode_error_is_reported(WindowResultKind::Gap));
+    assert!(!live_decode_error_is_reported(WindowResultKind::Partial));
+}
+
+/// Records one second in ten callbacks and returns the frames in the file.
+fn record_one_second(
+    asr_tx: std::sync::mpsc::SyncSender<crate::streaming_audio::CapturedAudioChunk>,
+) -> u64 {
+    let temp = tempfile::TempDir::new().unwrap();
+    let path = temp.path().join("1.caf");
+    let mut writer = RecorderAudioWriter::create(&path, 48_000).unwrap();
+    let mut pool = ReusableMicrophoneBufferPool::new(1, 4_800, 10).unwrap();
+    let (samples_tx, samples_rx) = sync_channel(10);
+    for _ in 0..10 {
+        samples_tx
+            .send(pool.prepare_from(&[0.25_f32; 4_800]).unwrap())
+            .unwrap();
+    }
+    drop(samples_tx);
+    let resampler = BandlimitedChunkResampler::new(48_000, 16_000).unwrap();
+
+    record_audio(samples_rx, &mut writer, resampler, asr_tx).unwrap();
+
+    let path = writer.finalize().unwrap();
+    read_caf_metadata(&path).unwrap().frames
 }
 
 #[test]
-fn full_realtime_asr_queue_never_blocks_or_fails_audio_persistence() {
-    let (tx, _rx) = sync_channel(1);
-    tx.send(CapturedAudioChunk {
-        start_sample: 0,
-        captured_end_sample: 1,
-        samples: vec![0.1],
-    })
-    .unwrap();
-    let forwarded = try_forward_recorder_asr(
-        &tx,
-        CapturedAudioChunk {
-            start_sample: 1,
-            captured_end_sample: 2,
-            samples: vec![0.2],
-        },
-    )
-    .expect("a full live-ASR queue is a recoverable preview drop");
-    assert!(!forwarded, "the overloaded realtime chunk is dropped");
+fn a_slow_live_decoder_never_blocks_the_recording() {
+    let (asr_tx, _asr_rx) = sync_channel(1);
+
+    assert_eq!(record_one_second(asr_tx), 48_000);
 }
 
 #[test]
-fn decoder_panic_becomes_a_synchronized_recoverable_failure() {
+fn a_dead_live_decoder_does_not_end_the_recording() {
+    let (asr_tx, asr_rx) = sync_channel(1);
+    drop(asr_rx);
+
+    assert_eq!(record_one_second(asr_tx), 48_000);
+}
+
+#[test]
+fn a_finished_quality_pass_settles_an_earlier_failure() {
+    let failure = || Some("the live decoder stopped".to_string());
+
+    assert_eq!(unresolved_failure(failure(), &Ok(())), None);
+    assert_eq!(
+        unresolved_failure(failure(), &Err(AppError::Transcribe("no model".into()))),
+        failure()
+    );
+    assert_eq!(
+        unresolved_failure(None, &Err(AppError::Transcribe("no model".into()))),
+        None,
+        "the live text of a clean recording is usable without the quality pass"
+    );
+}
+
+#[test]
+fn a_decoder_panic_is_reported() {
     let outcome = std::panic::catch_unwind(|| panic!("decoder failure"));
-    let message = decoder_exit_failure(&outcome).expect("panic must be terminal");
-    assert!(message.contains("audio was preserved for recovery"));
+    let message = decoder_exit_failure(&outcome).expect("a panic must be reported");
+    assert!(message.contains("recording continues"));
 }

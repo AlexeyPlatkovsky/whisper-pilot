@@ -8,7 +8,7 @@ use crate::error::{AppError, Result};
 use crate::microphone_permission::{self, MicrophonePermissionStatus};
 use crate::recorder_audio::export_caf_to_wav;
 use crate::recorder_store::{
-    NewRecorderSession, RecorderSegment, RecorderSessionId, RecorderStore,
+    NewRecorderSession, RecorderSegment, RecorderSessionId, RecorderStatus, RecorderStore,
 };
 use crate::state::{app_data_dir, now_ms};
 #[cfg(target_os = "macos")]
@@ -134,9 +134,16 @@ pub(crate) fn update_recorder_segment(
     segment_id: i64,
     text: String,
 ) -> Result<RecorderSegment> {
-    // Live rows are provisional: the quality pass replaces them after Stop.
-    ensure_recorder_session_is_not_live(&app, session_id)?;
     let store = RecorderStore::open_runtime(&app_data_dir(&app)?)?;
+    // Until then the rows are provisional: the quality pass replaces them.
+    let completed = store
+        .get_session(session_id)?
+        .is_some_and(|session| session.status == RecorderStatus::Completed);
+    if !completed {
+        return Err(AppError::Store(format!(
+            "Recorder session {session_id} can only be edited once it is completed"
+        )));
+    }
     store.update_segment_text(session_id, segment_id, &text)?;
     store
         .get_segment(session_id, segment_id)?
@@ -144,15 +151,22 @@ pub(crate) fn update_recorder_segment(
 }
 
 #[tauri::command]
-pub(crate) fn recover_recorder_session(
+pub(crate) async fn recover_recorder_session(
     app: tauri::AppHandle,
+    #[cfg(target_os = "macos")] state: tauri::State<'_, crate::state::AppState>,
     id: RecorderSessionId,
 ) -> Result<RecorderSessionDto> {
     ensure_recorder_session_is_not_live(&app, id)?;
-    let app_support_dir = app_data_dir(&app)?;
-    let store = RecorderStore::open_runtime(&app_support_dir)?;
-    store.recover_session(id)?;
-    open_dto(&app_support_dir, id)
+    #[cfg(target_os = "macos")]
+    return super::quality_pass::recover_recorder_impl(app, &state, id).await;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let app_support_dir = app_data_dir(&app)?;
+        let store = RecorderStore::open_runtime(&app_support_dir)?;
+        store.begin_recovery(id)?;
+        store.mark_completed(id)?;
+        open_dto(&app_support_dir, id)
+    }
 }
 
 #[tauri::command]

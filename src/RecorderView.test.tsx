@@ -476,6 +476,30 @@ describe("Recorder mode", () => {
     expect(screen.getByRole("button", { name: "Recover" })).toBeEnabled();
   });
 
+  it("keeps another opened recording on screen while one is being recovered", async () => {
+    const recoverable = { ...SESSION, status: "recoverable" as const };
+    const recovery = deferred<RecorderSession>();
+    vi.mocked(ipc.listRecorderSessions).mockResolvedValue([
+      recoverable,
+      SECOND_SESSION,
+    ]);
+    vi.mocked(ipc.openRecorderSession).mockImplementation(async (id) =>
+      id === SECOND_SESSION.id ? SECOND_SESSION : recoverable,
+    );
+    vi.mocked(ipc.recoverRecorderSession).mockReturnValue(recovery.promise);
+    const user = userEvent.setup();
+    renderRecorder();
+    await user.click(await screen.findByRole("button", { name: "Recover" }));
+    expect(screen.queryByText(/Editable/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Open Second note" }));
+    await screen.findByText("Second phrase");
+
+    await act(async () => recovery.resolve(SESSION));
+
+    expect(screen.getByText("Second phrase")).toBeInTheDocument();
+    expect(screen.queryByText("Committed phrase")).toBeNull();
+  });
+
   it("guards Recorder Start synchronously while permission preflight is pending", async () => {
     let resolvePermission!: (value: ipc.MicrophonePermissionStatus) => void;
     vi.mocked(ipc.getMicrophonePermissionStatus).mockImplementationOnce(

@@ -96,6 +96,9 @@ pub struct RecorderSession {
     pub asr_model_id: String,
     pub asr_engine: String,
     pub asr_language: String,
+    /// First sample whose text still comes from the live decode; `None` when
+    /// the whole transcript is final.
+    pub refine_from_sample: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -342,6 +345,12 @@ impl RecorderStore {
                 )
                 .map_err(store_error)?;
         }
+        transaction
+            .execute(
+                "UPDATE recorder_sessions SET refine_from_sample = NULL WHERE id = ?1",
+                params![session_id],
+            )
+            .map_err(store_error)?;
         transaction.commit().map_err(store_error)
     }
 
@@ -448,6 +457,7 @@ impl RecorderStore {
             .execute(
                 "UPDATE recorder_sessions
                  SET status = 'completed', recovery_reason = NULL, duration_ms = ?1,
+                     refine_from_sample = NULL,
                      updated_at_ms = MAX(updated_at_ms, created_at_ms + ?1)
                  WHERE id = ?2",
                 params![duration_ms, id],
@@ -457,7 +467,10 @@ impl RecorderStore {
             .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))
     }
 
-    pub fn recover_session(&self, id: RecorderSessionId) -> Result<RecorderSession> {
+    /// Promote the audio of an interrupted capture and move the session to
+    /// Finalizing. The caller rebuilds the text from `refine_from_sample` and
+    /// then marks it completed; a crash in between makes it recoverable again.
+    pub fn begin_recovery(&self, id: RecorderSessionId) -> Result<RecorderSession> {
         let session = self
             .get_session(id)?
             .ok_or_else(|| AppError::Store(format!("Recorder session {id} was not found")))?;
@@ -490,7 +503,7 @@ impl RecorderStore {
             }
             (true, false) => {}
         }
-        self.mark_completed(id)
+        self.mark_finalizing(id)
     }
 
     pub fn mark_recoverable(&self, id: RecorderSessionId, reason: &str) -> Result<RecorderSession> {
@@ -672,9 +685,9 @@ impl RecorderStore {
 }
 
 const SESSION_SELECT_BASE: &str =
-    "SELECT id, title, created_at_ms, updated_at_ms, sample_rate, duration_ms, status, audio_path, recovery_reason, asr_model_id, asr_engine, asr_language, is_draft FROM recorder_sessions";
+    "SELECT id, title, created_at_ms, updated_at_ms, sample_rate, duration_ms, status, audio_path, recovery_reason, asr_model_id, asr_engine, asr_language, is_draft, refine_from_sample FROM recorder_sessions";
 const SESSION_SELECT_BY_ID: &str =
-    "SELECT id, title, created_at_ms, updated_at_ms, sample_rate, duration_ms, status, audio_path, recovery_reason, asr_model_id, asr_engine, asr_language, is_draft FROM recorder_sessions WHERE id = ?1";
+    "SELECT id, title, created_at_ms, updated_at_ms, sample_rate, duration_ms, status, audio_path, recovery_reason, asr_model_id, asr_engine, asr_language, is_draft, refine_from_sample FROM recorder_sessions WHERE id = ?1";
 
 fn session_from_row(row: &Row<'_>) -> rusqlite::Result<RecorderSession> {
     let status: String = row.get(6)?;
@@ -692,6 +705,7 @@ fn session_from_row(row: &Row<'_>) -> rusqlite::Result<RecorderSession> {
         asr_model_id: row.get(9)?,
         asr_engine: row.get(10)?,
         asr_language: row.get(11)?,
+        refine_from_sample: row.get(13)?,
     })
 }
 

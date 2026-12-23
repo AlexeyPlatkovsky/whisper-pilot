@@ -89,7 +89,7 @@ pub(super) fn clear_recording(store: &RecorderStore, session_id: RecorderSession
             .execute(
                 "UPDATE recorder_sessions
                  SET status = 'completed', is_draft = 1, duration_ms = 0,
-                     recovery_reason = NULL
+                     recovery_reason = NULL, refine_from_sample = NULL
                  WHERE id = ?1",
                 params![session_id],
             )
