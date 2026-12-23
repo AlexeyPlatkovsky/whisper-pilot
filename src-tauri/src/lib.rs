@@ -59,7 +59,11 @@ pub fn run() {
             commands::streaming::streaming_lifecycle::reconcile_interrupted_meetings(app.handle());
             #[cfg(target_os = "macos")]
             {
-                commands::recorder::setup_recorder(app)?;
+                if let Err(error) = commands::recorder::setup_recorder(app) {
+                    // Transcription and Meeting work without it; opening
+                    // Recorder shows the storage error itself.
+                    log::error!("Recorder is unavailable: {error}");
+                }
                 if let Err(error) = commands::bubble::setup_bubble(app) {
                     // The bubble is an optional recovery surface. A failure to
                     // create it must leave the primary application usable;

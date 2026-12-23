@@ -5380,7 +5380,7 @@ dependencies = [
 
 [[package]]
 name = "whisper-pilot"
-version = "1.23.11"
+version = "1.23.12"
 dependencies = [
  "alloc-no-stdlib",
  "alloc-stdlib",

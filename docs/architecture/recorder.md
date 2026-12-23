@@ -43,6 +43,8 @@ or the selected one if that is gone. With no usable model the audio is saved and
 the row stays Recoverable for a retry. If failed-start cleanup itself cannot remove the partial,
 the row remains Recoverable rather than claiming the exactly-one-file Completed
 state.
+A failed Recorder setup at launch is logged and the app starts without it;
+Transcription and Meeting do not depend on it.
 Shortcut Start has no preselected draft and retains the stricter boundary: no
 row or audio exists until preflight succeeds. A typed AVFoundation adapter exposes `not_determined`,
 `denied`, `restricted`, `authorized`, and `unavailable` over IPC. Its status
