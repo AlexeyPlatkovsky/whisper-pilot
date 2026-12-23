@@ -5,7 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use tempfile::TempDir;
 use whisperpilot_lib::recorder_audio::{
-    export_caf_to_wav, read_caf_audio, read_caf_metadata, RecorderAudioWriter,
+    export_caf_to_wav, read_caf_metadata, read_caf_samples, RecorderAudioWriter,
 };
 use whisperpilot_lib::recorder_store::{
     NewRecorderSession, RecorderStatus, RecorderStore, RecorderTranscriptUpdate,
@@ -14,6 +14,16 @@ use whisperpilot_lib::store::{NewMeeting, Store};
 use whisperpilot_lib::streaming_store::{NewStreamingSession, StreamingStore};
 
 const DATABASE_FILE_NAME: &str = "whisperpilot.sqlite3";
+
+fn read_pcm16(path: &Path) -> Vec<i16> {
+    let mut pcm = Vec::new();
+    read_caf_samples(path, 0, |block| {
+        pcm.extend(block.iter().map(|sample| (sample * 32_768.0) as i16));
+        Ok(())
+    })
+    .unwrap();
+    pcm
+}
 
 fn clear_quarantine_path(path: &Path) -> std::path::PathBuf {
     let mut quarantine = path.as_os_str().to_os_string();
@@ -340,14 +350,14 @@ fn native_rate_pcm16_caf_checkpoints_finalizes_and_exports_wav() {
 
     let metadata = read_caf_metadata(&final_path).unwrap();
     assert_eq!(metadata.frames, samples.len() as u64);
+    assert_eq!(metadata.sample_rate, sample_rate);
+    assert_eq!(metadata.channels, 1);
+    assert_eq!(metadata.bits_per_sample, 16);
 
-    let audio = read_caf_audio(&final_path).unwrap();
-    assert_eq!(audio.metadata.sample_rate, sample_rate);
-    assert_eq!(audio.metadata.channels, 1);
-    assert_eq!(audio.metadata.bits_per_sample, 16);
-    assert_eq!(audio.metadata.frames, samples.len() as u64);
+    let audio = read_pcm16(&final_path);
+    assert_eq!(audio.len(), samples.len());
     assert_eq!(
-        &audio.samples[..7],
+        &audio[..7],
         &[i16::MIN, i16::MIN, -16_384, 0, 16_384, i16::MAX, i16::MAX]
     );
 
@@ -406,10 +416,10 @@ fn continued_audio_drives_duration_and_quality_reads_from_the_combined_timeline(
     store.mark_finalizing(recorder.id).unwrap();
     let completed = store.mark_completed(recorder.id).unwrap();
 
-    let quality_input = read_caf_audio(&recorder.audio_path).unwrap();
-    assert_eq!(quality_input.metadata.frames, 72_000);
-    assert_eq!(&quality_input.samples[..48_000], &[8_192; 48_000]);
-    assert_eq!(&quality_input.samples[48_000..], &[-8_192; 24_000]);
+    let quality_input = read_pcm16(&recorder.audio_path);
+    assert_eq!(quality_input.len(), 72_000);
+    assert_eq!(&quality_input[..48_000], &[8_192; 48_000]);
+    assert_eq!(&quality_input[48_000..], &[-8_192; 24_000]);
     assert_eq!(completed.duration_ms, 1_500);
 }
 
@@ -445,10 +455,10 @@ fn interrupted_continuation_recovers_the_combined_partial_over_the_old_final() {
     assert_eq!(recovered.status, RecorderStatus::Completed);
     assert_eq!(recovered.duration_ms, 1_500);
     assert_eq!(recovered.refine_from_sample, None);
-    let combined = read_caf_audio(&recorder.audio_path).unwrap();
-    assert_eq!(combined.metadata.frames, 72_000);
-    assert_eq!(&combined.samples[..48_000], &[8_192; 48_000]);
-    assert_eq!(&combined.samples[48_000..], &[-8_192; 24_000]);
+    let combined = read_pcm16(&recorder.audio_path);
+    assert_eq!(combined.len(), 72_000);
+    assert_eq!(&combined[..48_000], &[8_192; 48_000]);
+    assert_eq!(&combined[48_000..], &[-8_192; 24_000]);
 }
 
 #[test]
@@ -514,10 +524,7 @@ fn database_completion_is_rejected_until_audio_is_closed_and_renamed() {
     );
     assert_eq!(reopened.list_segments(recorder.id).unwrap()[0].id, tail.id);
     assert_eq!(
-        read_caf_audio(&recorder.audio_path)
-            .unwrap()
-            .metadata
-            .sample_rate,
+        read_caf_metadata(&recorder.audio_path).unwrap().sample_rate,
         48_000
     );
 }
@@ -1090,8 +1097,8 @@ fn recovery_keeps_the_original_audio_when_a_continuation_copy_was_cut_short() {
 
     assert_eq!(recovered.status, RecorderStatus::Completed);
     assert_eq!(recovered.duration_ms, 1_000);
-    let audio = read_caf_audio(&recorder.audio_path).unwrap();
-    assert_eq!(audio.metadata.frames, 48_000);
+    let metadata = read_caf_metadata(&recorder.audio_path).unwrap();
+    assert_eq!(metadata.frames, 48_000);
     assert!(!RecorderAudioWriter::partial_path_for(&recorder.audio_path).exists());
 }
 

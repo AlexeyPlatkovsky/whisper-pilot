@@ -4,8 +4,8 @@ use super::lifecycle::{claim_recorder, load_decoder_model};
 use super::{emit_error, emit_session, open_dto, RecorderDecoderModel, RecorderSessionDto};
 use crate::asr::{self, AsrLanguage, AsrMode};
 use crate::error::{AppError, Result};
-use crate::microphone_audio::BandlimitedChunkResampler;
-use crate::recorder_audio::{ms_to_samples, read_caf_audio};
+use crate::microphone_audio::{BandlimitedChunkResampler, MicrophoneAudioError};
+use crate::recorder_audio::{ms_to_samples, read_caf_metadata, read_caf_samples};
 use crate::recorder_store::{
     RecorderSession, RecorderSessionId, RecorderStore, RecorderTranscriptUpdate,
 };
@@ -29,30 +29,10 @@ pub(super) fn refine_recorder_transcript(
     let Some(from_sample) = session.refine_from_sample else {
         return Ok(());
     };
-    let audio = read_caf_audio(&session.audio_path)?;
-    let native_samples = audio
-        .samples
-        .get(from_sample as usize..)
-        .unwrap_or_default()
-        .iter()
-        .map(|sample| f32::from(*sample) / 32_768.0)
-        .collect::<Vec<_>>();
-    if native_samples.is_empty() {
+    let samples = read_for_asr(&session.audio_path, from_sample)?;
+    if samples.is_empty() {
         return Ok(());
     }
-    let mut resampler =
-        BandlimitedChunkResampler::new(audio.metadata.sample_rate, crate::audio::SAMPLE_RATE)
-            .map_err(|error| AppError::Audio(error.to_string()))?;
-    let mut samples = resampler
-        .push_f32(&native_samples)
-        .map_err(|error| AppError::Audio(error.to_string()))?
-        .samples;
-    samples.extend(
-        resampler
-            .finish()
-            .map_err(|error| AppError::Audio(error.to_string()))?
-            .samples,
-    );
 
     let transcription = match model {
         RecorderDecoderModel::Whisper(ctx) => crate::transcribe::transcribe(ctx, &samples)?,
@@ -66,7 +46,7 @@ pub(super) fn refine_recorder_transcript(
         return Ok(());
     }
 
-    let frame_count = audio.metadata.frames;
+    let frame_count = read_caf_metadata(&session.audio_path)?.frames;
     let to_sample = |ms| {
         ms_to_samples(ms, session.sample_rate)
             .saturating_add(from_sample)
@@ -87,6 +67,25 @@ pub(super) fn refine_recorder_transcript(
         from_sample,
         updates,
     )
+}
+
+/// The 16 kHz copy for the decoder. The native-rate audio is read in blocks, so
+/// this copy, 230 MB per hour, is all that stays in memory.
+fn read_for_asr(audio_path: &Path, from_sample: u64) -> Result<Vec<f32>> {
+    let audio_error = |error: MicrophoneAudioError| AppError::Audio(error.to_string());
+    let metadata = read_caf_metadata(audio_path)?;
+    let asr_rate = crate::audio::SAMPLE_RATE;
+    let mut resampler =
+        BandlimitedChunkResampler::new(metadata.sample_rate, asr_rate).map_err(audio_error)?;
+    let frames = metadata.frames.saturating_sub(from_sample);
+    let expected = frames * u64::from(asr_rate) / u64::from(metadata.sample_rate);
+    let mut samples = Vec::with_capacity(expected as usize + 1);
+    read_caf_samples(audio_path, from_sample, |block| {
+        samples.extend(resampler.push_f32(block).map_err(audio_error)?.samples);
+        Ok(())
+    })?;
+    samples.extend(resampler.finish().map_err(audio_error)?.samples);
+    Ok(samples)
 }
 
 /// Save the audio of an interrupted recording and rebuild its missing text.

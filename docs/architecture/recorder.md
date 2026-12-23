@@ -107,7 +107,8 @@ An observable `finalizing` session state sits between capture and completion.
 It retains live-source ownership while meaningful tail audio is transcribed,
 the `.caf.partial` file is flushed, synced and closed, the file is atomically
 renamed to `.caf`, and the saved native-rate audio of this capture is decoded
-once more with the selected model's quality path. That second pass atomically
+once more with the selected model's quality path. It reads the file in blocks and
+keeps only the 16 kHz copy in memory. That second pass atomically
 replaces the provisional live segments; if it fails, the live transcript remains usable and
 the finalized audio still completes. The database row then becomes completed. The writer checkpoints
 with at most one second of PCM not yet durable. Startup reconciliation preserves

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 const CAF_HEADER_LEN: u64 = 68;
 const DATA_CHUNK_SIZE_OFFSET: u64 = 56;
 const PCM_BYTES_PER_SAMPLE: u64 = 2;
+const READ_BLOCK_SAMPLES: usize = 48_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecorderAudioMetadata {
@@ -20,12 +21,6 @@ pub struct RecorderAudioMetadata {
     pub channels: u16,
     pub bits_per_sample: u16,
     pub frames: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecorderAudio {
-    pub metadata: RecorderAudioMetadata,
-    pub samples: Vec<i16>,
 }
 
 pub struct RecorderAudioWriter {
@@ -249,16 +244,38 @@ fn write_header(file: &mut File, sample_rate: u32, data_chunk_size: i64) -> Resu
     Ok(())
 }
 
-pub fn read_caf_audio(path: &Path) -> Result<RecorderAudio> {
+/// Hand over the samples from `from_sample` on, about a second at a time, so
+/// an hour-long recording never has to fit in memory.
+pub fn read_caf_samples(
+    path: &Path,
+    from_sample: u64,
+    mut handle: impl FnMut(&[f32]) -> Result<()>,
+) -> Result<()> {
     let mut file = File::open(path)?;
-    let (metadata, pcm_bytes) = inspect_caf(&mut file, false)?;
-    let mut bytes = vec![0_u8; pcm_bytes as usize];
-    file.read_exact(&mut bytes)?;
-    let samples = bytes
-        .chunks_exact(2)
-        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
-        .collect::<Vec<_>>();
-    Ok(RecorderAudio { metadata, samples })
+    let (metadata, _) = inspect_caf(&mut file, false)?;
+    let mut remaining = metadata.frames.saturating_sub(from_sample);
+    if remaining == 0 {
+        return Ok(());
+    }
+    file.seek(SeekFrom::Start(
+        CAF_HEADER_LEN + from_sample * PCM_BYTES_PER_SAMPLE,
+    ))?;
+    let mut bytes = vec![0_u8; READ_BLOCK_SAMPLES * PCM_BYTES_PER_SAMPLE as usize];
+    let mut samples = Vec::with_capacity(READ_BLOCK_SAMPLES);
+    while remaining > 0 {
+        let take = remaining.min(READ_BLOCK_SAMPLES as u64) as usize;
+        let block = &mut bytes[..take * PCM_BYTES_PER_SAMPLE as usize];
+        file.read_exact(block)?;
+        samples.clear();
+        samples.extend(
+            block
+                .chunks_exact(2)
+                .map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_768.0),
+        );
+        handle(&samples)?;
+        remaining -= take as u64;
+    }
+    Ok(())
 }
 
 pub fn read_caf_metadata(path: &Path) -> Result<RecorderAudioMetadata> {
@@ -405,10 +422,39 @@ pub fn finalize_partial_caf(final_path: &Path) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{read_caf_audio, RecorderAudioWriter};
+    use super::{read_caf_metadata, read_caf_samples, RecorderAudioWriter, READ_BLOCK_SAMPLES};
     use std::fs;
     use std::path::Path;
     use tempfile::TempDir;
+
+    fn samples_from(path: &Path, from_sample: u64) -> Vec<f32> {
+        let mut samples = Vec::new();
+        read_caf_samples(path, from_sample, |block| {
+            samples.extend_from_slice(block);
+            Ok(())
+        })
+        .unwrap();
+        samples
+    }
+
+    #[test]
+    fn reading_starts_at_the_requested_sample_and_crosses_block_borders() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("blocks.caf");
+        let written = (0..READ_BLOCK_SAMPLES as u32 * 2 + 7)
+            .map(|index| (index % 1_000) as f32 / 1_024.0)
+            .collect::<Vec<_>>();
+        completed_caf(&path, 48_000, &written);
+
+        assert_eq!(samples_from(&path, 0), written);
+        assert_eq!(samples_from(&path, 5), written[5..]);
+        assert_eq!(
+            samples_from(&path, READ_BLOCK_SAMPLES as u64 + 1),
+            written[READ_BLOCK_SAMPLES + 1..]
+        );
+        assert!(samples_from(&path, written.len() as u64).is_empty());
+        assert!(samples_from(&path, u64::MAX).is_empty());
+    }
 
     fn completed_caf(path: &Path, sample_rate: u32, samples: &[f32]) {
         let mut writer = RecorderAudioWriter::create(path, sample_rate).unwrap();
@@ -427,14 +473,14 @@ mod tests {
         writer.append_f32(&[-0.25; 2_400]).unwrap();
 
         assert_eq!(fs::read(&final_path).unwrap(), original_bytes);
-        assert_eq!(read_caf_audio(&final_path).unwrap().samples.len(), 4_800);
+        assert_eq!(samples_from(&final_path, 0).len(), 4_800);
 
         writer.finalize().unwrap();
 
-        let combined = read_caf_audio(&final_path).unwrap();
-        assert_eq!(combined.metadata.frames, 7_200);
-        assert_eq!(&combined.samples[..4_800], &[8_192; 4_800]);
-        assert_eq!(&combined.samples[4_800..], &[-8_192; 2_400]);
+        assert_eq!(read_caf_metadata(&final_path).unwrap().frames, 7_200);
+        let combined = samples_from(&final_path, 0);
+        assert_eq!(&combined[..4_800], &[0.25; 4_800]);
+        assert_eq!(&combined[4_800..], &[-0.25; 2_400]);
         assert!(!RecorderAudioWriter::partial_path_for(&final_path).exists());
     }
 
@@ -464,6 +510,6 @@ mod tests {
         assert!(writer.append_f32(&[-0.5; 480]).is_err());
 
         assert_eq!(fs::read(&final_path).unwrap(), original_bytes);
-        assert_eq!(read_caf_audio(&final_path).unwrap().samples, &[16_384; 480]);
+        assert_eq!(samples_from(&final_path, 0), [0.5; 480]);
     }
 }

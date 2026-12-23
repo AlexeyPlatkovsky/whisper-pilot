@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-159
+title: The Recorder quality pass holds the whole recording several times
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T11:02:56Z'
+updated_at: '2026-12-23T11:14:33Z'
+parent_id: WP-154
+description: 'Goal: read the CAF in blocks through the resampler, so peak memory is the 16 kHz audio alone. DoD: a test shows block reading equals whole-file reading, also from a resume point.'
