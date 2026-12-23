@@ -53,3 +53,7 @@ mod tests;
 #[cfg(test)]
 #[path = "llm/prettify_filler_metal.rs"]
 mod prettify_filler_metal;
+
+#[cfg(test)]
+#[path = "llm/long_text_metal.rs"]
+mod long_text_metal;

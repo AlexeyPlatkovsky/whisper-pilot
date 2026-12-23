@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-164
+title: MFU of a long meeting is refused
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T11:14:37Z'
+updated_at: '2026-12-23T11:22:34Z'
+parent_id: WP-154
+description: 'Goal: a transcript above the context budget is summarized in parts that are then merged into one MFU. DoD: unit tests for the split and merge path with a fake model, a real-model check on a long text; docs match.'

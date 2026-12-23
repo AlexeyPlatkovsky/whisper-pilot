@@ -318,7 +318,7 @@ fn parse_notes_strips_think_without_closing_tag() {
 #[test]
 fn build_prompt_includes_transcript() {
     let transcript = "Alex: Hello\nSam: Hi there";
-    let prompt = build_prompt(transcript);
+    let prompt = build_mfu_prompt(transcript, false, MfuSource::Transcript);
     assert!(prompt.contains("Alex: Hello"));
     assert!(prompt.contains("meeting mfu assistant"));
     assert!(prompt.ends_with(ASSISTANT_PREFILL));
@@ -341,23 +341,25 @@ fn parse_notes_handles_full_json_when_model_regenerates_opening() {
 
 #[test]
 fn build_prompt_uses_english_for_ascii_transcript() {
-    let prompt = build_prompt("Hello, let us talk about Q3 roadmap.");
+    let prompt = build_mfu_prompt(
+        "Hello, let us talk about Q3 roadmap.",
+        false,
+        MfuSource::Transcript,
+    );
     assert!(prompt.contains("meeting mfu assistant"));
     assert!(!prompt.contains("ассистент"));
 }
 
 #[test]
 fn build_prompt_uses_russian_for_cyrillic_transcript() {
-    let prompt = build_prompt("Алексей: Привет\nИван: Здравствуйте");
+    let prompt = build_mfu_prompt(
+        "Алексей: Привет\nИван: Здравствуйте",
+        true,
+        MfuSource::Transcript,
+    );
     assert!(prompt.contains("ассистент"));
     assert!(prompt.contains("ПРАВИЛА"));
     assert!(!prompt.contains("meeting mfu assistant"));
-}
-
-#[test]
-fn build_prompt_detects_cyrillic_even_when_mostly_ascii() {
-    let prompt = build_prompt("We should обсуждать the budget.");
-    assert!(prompt.contains("ассистент"));
 }
 
 #[test]
@@ -1009,4 +1011,61 @@ fn prettify_fails_when_no_part_could_be_cleaned() {
     .unwrap_err();
 
     assert!(error.to_string().contains("no LLM model selected"));
+}
+
+const EMPTY_MFU: &str =
+    r#"{"summary":"part","decisions":"","action_items":"","open_questions":"","participants":""}"#;
+
+#[test]
+fn an_mfu_prompt_uses_russian_for_a_mixed_transcript() {
+    let mut prompts = Vec::new();
+    generate_mfu_with_inference("We should обсуждать the budget.", |prompt| {
+        prompts.push(prompt.to_string());
+        Ok(EMPTY_MFU.into())
+    })
+    .unwrap();
+
+    assert_eq!(prompts.len(), 1);
+    assert!(prompts[0].contains("ассистент для создания заметок"));
+}
+
+#[test]
+fn a_long_meeting_is_summarized_in_parts_and_merged_in_one_language() {
+    let transcript = format!(
+        "{}Итоги обсудим завтра.",
+        "We talked about the budget. ".repeat(1_800)
+    );
+    let mut prompts = Vec::new();
+
+    let mfu = generate_mfu_with_inference(&transcript, |prompt| {
+        prompts.push(prompt.to_string());
+        Ok(if prompt.contains("Notes:\n") {
+            EMPTY_MFU.replace("\"part\"", "\"whole\"")
+        } else {
+            EMPTY_MFU.replace("\"part\"", &format!("\"part {}\"", prompts.len()))
+        })
+    })
+    .expect("a long transcript is not refused");
+
+    assert_eq!(mfu.summary, "whole");
+    let (merge, parts) = prompts.split_last().unwrap();
+    assert_eq!(parts.len(), 3);
+    assert!(merge.contains("Part 1\nSummary: part 1"));
+    assert!(merge.contains("Part 3\nSummary: part 3"));
+    assert!(prompts
+        .iter()
+        .all(|prompt| prompt.contains("ассистент для создания заметок")));
+}
+
+#[test]
+fn an_mfu_never_skips_a_part_it_could_not_summarize() {
+    let transcript = "We talked about the budget. ".repeat(1_800);
+    let mut calls = 0;
+
+    let result = generate_mfu_with_inference(&transcript, |_| {
+        calls += 1;
+        Ok(if calls == 2 { "not json" } else { EMPTY_MFU }.into())
+    });
+
+    assert!(result.is_err());
 }

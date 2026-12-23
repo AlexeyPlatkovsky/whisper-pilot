@@ -8,7 +8,10 @@ Prettify, and Live Translation.
 llama.cpp running the selected quantized local text model on Metal generates
 **structured MFU** from a transcript: summary, key decisions, action items, open
 questions, participants — in Russian or English depending on which the
-transcript itself is in (Cyrillic-character detection in `llm::build_prompt`).
+transcript itself is in (Cyrillic-character detection over the whole text).
+A transcript above 24,000 characters is summarized in parts, and the notes on
+those parts are merged by the same model in the same language. A part that cannot
+be summarized fails the job, so an MFU never skips a stretch of the meeting.
 `llm::generate_mfu` returns a domain-agnostic `GeneratedNotes` (no id field);
 each caller attaches its own id before persisting. For Transcription, generation is
 manual (the **Create MFU** button, enabled only after transcription finishes)

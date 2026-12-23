@@ -26,16 +26,21 @@ pub struct GeneratedMfu {
 
 pub(crate) const ASSISTANT_PREFILL: &str = "{\"summary\":\"";
 
-pub(crate) fn build_prompt(transcript: &str) -> String {
-    let is_russian = transcript
-        .chars()
-        .any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
+/// What an MFU is made from: the words of a meeting, or the MFUs of its parts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MfuSource {
+    Transcript,
+    PartNotes,
+}
 
-    let (system_ru, user_ru) = if is_russian {
+pub(crate) fn build_mfu_prompt(text: &str, russian: bool, source: MfuSource) -> String {
+    let (role, rules, user) = if russian {
         (
-            "Ты — ассистент для создания заметок о встречах. Заполни JSON-шаблон кратким содержанием из расшифровки.\n\
-\n\
-ПРАВИЛА:\n\
+            match source {
+                MfuSource::Transcript => "Ты — ассистент для создания заметок о встречах. Заполни JSON-шаблон кратким содержанием из расшифровки.",
+                MfuSource::PartNotes => "Ты — ассистент для создания заметок о встречах. Ниже заметки о частях одной встречи, по порядку. Объедини их в один JSON-шаблон: убери повторы и не оставляй открытыми вопросы, которые решили позже.",
+            },
+            "\
 - summary: 2-3 предложения о ключевых темах обсуждения.\n\
 - decisions: 2-3 предложения с принятыми решениями.\n\
 - action_items: 2-3 предложения с дальнейшими шагами.\n\
@@ -48,9 +53,11 @@ pub(crate) fn build_prompt(transcript: &str) -> String {
         )
     } else {
         (
-            "You are a meeting mfu assistant. Fill in the JSON template below with concise mfu from the transcript.\n\
-\n\
-RULES:\n\
+            match source {
+                MfuSource::Transcript => "You are a meeting mfu assistant. Fill in the JSON template below with concise mfu from the transcript.",
+                MfuSource::PartNotes => "You are a meeting mfu assistant. Below are notes on the parts of one meeting, in order. Merge them into one JSON template: remove repetition and do not keep questions open that were settled later.",
+            },
+            "\
 - summary: 2-3 sentences covering the key topics discussed.\n\
 - decisions: 2-3 sentences listing conclusions reached.\n\
 - action_items: 2-3 sentences with next steps.\n\
@@ -62,13 +69,18 @@ RULES:\n\
             "Fill the JSON template.",
         )
     };
+    let rules_title = if russian { "ПРАВИЛА" } else { "RULES" };
+    let label = match source {
+        MfuSource::Transcript => "Transcript",
+        MfuSource::PartNotes => "Notes",
+    };
 
     format!(
         "<|im_start|>system\n\
-{system_ru}<|im_end|>\n\
+{role}\n\n{rules_title}:\n{rules}<|im_end|>\n\
 <|im_start|>user\n\
-Transcript:\n{transcript}\n\n\
-{user_ru}<|im_end|>\n\
+{label}:\n{text}\n\n\
+{user}<|im_end|>\n\
 <|im_start|>assistant\n\
 <think>\n\n</think>\n\n\
 {ASSISTANT_PREFILL}"
@@ -210,20 +222,57 @@ pub fn generate_mfu(
 pub fn generate_mfu_with_model_resolver(
     runtime: &LlmRuntime,
     transcript: &str,
-    resolve_model: impl FnOnce() -> Result<std::path::PathBuf>,
+    resolve_model: impl Fn() -> Result<std::path::PathBuf>,
 ) -> Result<GeneratedMfu> {
     generate_mfu_with_inference(transcript, |prompt| {
-        runtime.infer_with_model_resolver(LlmJobKind::Mfu, prompt, resolve_model)
+        runtime.infer_with_model_resolver(LlmJobKind::Mfu, prompt, &resolve_model)
     })
 }
 
+/// Fits the context with the prompt and the answer even at two characters per
+/// token, the Cyrillic estimate.
+const MFU_PART_CHARS: usize = 24_000;
+
+/// Summarize a transcript of any length: a long one goes part by part, and the
+/// notes on the parts are then merged the same way.
 pub fn generate_mfu_with_inference(
     transcript: &str,
-    inference: impl FnOnce(&str) -> Result<String>,
+    mut inference: impl FnMut(&str) -> Result<String>,
 ) -> Result<GeneratedMfu> {
-    let prompt = build_prompt(transcript);
-    ensure_prompt_fits_context_budget(&prompt)?;
-    parse_notes_json(&inference(&prompt)?)
+    // Decided once, or the parts of a mixed meeting would get different ones.
+    let russian = contains_cyrillic(transcript);
+    let mut source = MfuSource::Transcript;
+    let mut text = std::borrow::Cow::Borrowed(transcript);
+    loop {
+        let mut notes = split_text(&text, MFU_PART_CHARS)
+            .into_iter()
+            .map(|part| parse_notes_json(&inference(&build_mfu_prompt(part, russian, source))?))
+            .collect::<Result<Vec<_>>>()?;
+        if notes.len() == 1 {
+            return Ok(notes.remove(0));
+        }
+        source = MfuSource::PartNotes;
+        text = part_notes_text(&notes).into();
+    }
+}
+
+fn part_notes_text(notes: &[GeneratedMfu]) -> String {
+    notes
+        .iter()
+        .enumerate()
+        .map(|(index, mfu)| {
+            format!(
+                "Part {}\nSummary: {}\nDecisions: {}\nAction items: {}\nOpen questions: {}\nParticipants: {}",
+                index + 1,
+                mfu.summary,
+                mfu.decisions,
+                mfu.action_items,
+                mfu.open_questions,
+                mfu.participants
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 pub(crate) fn build_prettify_prompt(transcript: &str) -> String {
