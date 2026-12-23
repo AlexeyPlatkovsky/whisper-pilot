@@ -21,6 +21,12 @@ and shows an explanatory detail when set; the transcript and MFU stay
 readable and editable either way. Detaching the file keeps the transcript too;
 attaching another one discards it, so the renderer asks first.
 
+Files can also be dropped on the window while Transcription is open
+(`src/useFileDrop.ts`, `src/useMeetingSource.ts`). The first one goes to the
+open Transcription if that has neither a file nor a text; every other file gets
+a new Transcription, so a drop never replaces anything and nothing is asked. A
+title nobody chose becomes the name of the attached file.
+
 Entities (indicative):
 
 | Entity     | Key fields                                                                                        |

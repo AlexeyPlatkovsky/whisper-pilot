@@ -114,7 +114,16 @@ fn given_empty_meeting_when_source_attached_then_it_is_ready_with_a_derived_name
         Some("/recordings/Weekly sync.m4a")
     );
     assert_eq!(attached.source_name.as_deref(), Some("Weekly sync.m4a"));
+    assert_eq!(attached.title, "Weekly sync");
     assert!(attached.segments.is_empty());
+
+    let another = set_meeting_source(
+        temp.path(),
+        created.id,
+        Some("/recordings/Other.m4a".into()),
+    )
+    .unwrap();
+    assert_eq!(another.title, "Weekly sync");
 }
 
 #[test]

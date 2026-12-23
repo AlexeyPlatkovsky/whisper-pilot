@@ -9,8 +9,6 @@ import {
   setSetting,
   listMeetings,
   nameSpeaker,
-  openFileDialog,
-  setMeetingSource,
   transcribeMeeting,
   diarizeMeeting,
   onLiveCaptureState,
@@ -31,6 +29,7 @@ import { AppModeView } from "./AppModeView";
 import { applyTheme, type Theme } from "./theme";
 import { applyStatusColors, parseStatusColors } from "./statusColors";
 import { formatDuration } from "./format";
+import { Icon } from "./Icon";
 import { MeetingDialogs } from "./MeetingDialogs";
 import { TranscriptionWorkspace } from "./TranscriptionWorkspace";
 import { speakerLabel } from "./speakerColors";
@@ -38,6 +37,8 @@ import { toSummary } from "./meetingUtils";
 import { resolveMeetingStatus, type MeetingStatusView } from "./meetingStatus";
 import { useModelAvailability } from "./useModelAvailability";
 import { useMeetingAutosave } from "./useMeetingAutosave";
+import { useFileDrop } from "./useFileDrop";
+import { useMeetingSource } from "./useMeetingSource";
 import { useMeetingSelection } from "./useMeetingSelection";
 import { useTranscriptionEvents } from "./useTranscriptionEvents";
 import {
@@ -88,9 +89,7 @@ export function App() {
   const [renameError, setRenameError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MeetingSummary | null>(null);
   const [clearPending, setClearPending] = useState(false);
-  const [replacePending, setReplacePending] = useState<{
-    path: string | null;
-  } | null>(null);
+  const [isRepeatPending, setIsRepeatPending] = useState(false);
   const [diarizationWarning, setDiarizationWarning] = useState<string | null>(
     null,
   );
@@ -302,45 +301,15 @@ export function App() {
     return formatDuration(segments[segments.length - 1].end_ms);
   }, [segments]);
 
-  // Selecting a file only attaches it to the active meeting; transcription is
-  // a separate, explicit action (the Transcribe button).
-  async function handleChooseFile() {
-    if (!activeMeeting || isDiarizing) return;
-    try {
-      const path = await openFileDialog();
-      if (!path) return;
-      if (hasTranscript || mfu) setReplacePending({ path });
-      else await changeSource(path);
-    } catch (e) {
-      setStatus({ kind: "error", message: String(e) });
-    }
-  }
-
-  // Detaching (`null`) keeps the transcript; another file starts from scratch.
-  async function changeSource(path: string | null) {
-    if (!activeMeeting) return;
-    const id = activeMeeting.id;
-    try {
-      // The result replaces the editor, so a debounced edit must land first.
-      await flushMeetingWrites(id);
-      const meeting = await setMeetingSource(id, path);
-      if (activeMeetingIdRef.current === id) applyActiveMeeting(meeting);
-      upsertSummary(meeting);
-    } catch (e) {
-      setStatus({ kind: "error", message: String(e) });
-    }
-  }
-
   function handleTranscribeRequest() {
-    if (hasTranscript) setReplacePending({ path: null });
+    if (hasTranscript) setIsRepeatPending(true);
     else void handleTranscribe();
   }
 
   function handleReplaceConfirmed() {
-    const path = replacePending?.path;
-    setReplacePending(null);
-    if (path) void changeSource(path);
-    else void handleTranscribe();
+    if (source.replacement !== null) return source.confirmReplacement();
+    setIsRepeatPending(false);
+    void handleTranscribe();
   }
 
   async function handleTranscribe() {
@@ -427,7 +396,7 @@ export function App() {
     }
   }
 
-  async function handleCreateMeeting() {
+  async function handleCreateMeeting(): Promise<PersistedMeeting | null> {
     libraryRevisionRef.current += 1;
     const generation = ++meetingOpenGenerationRef.current;
     try {
@@ -436,10 +405,12 @@ export function App() {
       if (generation === meetingOpenGenerationRef.current) {
         applyActiveMeeting(meeting);
       }
+      return meeting;
     } catch (error) {
       if (generation === meetingOpenGenerationRef.current) {
         setStatus({ kind: "error", message: String(error) });
       }
+      return null;
     }
   }
 
@@ -554,6 +525,22 @@ export function App() {
     }
   }
 
+  const source = useMeetingSource({
+    active: activeMeeting,
+    activeMeetingIdRef,
+    hasContent: segments.length > 0 || mfu !== null,
+    applyActiveMeeting,
+    upsertSummary,
+    flushMeetingWrites,
+    createEmpty: handleCreateMeeting,
+    onError: (message) => setStatus({ kind: "error", message }),
+  });
+  const isDropTarget = useFileDrop(
+    !isRecorderOpen && !isStreamingOpen && !isSettingsOpen,
+    (paths) => void source.addFiles(paths),
+    (message) => setStatus({ kind: "error", message }),
+  );
+
   const busy = transcribingId !== null || isGeneratingMfu || isDiarizing;
   const activeIsTranscribing =
     activeMeeting !== null && transcribingId === activeMeeting.id;
@@ -615,10 +602,16 @@ export function App() {
 
   return (
     <div className="app">
+      {isDropTarget && (
+        <div className="wp-drop-target" role="status">
+          <Icon name="download" size={32} />
+          <p>Drop audio or video files to add them</p>
+        </div>
+      )}
       <TranscriptionWorkspace
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
-        onCreate={handleCreateMeeting}
+        onCreate={() => void handleCreateMeeting()}
         busy={busy}
         onOpenSettings={() => setIsSettingsOpen(true)}
         meetingTitle={meetingTitle}
@@ -646,8 +639,8 @@ export function App() {
         onClearRequest={() => setClearPending(true)}
         mfu={mfu}
         fileName={fileName}
-        onChooseFile={handleChooseFile}
-        onRemoveFile={() => void changeSource(null)}
+        onChooseFile={() => void source.chooseFile()}
+        onRemoveFile={source.removeFile}
         durationLabel={durationLabel}
         setIsStreamingOpen={setIsStreamingOpen}
         setIsRecorderOpen={setIsRecorderOpen}
@@ -685,8 +678,17 @@ export function App() {
         deleteTarget={deleteTarget}
         onDeleteCancel={() => setDeleteTarget(null)}
         onDelete={handleDelete}
-        replacePending={replacePending}
-        onReplaceCancel={() => setReplacePending(null)}
+        replacePending={
+          source.replacement !== null
+            ? "file"
+            : isRepeatPending
+              ? "transcript"
+              : null
+        }
+        onReplaceCancel={() => {
+          source.cancelReplacement();
+          setIsRepeatPending(false);
+        }}
         onReplace={handleReplaceConfirmed}
         clearPending={clearPending}
         activeMeeting={activeMeeting}

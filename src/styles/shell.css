@@ -73,6 +73,22 @@
 /* ==========================================================================
    Main content: sidebar + workspace
    ========================================================================== */
+/* Shown while files are held over the window; it must not take the drop. */
+.wp-drop-target {
+  position: fixed;
+  z-index: 20;
+  inset: 8px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  color: var(--text);
+  pointer-events: none;
+}
+
 .wp-main {
   display: flex;
   flex: 1 1 auto;

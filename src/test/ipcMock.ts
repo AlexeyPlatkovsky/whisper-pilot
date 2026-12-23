@@ -1,5 +1,7 @@
 import { vi } from "vitest";
 export const mockCreateIpc = () => ({
+  MEDIA_EXTENSIONS: ["mp3", "mp4"],
+  onFileDrag: vi.fn(async () => () => {}),
   openFileDialog: vi.fn(async () => "/path/to/meeting.mp3"),
   setMeetingSource: vi.fn(),
   transcribeMeeting: vi.fn(),

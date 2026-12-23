@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-179
+title: Add files by dropping them on the window
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T12:19:16Z'
+updated_at: '2026-12-23T12:19:19Z'
+parent_id: WP-154
+description: 'Goal: a file could only be added through the dialog, one at a time. Accept audio and video files dropped on the Transcription window; never replace an existing file or text; take several files at once. A title nobody chose becomes the file name. DoD: UI and store tests, docs/architecture/transcription.md, all checks pass.'

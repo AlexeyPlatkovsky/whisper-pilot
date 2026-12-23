@@ -35,7 +35,8 @@ export function MeetingDialogs({
   onDeleteCancel: () => void;
   onDelete: () => Promise<void>;
   /** `path` is the chosen file, or null to transcribe the same one again. */
-  replacePending: { path: string | null } | null;
+  /** What a confirmed replacement starts from. */
+  replacePending: "file" | "transcript" | null;
   onReplaceCancel: () => void;
   onReplace: () => void;
   clearPending: boolean;
@@ -111,12 +112,14 @@ export function MeetingDialogs({
         <ConfirmDialog
           label="Replace transcript"
           title={
-            replacePending.path
+            replacePending === "file"
               ? "Replace the source file?"
               : "Transcribe again?"
           }
           description="The current transcript with your edits, speaker names and MFU will be permanently replaced."
-          confirmLabel={replacePending.path ? "Replace file" : "Transcribe"}
+          confirmLabel={
+            replacePending === "file" ? "Replace file" : "Transcribe"
+          }
           destructive
           onCancel={onReplaceCancel}
           onConfirm={onReplace}

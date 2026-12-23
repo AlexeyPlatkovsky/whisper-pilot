@@ -10,10 +10,13 @@ use std::path::Path;
 pub(crate) use dto::{coalesce_by_speaker, to_dto};
 pub use dto::{MeetingDto, MeetingSummaryDto, SegmentDto};
 
+const DEFAULT_TITLE: &str = "New Transcription";
+const MAX_TITLE_CHARS: usize = 120;
+
 pub fn create_empty_meeting(app_support_dir: &Path, created_at_ms: i64) -> Result<MeetingDto> {
     let store = Store::open(app_support_dir)?;
     let meeting = store.create_meeting(NewMeeting {
-        title: "New Transcription".to_string(),
+        title: DEFAULT_TITLE.to_string(),
         source_path: None,
         source_name: None,
         created_at_ms,
@@ -63,7 +66,7 @@ fn stored_meeting(store: &Store, id: MeetingId) -> Result<Meeting> {
 
 /// Attach a source file to a meeting, or detach it when `source_path` is `None`.
 /// Attaching discards the transcript of the previous file and marks the meeting
-/// `ready`; the renderer asks first. Detaching keeps the transcript, which is
+/// `ready`; the renderer asks first. A title nobody chose becomes the file name. Detaching keeps the transcript, which is
 /// still readable without its source. Selecting the file and running
 /// transcription are separate, explicit actions.
 pub fn set_meeting_source(
@@ -84,6 +87,12 @@ pub fn set_meeting_source(
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| path.clone());
+            if meeting.title == DEFAULT_TITLE {
+                if let Some(stem) = Path::new(&path).file_stem() {
+                    let stem = stem.to_string_lossy();
+                    meeting.title = stem.chars().take(MAX_TITLE_CHARS).collect();
+                }
+            }
             meeting.source_path = Some(path);
             meeting.source_name = Some(name);
             meeting.status = "ready".to_string();
@@ -275,7 +284,7 @@ fn validate_title(title: String) -> Result<String> {
     if title.is_empty() {
         return Err(AppError::Store("transcription title is required".into()));
     }
-    if title.chars().count() > 120 {
+    if title.chars().count() > MAX_TITLE_CHARS {
         return Err(AppError::Store(
             "transcription title must be 120 characters or fewer".into(),
         ));

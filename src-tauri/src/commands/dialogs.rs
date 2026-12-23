@@ -4,16 +4,10 @@ use crate::error::{AppError, Result};
 
 /// Open a native file picker for audio/video and return the chosen path.
 #[tauri::command]
-pub(crate) async fn open_file_dialog() -> Option<String> {
-    tokio::task::spawn_blocking(|| {
+pub(crate) async fn open_file_dialog(extensions: Vec<String>) -> Option<String> {
+    tokio::task::spawn_blocking(move || {
         rfd::FileDialog::new()
-            .add_filter(
-                "Audio/Video",
-                &[
-                    "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "mp4", "mov", "mkv", "webm",
-                    "avi", "m4v",
-                ],
-            )
+            .add_filter("Audio/Video", &extensions)
             .add_filter("All files", &["*"])
             .pick_file()
             .map(|p| p.to_string_lossy().to_string())

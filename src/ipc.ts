@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { LiveCaptureSnapshot } from "./liveCaptureState";
 export * from "./ipc/recorder";
 
@@ -95,8 +96,33 @@ export function updateMfu(mfu: MeetingMfu): Promise<Meeting> {
   return invoke<Meeting>("update_mfu", { mfu });
 }
 
+/** What the file dialog offers and what can be dropped on the window. */
+export const MEDIA_EXTENSIONS = [
+  ...["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus"],
+  ...["mp4", "mov", "mkv", "webm", "avi", "m4v"],
+];
+
 export function openFileDialog(): Promise<string | null> {
-  return invoke<string | null>("open_file_dialog");
+  return invoke<string | null>("open_file_dialog", {
+    extensions: MEDIA_EXTENSIONS,
+  });
+}
+
+export interface FileDrag {
+  isOver: boolean;
+  dropped: string[];
+}
+
+/** Files from Finder held over the window or dropped on it. */
+export function onFileDrag(
+  handler: (drag: FileDrag) => void,
+): Promise<UnlistenFn> {
+  return getCurrentWebview().onDragDropEvent(({ payload }) =>
+    handler({
+      isOver: payload.type === "enter" || payload.type === "over",
+      dropped: payload.type === "drop" ? payload.paths : [],
+    }),
+  );
 }
 
 /** Attach a source file to a meeting, or clear it when `path` is null. */
