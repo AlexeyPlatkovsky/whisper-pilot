@@ -8,7 +8,7 @@ use super::policy::{
     checked_candidate, generate_mfu_with_inference, prettify_transcript_with_inference,
 };
 use super::{LlmJobKind, LlmRuntime};
-use std::path::Path;
+use std::path::PathBuf;
 
 #[test]
 #[ignore = "requires a downloaded GGUF and real macOS Metal"]
@@ -21,7 +21,7 @@ fn prettify_covers_a_long_text_on_metal() {
     let started = std::time::Instant::now();
     let cleaned = prettify_transcript_with_inference(&text, |prompt| {
         calls += 1;
-        let raw = runtime.infer(Path::new(&model), LlmJobKind::Prettify, prompt)?;
+        let raw = runtime.infer(LlmJobKind::Prettify, prompt, || Ok(PathBuf::from(&model)))?;
         let (_, source) = prompt.split_once("Transcript:\n").expect("source label");
         let source = source.split("\n\n").next().unwrap_or_default();
         if let Err(error) = checked_candidate(source, &raw) {
@@ -61,7 +61,7 @@ fn mfu_covers_a_long_text_on_metal() {
     let started = std::time::Instant::now();
     let mfu = generate_mfu_with_inference(&text, |prompt| {
         calls += 1;
-        runtime.infer(Path::new(&model), LlmJobKind::Mfu, prompt)
+        runtime.infer(LlmJobKind::Mfu, prompt, || Ok(PathBuf::from(&model)))
     })
     .expect("a long text is summarized");
 

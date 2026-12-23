@@ -14,7 +14,9 @@ fn live_capture_lifecycle_has_typed_monotonic_snapshots() {
     assert_eq!(idle.generation, 0);
     assert_eq!(idle.revision, 0);
 
-    let starting = coordinator.begin_start(41).expect("begin first capture");
+    let starting = coordinator
+        .begin_start(41, LiveCaptureSource::Streaming)
+        .expect("begin first capture");
     assert_eq!(starting.phase, LiveCapturePhase::Starting);
     assert_eq!(starting.session_id, Some(41));
     assert_eq!(starting.generation, 1);
@@ -46,22 +48,30 @@ fn live_capture_lifecycle_has_typed_monotonic_snapshots() {
 #[test]
 fn duplicate_start_is_rejected_without_mutating_the_active_generation() {
     let mut coordinator = LiveCaptureCoordinator::default();
-    let starting = coordinator.begin_start(7).expect("begin capture");
+    let starting = coordinator
+        .begin_start(7, LiveCaptureSource::Streaming)
+        .expect("begin capture");
 
-    assert!(coordinator.begin_start(8).is_err());
+    assert!(coordinator
+        .begin_start(8, LiveCaptureSource::Streaming)
+        .is_err());
     assert_eq!(coordinator.snapshot(), starting);
 
     let capturing = coordinator
         .mark_capturing(starting.generation)
         .expect("capture started");
-    assert!(coordinator.begin_start(8).is_err());
+    assert!(coordinator
+        .begin_start(8, LiveCaptureSource::Streaming)
+        .is_err());
     assert_eq!(coordinator.snapshot(), capturing);
 }
 
 #[test]
 fn duplicate_stop_is_idempotent_and_does_not_advance_revision_twice() {
     let mut coordinator = LiveCaptureCoordinator::default();
-    let starting = coordinator.begin_start(7).expect("begin capture");
+    let starting = coordinator
+        .begin_start(7, LiveCaptureSource::Streaming)
+        .expect("begin capture");
     coordinator
         .mark_capturing(starting.generation)
         .expect("capture started");
@@ -80,7 +90,9 @@ fn duplicate_stop_is_idempotent_and_does_not_advance_revision_twice() {
 #[test]
 fn stale_generation_callbacks_cannot_mutate_a_newer_session() {
     let mut coordinator = LiveCaptureCoordinator::default();
-    let first = coordinator.begin_start(10).expect("begin first capture");
+    let first = coordinator
+        .begin_start(10, LiveCaptureSource::Streaming)
+        .expect("begin first capture");
     coordinator
         .mark_capturing(first.generation)
         .expect("first capture started");
@@ -89,7 +101,9 @@ fn stale_generation_callbacks_cannot_mutate_a_newer_session() {
         .finish_stop(first.generation)
         .expect("finish first stop");
 
-    let second = coordinator.begin_start(11).expect("begin second capture");
+    let second = coordinator
+        .begin_start(11, LiveCaptureSource::Streaming)
+        .expect("begin second capture");
     let before_stale_callbacks = coordinator.snapshot();
     assert!(second.generation > first.generation);
 
@@ -114,7 +128,9 @@ fn stale_generation_callbacks_cannot_mutate_a_newer_session() {
 #[test]
 fn current_generation_failure_is_exposed_as_a_typed_error_snapshot() {
     let mut coordinator = LiveCaptureCoordinator::default();
-    let starting = coordinator.begin_start(25).expect("begin capture");
+    let starting = coordinator
+        .begin_start(25, LiveCaptureSource::Streaming)
+        .expect("begin capture");
 
     let failed = coordinator
         .fail(starting.generation, "capture permission denied")

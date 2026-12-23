@@ -553,10 +553,23 @@ fn ensure_translation_request_is_valid_accepts_a_well_formed_request() {
     assert!(result.is_ok());
 }
 
+/// A meeting with Live Translation on and these phrases.
+fn translated_session(dir: &Path, phrases: &[(i64, &str)]) -> StreamingSessionId {
+    let id = create_streaming_session(dir, 100).expect("create");
+    let store = StreamingStore::open(dir).expect("open store");
+    for (index, text) in phrases {
+        store
+            .append_window(id, &ok_window(*index, text), 200)
+            .expect("append phrase");
+    }
+    set_streaming_translation_enabled(dir, id, true).expect("enable translation");
+    id
+}
+
 #[test]
 fn translate_and_store_persists_on_success_and_returns_translated_text() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет, мир.")]);
 
     let translated = translate_and_store(
         temp.path(),
@@ -583,7 +596,7 @@ fn translate_and_store_persists_on_success_and_returns_translated_text() {
 #[test]
 fn translate_and_store_writes_no_row_when_translation_is_rejected() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет, мир.")]);
 
     let result = translate_and_store(
         temp.path(),
@@ -607,7 +620,7 @@ fn translate_and_store_writes_no_row_when_translation_is_rejected() {
 #[test]
 fn translate_and_store_overwrites_rather_than_duplicates_for_the_same_window_index() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет, мир.")]);
 
     translate_and_store(
         temp.path(),
@@ -645,7 +658,7 @@ fn translate_and_store_overwrites_rather_than_duplicates_for_the_same_window_ind
 #[test]
 fn translate_and_store_passes_context_through_to_translate() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет, мир.")]);
     let mut received_context: Option<String> = None;
 
     translate_and_store(
@@ -674,7 +687,7 @@ fn translate_and_store_passes_context_through_to_translate() {
 #[test]
 fn translate_and_store_passes_no_context_when_absent() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет, мир.")]);
     let mut received_context: Option<String> = Some("sentinel".to_string());
 
     translate_and_store(
@@ -716,7 +729,7 @@ fn production_translation_does_not_persist_after_toggle_cancellation() {
         .expect("append source");
     set_streaming_translation_enabled(temp.path(), id, true).expect("enable translation");
 
-    let error = translate_and_store_if_current(
+    let error = translate_and_store(
         temp.path(),
         id,
         0,
@@ -757,7 +770,7 @@ fn production_translation_does_not_persist_after_source_revision() {
         .expect("append source");
     set_streaming_translation_enabled(temp.path(), id, true).expect("enable translation");
 
-    let error = translate_and_store_if_current(
+    let error = translate_and_store(
         temp.path(),
         id,
         0,
@@ -810,7 +823,7 @@ fn production_translation_rejects_failed_windows_before_inference() {
     set_streaming_translation_enabled(temp.path(), id, true).expect("enable translation");
 
     let failed_called = std::cell::Cell::new(false);
-    let result = translate_and_store_if_current(
+    let result = translate_and_store(
         temp.path(),
         id,
         0,
@@ -852,7 +865,7 @@ fn production_translation_rejects_mismatched_windows_before_inference() {
     set_streaming_translation_enabled(temp.path(), id, true).expect("enable translation");
 
     let mismatch_called = std::cell::Cell::new(false);
-    let result = translate_and_store_if_current(
+    let result = translate_and_store(
         temp.path(),
         id,
         0,
@@ -889,7 +902,7 @@ fn list_streaming_translations_returns_empty_when_none_are_stored() {
 #[test]
 fn list_streaming_translations_returns_persisted_rows_with_source_text() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет, мир.")]);
     translate_and_store(
         temp.path(),
         id,
@@ -917,7 +930,7 @@ fn list_streaming_translations_returns_persisted_rows_with_source_text() {
 #[test]
 fn list_streaming_translations_orders_by_window_index() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(5, "Second."), (0, "First.")]);
     translate_and_store(
         temp.path(),
         id,
@@ -952,7 +965,7 @@ fn list_streaming_translations_orders_by_window_index() {
 #[test]
 fn list_streaming_translations_scopes_by_target_language() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(0, "Привет.")]);
     translate_and_store(
         temp.path(),
         id,
@@ -964,9 +977,16 @@ fn list_streaming_translations_scopes_by_target_language() {
         |_, _, _| Ok("Hi.".to_string()),
     )
     .expect("translate en");
-    translate_and_store(temp.path(), id, 0, "ru", "Hi.", None, 1_000, |_, _, _| {
-        Ok("Привет.".to_string())
-    })
+    translate_and_store(
+        temp.path(),
+        id,
+        0,
+        "ru",
+        "Привет.",
+        None,
+        1_000,
+        |_, _, _| Ok("Привет.".to_string()),
+    )
     .expect("translate ru");
 
     let en_rows = list_streaming_translations(temp.path(), id, "en").expect("list en translations");
@@ -1018,7 +1038,7 @@ fn streaming_translation_dto_round_trips() {
 #[test]
 fn translate_and_store_and_list_use_window_index_naming_end_to_end() {
     let temp = tempfile::tempdir().expect("temp dir");
-    let id = create_streaming_session(temp.path(), 100).expect("create");
+    let id = translated_session(temp.path(), &[(7, "Привет, мир.")]);
 
     let translated = translate_and_store(
         temp.path(),

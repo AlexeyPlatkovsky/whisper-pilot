@@ -11,7 +11,6 @@ use llama_cpp_2::model::{LlamaChatMessage, LlamaChatTemplate};
 use llama_cpp_2::sampling::LlamaSampler;
 use serde::Deserialize;
 use std::num::NonZeroU32;
-use std::path::Path;
 
 mod inference;
 mod language_guard;
@@ -23,8 +22,7 @@ mod token_text;
 mod translation;
 
 pub use policy::{
-    generate_mfu, generate_mfu_with_inference, generate_mfu_with_model_resolver,
-    prettify_transcript, prettify_transcript_with_model_resolver, strip_internal_reasoning,
+    generate_mfu, generate_mfu_with_inference, prettify_transcript, strip_internal_reasoning,
     GeneratedMfu,
 };
 #[cfg(target_os = "macos")]
@@ -35,8 +33,7 @@ pub use runtime::{
 };
 pub(crate) use token_text::token_text;
 pub use translation::{
-    is_supported_target_language, translate_paragraph, translate_paragraph_with_model_resolver,
-    SUPPORTED_TRANSLATION_TARGETS,
+    is_supported_target_language, translate_paragraph, SUPPORTED_TRANSLATION_TARGETS,
 };
 
 // Runtime-private re-exports keep the module boundaries explicit without

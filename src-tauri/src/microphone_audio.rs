@@ -4,10 +4,8 @@
 //! sample rate. Engine-specific consumers can then derive a band-limited
 //! stream at the exact rate their ASR contract requires.
 
-mod normalizer;
-
 use std::fmt;
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 
 mod resampler;
 #[cfg(any(target_os = "macos", test))]
@@ -16,16 +14,21 @@ mod stall;
 pub use resampler::BandlimitedChunkResampler;
 pub(crate) use resampler::RESAMPLER_INPUT_CHUNK_FRAMES;
 
-pub use normalizer::{
-    IntoMicrophoneF32, MicrophoneAudioError, MicrophoneChunkNormalizer, MicrophoneClockSpan,
-    ReusableMicrophoneChunkBuffer,
-};
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MicrophoneAudioError(pub(crate) String);
+
+impl fmt::Display for MicrophoneAudioError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for MicrophoneAudioError {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MicrophoneBufferPoolError {
     InvalidAudio(MicrophoneAudioError),
     Exhausted,
-    Disconnected,
-    InvalidStorage,
 }
 
 impl fmt::Display for MicrophoneBufferPoolError {
@@ -33,87 +36,39 @@ impl fmt::Display for MicrophoneBufferPoolError {
         match self {
             Self::InvalidAudio(error) => error.fmt(formatter),
             Self::Exhausted => formatter.write_str("microphone callback buffer pool is exhausted"),
-            Self::Disconnected => {
-                formatter.write_str("microphone callback buffer pool is disconnected")
-            }
-            Self::InvalidStorage => {
-                formatter.write_str("microphone callback buffer is smaller than its contract")
-            }
         }
     }
 }
 
 impl std::error::Error for MicrophoneBufferPoolError {}
 
-#[derive(Clone)]
-struct MicrophoneBufferRecycler {
-    tx: SyncSender<Vec<f32>>,
-    minimum_capacity: usize,
-}
-
-impl MicrophoneBufferRecycler {
-    fn recycle(&self, mut samples: Vec<f32>) {
-        samples.clear();
-        if samples.capacity() >= self.minimum_capacity {
-            let _ = self.tx.try_send(samples);
-        }
-    }
-
-    /// A checkout rejected before it is handed to the consumer must still be
-    /// returned. Keeping malformed test/device storage in the pool makes the
-    /// invariant failure deterministic instead of turning the next callback
-    /// into a misleading pool-exhaustion failure.
-    fn recycle_rejected(&self, mut samples: Vec<f32>) {
-        samples.clear();
-        let _ = self.tx.try_send(samples);
-    }
-}
-
-/// A read-only native-rate mono chunk backed by a bounded allocation pool.
-/// Dropping it returns valid storage to the producer without exposing a
-/// mutable `Vec` to downstream consumers.
+/// A read-only native-rate mono chunk. Dropping it returns its storage to the
+/// callback, so no consumer can keep or change the buffer.
 pub struct PooledMicrophoneSamples {
-    span: MicrophoneClockSpan,
-    samples: Option<Vec<f32>>,
-    recycler: MicrophoneBufferRecycler,
+    samples: Vec<f32>,
+    recycler: SyncSender<Vec<f32>>,
 }
 
 impl PooledMicrophoneSamples {
-    pub fn start_sample(&self) -> u64 {
-        self.span.start_sample
-    }
-
-    pub fn captured_end_sample(&self) -> u64 {
-        self.span.captured_end_sample
-    }
-
     pub fn samples(&self) -> &[f32] {
-        self.samples.as_deref().unwrap_or_default()
-    }
-
-    pub fn capacity(&self) -> usize {
-        self.samples.as_ref().map_or(0, Vec::capacity)
+        &self.samples
     }
 }
 
 impl Drop for PooledMicrophoneSamples {
     fn drop(&mut self) {
-        if let Some(samples) = self.samples.take() {
-            self.recycler.recycle(samples);
-        }
+        let _ = self.recycler.try_send(std::mem::take(&mut self.samples));
     }
 }
 
-/// Bounded owner of callback allocations and the native sample clock.
-///
-/// `prepare_from` atomically checks out one sufficiently-sized buffer, fills
-/// it without allocation, and returns read-only ownership to the consumer.
+/// The buffers that the real-time callback fills. They are all allocated up
+/// front: an empty pool or an oversized callback is an error, never a new
+/// allocation.
 pub struct ReusableMicrophoneBufferPool {
     channels: usize,
     frame_capacity: usize,
     available: Receiver<Vec<f32>>,
-    recycler: MicrophoneBufferRecycler,
-    emitted_samples: u64,
+    recycler: SyncSender<Vec<f32>>,
 }
 
 impl ReusableMicrophoneBufferPool {
@@ -122,115 +77,61 @@ impl ReusableMicrophoneBufferPool {
         frame_capacity: usize,
         buffer_count: usize,
     ) -> Result<Self, MicrophoneAudioError> {
-        if buffer_count == 0 {
-            return Err(MicrophoneAudioError(
-                "microphone callback buffer count must be greater than zero".into(),
-            ));
+        if channels == 0 || frame_capacity == 0 || buffer_count == 0 {
+            return Err(MicrophoneAudioError(format!(
+                "microphone callback pool needs channels, frames and buffers, got {channels}, {frame_capacity} and {buffer_count}"
+            )));
         }
-        let storage = (0..buffer_count)
-            .map(|_| Vec::with_capacity(frame_capacity))
-            .collect();
-        Self::from_storage(channels, frame_capacity, storage)
-    }
-
-    pub fn from_storage(
-        channels: usize,
-        frame_capacity: usize,
-        storage: Vec<Vec<f32>>,
-    ) -> Result<Self, MicrophoneAudioError> {
-        if channels == 0 {
-            return Err(MicrophoneAudioError(
-                "microphone channel count must be greater than zero".into(),
-            ));
-        }
-        if frame_capacity == 0 {
-            return Err(MicrophoneAudioError(
-                "microphone callback capacity must be greater than zero".into(),
-            ));
-        }
-        if storage.is_empty() {
-            return Err(MicrophoneAudioError(
-                "microphone callback buffer count must be greater than zero".into(),
-            ));
-        }
-
-        let (tx, available) = sync_channel(storage.len());
-        for mut samples in storage {
-            samples.clear();
-            tx.send(samples)
-                .expect("the callback buffer receiver is alive during construction");
+        let (recycler, available) = sync_channel(buffer_count);
+        for _ in 0..buffer_count {
+            recycler
+                .try_send(Vec::with_capacity(frame_capacity))
+                .expect("the pool has room for each of its buffers");
         }
         Ok(Self {
             channels,
             frame_capacity,
             available,
-            recycler: MicrophoneBufferRecycler {
-                tx,
-                minimum_capacity: frame_capacity,
-            },
-            emitted_samples: 0,
+            recycler,
         })
     }
 
-    pub fn prepare_from<T: IntoMicrophoneF32>(
+    /// Downmixes one callback to mono in a buffer from the pool.
+    pub fn prepare_from<T: Copy>(
         &mut self,
         interleaved_samples: &[T],
+        to_f32: impl Fn(T) -> f32,
     ) -> Result<PooledMicrophoneSamples, MicrophoneBufferPoolError> {
-        self.prepare_from_with(interleaved_samples, IntoMicrophoneF32::into_microphone_f32)
-    }
-
-    fn prepare_from_with<T: Copy>(
-        &mut self,
-        interleaved_samples: &[T],
-        convert: impl Fn(T) -> f32,
-    ) -> Result<PooledMicrophoneSamples, MicrophoneBufferPoolError> {
+        let invalid =
+            |message| MicrophoneBufferPoolError::InvalidAudio(MicrophoneAudioError(message));
         if !interleaved_samples.len().is_multiple_of(self.channels) {
-            return Err(MicrophoneBufferPoolError::InvalidAudio(
-                MicrophoneAudioError(format!(
-                    "microphone callback returned {} samples for {} channels",
-                    interleaved_samples.len(),
-                    self.channels
-                )),
-            ));
+            return Err(invalid(format!(
+                "microphone callback returned {} samples for {} channels",
+                interleaved_samples.len(),
+                self.channels
+            )));
         }
         let frames = interleaved_samples.len() / self.channels;
         if frames > self.frame_capacity {
-            return Err(MicrophoneBufferPoolError::InvalidAudio(
-                MicrophoneAudioError(format!(
-                    "microphone callback returned {frames} frames, exceeding the preallocated capacity of {}",
-                    self.frame_capacity
-                )),
-            ));
+            return Err(invalid(format!(
+                "microphone callback returned {frames} frames, exceeding the preallocated capacity of {}",
+                self.frame_capacity
+            )));
         }
-
-        let mut samples = match self.available.try_recv() {
-            Ok(samples) => samples,
-            Err(TryRecvError::Empty) => return Err(MicrophoneBufferPoolError::Exhausted),
-            Err(TryRecvError::Disconnected) => return Err(MicrophoneBufferPoolError::Disconnected),
-        };
-        if samples.capacity() < self.frame_capacity {
-            // A malformed pool entry is still owned by the pool. Return it
-            // before reporting the invariant violation; otherwise one bad
-            // checkout permanently drains the bounded callback pool and turns
-            // the next callback into a misleading `Exhausted` failure.
-            self.recycler.recycle_rejected(samples);
-            return Err(MicrophoneBufferPoolError::InvalidStorage);
-        }
-
+        let mut samples = self
+            .available
+            .try_recv()
+            .map_err(|_| MicrophoneBufferPoolError::Exhausted)?;
         samples.clear();
-        for frame in interleaved_samples.chunks_exact(self.channels) {
-            let mono = frame.iter().copied().map(&convert).sum::<f32>() / self.channels as f32;
-            samples.push(mono);
-        }
-
-        let start_sample = self.emitted_samples;
-        self.emitted_samples = self.emitted_samples.saturating_add(frames as u64);
+        samples.extend(
+            interleaved_samples
+                .chunks_exact(self.channels)
+                .map(|frame| {
+                    frame.iter().copied().map(&to_f32).sum::<f32>() / self.channels as f32
+                }),
+        );
         Ok(PooledMicrophoneSamples {
-            span: MicrophoneClockSpan {
-                start_sample,
-                captured_end_sample: self.emitted_samples,
-            },
-            samples: Some(samples),
+            samples,
             recycler: self.recycler.clone(),
         })
     }
@@ -548,7 +449,7 @@ mod platform {
                 if data_signals.failures.has_failed() {
                     return;
                 }
-                match callback_buffers.prepare_from_with(input, f32::from_sample) {
+                match callback_buffers.prepare_from(input, f32::from_sample) {
                     Ok(chunk) if chunk.samples().is_empty() => {}
                     Ok(chunk) => {
                         let outcome = match samples_tx.try_send(chunk) {
@@ -566,10 +467,6 @@ mod platform {
                     Err(MicrophoneBufferPoolError::Exhausted) => data_signals.failures.report_once(
                         MicrophoneCaptureFailureKind::CaptureOverloaded,
                         "Recorder callback buffer pool was exhausted; recording stopped to avoid silent data loss",
-                    ),
-                    Err(MicrophoneBufferPoolError::Disconnected) => data_signals.failures.report_once(
-                        MicrophoneCaptureFailureKind::DownstreamDisconnected,
-                        "Recorder callback buffer pool disconnected; recording stopped",
                     ),
                     Err(error) => data_signals.failures.report_once(
                         MicrophoneCaptureFailureKind::UnsupportedFormat,
@@ -594,27 +491,3 @@ pub use platform::{
     MicrophoneCaptureInfo, MicrophoneCaptureSession, MicrophoneCaptureStart,
     CAPTURE_QUEUE_CAPACITY,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::{MicrophoneBufferPoolError, ReusableMicrophoneBufferPool};
-
-    #[test]
-    fn invalid_storage_is_returned_to_the_callback_pool() {
-        let mut pool =
-            ReusableMicrophoneBufferPool::from_storage(1, 2, vec![Vec::with_capacity(1)])
-                .expect("a deliberately undersized test buffer is accepted at construction");
-
-        let first = pool.prepare_from(&[0.1_f32]);
-        assert!(matches!(
-            first,
-            Err(MicrophoneBufferPoolError::InvalidStorage)
-        ));
-
-        let second = pool.prepare_from(&[0.2_f32]);
-        assert!(
-            matches!(second, Err(MicrophoneBufferPoolError::InvalidStorage)),
-            "a rejected checkout must be returned instead of draining the pool into Exhausted"
-        );
-    }
-}

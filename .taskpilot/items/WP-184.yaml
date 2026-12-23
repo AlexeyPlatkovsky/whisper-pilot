@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-184
+title: Remove Rust code that only tests used
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T12:34:17Z'
+updated_at: '2026-12-23T12:34:20Z'
+parent_id: WP-154
+description: 'Goal: functions, types and variants kept alive by tests alone: a second microphone normalizer, a fake shortcut registry, unguarded translation and model calls, an ASR language that nothing chose, unused error variants and store methods; anyhow was not used at all. The tests now check the code that ships. DoD: no dead code when the library modules are private, except the diarization entry points kept for the engine decision; all checks and the Metal decode test pass.'

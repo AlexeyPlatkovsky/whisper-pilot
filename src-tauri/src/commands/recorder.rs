@@ -8,7 +8,7 @@ use crate::error::{AppError, Result};
 use crate::recorder_audio::{ms_to_samples, RecorderAudioWriter};
 use crate::recorder_store::RecorderSessionId;
 #[cfg(target_os = "macos")]
-use crate::recorder_store::{RecorderSession, RecorderStore, RecorderTranscriptUpdate};
+use crate::recorder_store::{NewRecorderSegment, RecorderSession, RecorderStore};
 use crate::state::AppState;
 #[cfg(target_os = "macos")]
 use std::path::PathBuf;
@@ -182,7 +182,7 @@ fn drive_recorder_results(
             );
             continue;
         }
-        let update = RecorderTranscriptUpdate::Committed {
+        let segment = NewRecorderSegment {
             start_sample: ms_to_samples(result.start_ms, session.sample_rate),
             end_sample: ms_to_samples(result.end_ms, session.sample_rate),
             text,
@@ -191,12 +191,11 @@ fn drive_recorder_results(
         let saved = store
             .as_ref()
             .ok_or_else(|| AppError::Store("Recorder transcript storage is unavailable".into()))
-            .and_then(|store| store.apply_transcript_update(session.id, update));
+            .and_then(|store| store.append_segment(session.id, segment));
         match saved {
-            Ok(Some(segment)) => {
+            Ok(segment) => {
                 let _ = app.emit("recorder_segment_committed", segment);
             }
-            Ok(None) => {}
             Err(error) => {
                 let message = format!("Recorder transcript could not be saved: {error}");
                 report_once(&app, session.id, &mut failure, message);

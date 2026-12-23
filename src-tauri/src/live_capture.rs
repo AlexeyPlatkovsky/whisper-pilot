@@ -73,13 +73,6 @@ impl LiveCaptureCoordinator {
     pub fn begin_start(
         &mut self,
         session_id: i64,
-    ) -> Result<LiveCaptureSnapshot, LiveCaptureTransitionError> {
-        self.begin_start_with_source(session_id, LiveCaptureSource::Streaming)
-    }
-
-    pub fn begin_start_with_source(
-        &mut self,
-        session_id: i64,
         source: LiveCaptureSource,
     ) -> Result<LiveCaptureSnapshot, LiveCaptureTransitionError> {
         if !matches!(
@@ -208,7 +201,7 @@ impl<R> LiveCaptureRuntimeCoordinator<R> {
         session_id: i64,
         source: LiveCaptureSource,
     ) -> Result<LiveCaptureSnapshot, LiveCaptureTransitionError> {
-        self.lifecycle.begin_start_with_source(session_id, source)
+        self.lifecycle.begin_start(session_id, source)
     }
 
     /// A stale/cancelled start gets its runtime back so the caller can drop it.

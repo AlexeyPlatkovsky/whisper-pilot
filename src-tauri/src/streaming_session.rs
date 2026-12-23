@@ -28,8 +28,7 @@ pub use results::{
 };
 
 /// One decoded window, or the error it failed with (fail-open — the session
-/// keeps running either way). `decode_ms` supports the still-outstanding
-/// feasibility spike measuring real per-window latency.
+/// keeps running either way).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowResultKind {
     Partial,
@@ -44,7 +43,6 @@ pub struct WindowResult {
     pub window_index: u64,
     pub start_ms: u64,
     pub end_ms: u64,
-    pub decode_ms: u64,
     pub outcome: crate::error::Result<Transcription>,
 }
 

@@ -129,7 +129,6 @@ fn result_queue_keeps_committed_results_losslessly() {
         window_index,
         start_ms: 0,
         end_ms: 1,
-        decode_ms: 0,
         outcome: Ok(Transcription {
             segments: Vec::new(),
             language: "en".to_string(),
@@ -159,7 +158,6 @@ fn committed_result_queue_overload_is_terminal_and_preserves_accepted_results() 
         window_index,
         start_ms: 0,
         end_ms: 1,
-        decode_ms: 0,
         outcome: Ok(Transcription {
             segments: Vec::new(),
             language: "en".to_string(),
@@ -212,7 +210,6 @@ fn result_queue_conflates_partial_revisions_to_the_latest_value() {
         window_index,
         start_ms: 0,
         end_ms: 1,
-        decode_ms: 0,
         outcome: Ok(Transcription {
             segments: vec![crate::transcribe::Segment {
                 start_ms: 0,
@@ -224,13 +221,13 @@ fn result_queue_conflates_partial_revisions_to_the_latest_value() {
         }),
     };
 
-    assert!(tx.send_partial(partial(0, "first draft")).is_ok());
-    assert!(tx.send_partial(partial(0, "latest draft")).is_ok());
+    assert!(tx.send(partial(0, "first draft")).is_ok());
+    assert!(tx.send(partial(0, "latest draft")).is_ok());
 
     let result = rx.recv().expect("latest partial remains available");
     let text = &result.outcome.unwrap().segments[0].text;
     assert_eq!(text, "latest draft");
-    assert!(rx.try_recv().is_err(), "older partial must be replaced");
+    assert!(rx.try_recv().is_none(), "older partial must be replaced");
 }
 
 // Quality results and overload gaps are lossless. They also supersede any
@@ -239,12 +236,11 @@ fn result_queue_conflates_partial_revisions_to_the_latest_value() {
 fn committed_result_supersedes_pending_partial_without_blocking_decoder() {
     let (tx, rx) = result_channel();
     assert!(tx
-        .send_partial(WindowResult {
+        .send(WindowResult {
             kind: WindowResultKind::Partial,
             window_index: 7,
             start_ms: 0,
             end_ms: 1,
-            decode_ms: 0,
             outcome: Ok(Transcription {
                 segments: Vec::new(),
                 language: "en".to_string(),
@@ -258,7 +254,6 @@ fn committed_result_supersedes_pending_partial_without_blocking_decoder() {
         window_index: 7,
         start_ms: 0,
         end_ms: 1,
-        decode_ms: 0,
         outcome: Ok(Transcription {
             segments: Vec::new(),
             language: "en".to_string(),
@@ -274,7 +269,10 @@ fn committed_result_supersedes_pending_partial_without_blocking_decoder() {
         rx.recv().expect("committed result").kind,
         WindowResultKind::Committed
     );
-    assert!(rx.try_recv().is_err(), "superseded partial must be removed");
+    assert!(
+        rx.try_recv().is_none(),
+        "superseded partial must be removed"
+    );
 }
 
 // A full renderer queue may discard a provisional revision, but it must
@@ -300,7 +298,6 @@ fn full_partial_result_queue_does_not_starve_a_later_committed_window() {
             window_index: 41,
             start_ms: 0,
             end_ms: 1,
-            decode_ms: 0,
             outcome: Ok(Transcription {
                 segments: Vec::new(),
                 language: "en".to_string(),
@@ -335,7 +332,8 @@ fn full_partial_result_queue_does_not_starve_a_later_committed_window() {
     };
 
     while !handle.is_finished() {
-        let _ = results_rx.recv_timeout(Duration::from_millis(50));
+        while results_rx.try_recv().is_some() {}
+        std::thread::sleep(Duration::from_millis(5));
     }
     handle
         .join()
@@ -453,7 +451,7 @@ fn decode_loop_creates_one_decoder_for_a_multi_window_session() {
         1,
         "a session creates its decoder exactly once, however many windows it decodes"
     );
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(results.len(), 2);
     assert!(
         results.iter().all(|r| r.outcome.is_ok()),
@@ -480,7 +478,7 @@ fn decode_loop_fail_opens_every_window_when_decoder_creation_fails() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(
         results.len(),
         2,
@@ -519,7 +517,7 @@ fn disconnect_flushes_meaningful_trailing_audio_exactly_once() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert!(
         results.len() == 1,
         "Stop must commit one meaningful trailing decode, got {} results",
@@ -568,7 +566,7 @@ fn disconnect_does_not_decode_silence_or_below_threshold_noise() {
             0,
         );
 
-        assert!(results_rx.try_iter().next().is_none());
+        assert!(results_rx.try_recv().is_none());
         assert!(
             decoded_lengths
                 .lock()
@@ -607,7 +605,7 @@ fn capture_gaps_are_explicit_and_keep_the_original_sample_timeline() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(results.len(), 3);
     assert_eq!(results[0].kind, WindowResultKind::Committed);
     assert_eq!((results[0].start_ms, results[0].end_ms), (0, 1_000));
@@ -647,7 +645,7 @@ fn meaningful_short_prefix_before_capture_gap_is_included_in_failed_gap() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     let gap = results
         .iter()
         .find(|result| result.kind == WindowResultKind::Gap)
@@ -702,7 +700,7 @@ fn local_partials_can_revise_without_moving_committed_boundaries() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(
         results.len(),
         2,
@@ -805,7 +803,7 @@ fn committed_boundary_overlap_is_removed_without_rewriting_confirmed_prefix() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(result_text(&results[0]), "сегодня обсуждаем план релиза");
     assert_eq!(
         result_text(&results[1]),
@@ -834,7 +832,7 @@ fn hard_boundary_second_decode_includes_audio_from_previous_window() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     let decoded = decoded.lock().unwrap();
     assert_eq!(results.len(), 2, "overlap must not create a third window");
     assert_eq!(decoded.len(), 2);
@@ -863,7 +861,7 @@ fn genuine_adjacent_repeated_phrase_is_not_removed_as_boundary_overlap() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(result_text(&results[0]), "давайте начнем");
     assert_eq!(result_text(&results[1]), "давайте начнем");
 }
@@ -886,7 +884,7 @@ fn genuine_repeated_prefix_with_a_continuation_is_not_removed() {
         0,
     );
 
-    let results: Vec<_> = results_rx.try_iter().collect();
+    let results: Vec<_> = std::iter::from_fn(|| results_rx.try_recv()).collect();
     assert_eq!(result_text(&results[0]), "сегодня обсуждаем план релиза");
     assert_eq!(
         result_text(&results[1]),

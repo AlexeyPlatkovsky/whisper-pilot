@@ -479,23 +479,6 @@ fn deleting_a_session_cascades_its_mfu() {
 }
 
 #[test]
-fn deleting_mfu_directly_leaves_the_session_intact() {
-    let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let store = StreamingStore::open(temp.path()).expect("open database");
-    let session_id = store.create_session(draft("Standup", 100)).unwrap().id;
-    seed_transcript(&store, session_id);
-    store.upsert_mfu(&mfu(session_id)).expect("upsert mfu");
-
-    store.delete_mfu(session_id).expect("delete mfu");
-
-    assert_eq!(store.get_mfu(session_id).expect("get mfu"), None);
-    assert!(store
-        .get_session(session_id)
-        .expect("get session")
-        .is_some());
-}
-
-#[test]
 fn given_no_prettified_text_when_getting_then_result_is_none() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let store = StreamingStore::open(temp.path()).expect("open database");
@@ -611,6 +594,23 @@ fn translation(
     }
 }
 
+/// Saves it the way the app does: for a phrase of a meeting that is translated.
+fn save_translation(store: &StreamingStore, translation: &StreamingTranslation) {
+    let phrase = NewStreamingWindow {
+        text: translation.source_text.clone(),
+        ..window(translation.window_index, 0, 1_000)
+    };
+    store
+        .append_window(translation.session_id, &phrase, 1_100)
+        .expect("append the source phrase");
+    store
+        .set_translation_enabled(translation.session_id, true)
+        .expect("enable translation");
+    assert!(store
+        .upsert_translation(translation)
+        .expect("save translation"));
+}
+
 #[test]
 fn given_no_translations_when_listing_then_result_is_empty() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
@@ -629,9 +629,7 @@ fn upserted_translation_round_trips_through_list() {
     let store = StreamingStore::open(temp.path()).expect("open database");
     let session_id = store.create_session(draft("Standup", 100)).unwrap().id;
 
-    store
-        .upsert_translation(&translation(session_id, 0, "en"))
-        .expect("upsert translation");
+    save_translation(&store, &translation(session_id, 0, "en"));
 
     assert_eq!(
         store.list_translations(session_id, "en").expect("list"),
@@ -644,16 +642,12 @@ fn upserting_the_same_window_index_and_language_twice_overwrites_rather_than_dup
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let store = StreamingStore::open(temp.path()).expect("open database");
     let session_id = store.create_session(draft("Standup", 100)).unwrap().id;
-    store
-        .upsert_translation(&translation(session_id, 0, "en"))
-        .expect("first upsert");
+    save_translation(&store, &translation(session_id, 0, "en"));
 
     let mut revised = translation(session_id, 0, "en");
     revised.translated_text = "Hello, everyone.".to_string();
     revised.updated_at_ms = 2_000;
-    store
-        .upsert_translation(&revised)
-        .expect("second upsert (retranslate)");
+    save_translation(&store, &revised);
 
     let rows = store.list_translations(session_id, "en").expect("list");
     assert_eq!(rows.len(), 1, "retranslation must overwrite, not duplicate");
@@ -667,12 +661,8 @@ fn translations_for_different_target_languages_are_independent_rows() {
     let store = StreamingStore::open(temp.path()).expect("open database");
     let session_id = store.create_session(draft("Standup", 100)).unwrap().id;
 
-    store
-        .upsert_translation(&translation(session_id, 0, "en"))
-        .expect("upsert en");
-    store
-        .upsert_translation(&translation(session_id, 0, "ru"))
-        .expect("upsert ru");
+    save_translation(&store, &translation(session_id, 0, "en"));
+    save_translation(&store, &translation(session_id, 0, "ru"));
 
     assert_eq!(store.list_translations(session_id, "en").unwrap().len(), 1);
     assert_eq!(store.list_translations(session_id, "ru").unwrap().len(), 1);
@@ -685,22 +675,20 @@ fn translations_for_different_sessions_are_independent() {
     let a = store.create_session(draft("A", 100)).unwrap().id;
     let b = store.create_session(draft("B", 200)).unwrap().id;
 
-    store
-        .upsert_translation(&translation(a, 0, "en"))
-        .expect("upsert for a");
+    save_translation(&store, &translation(a, 0, "en"));
 
     assert_eq!(store.list_translations(a, "en").unwrap().len(), 1);
     assert!(store.list_translations(b, "en").unwrap().is_empty());
 }
 
 #[test]
-fn upserting_a_translation_for_a_nonexistent_session_is_a_store_error() {
+fn a_translation_for_a_nonexistent_session_is_not_saved() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let store = StreamingStore::open(temp.path()).expect("open database");
 
-    let result = store.upsert_translation(&translation(999_999, 0, "en"));
+    let is_saved = store.upsert_translation(&translation(999_999, 0, "en"));
 
-    assert!(matches!(result, Err(AppError::Store(_))));
+    assert!(!is_saved.expect("nothing to attach the translation to"));
 }
 
 #[test]
@@ -708,9 +696,7 @@ fn deleting_a_session_cascades_its_translations() {
     let temp = tempfile::tempdir().expect("temporary app-support directory");
     let store = StreamingStore::open(temp.path()).expect("open database");
     let session_id = store.create_session(draft("Disposable", 100)).unwrap().id;
-    store
-        .upsert_translation(&translation(session_id, 0, "en"))
-        .expect("upsert translation");
+    save_translation(&store, &translation(session_id, 0, "en"));
 
     store.delete_session(session_id).expect("delete session");
 
@@ -718,18 +704,6 @@ fn deleting_a_session_cascades_its_translations() {
         .list_translations(session_id, "en")
         .unwrap()
         .is_empty());
-}
-
-#[test]
-fn streaming_translation_reports_stale_when_source_text_no_longer_matches() {
-    let stored = translation(1, 0, "en");
-    assert!(stored.is_stale("Привет, мир! (изменено)"));
-}
-
-#[test]
-fn streaming_translation_reports_not_stale_when_source_text_still_matches() {
-    let stored = translation(1, 0, "en");
-    assert!(!stored.is_stale("Привет, мир."));
 }
 
 /// Opening a database that predates the `streaming_translations` table
@@ -821,9 +795,7 @@ fn opening_a_pre_migration_database_preserves_existing_data_and_adds_translation
 
     // The new table exists and is immediately usable.
     assert!(store.list_translations(1, "en").expect("list").is_empty());
-    store
-        .upsert_translation(&translation(1, 0, "en"))
-        .expect("upsert into migrated table");
+    save_translation(&store, &translation(1, 0, "en"));
     assert_eq!(store.list_translations(1, "en").expect("list").len(), 1);
 }
 
@@ -892,16 +864,17 @@ fn migrating_a_pre_rename_paragraph_key_column_renames_it_to_window_index_and_pr
 
     // The column is now writable under its new name, not just readable
     // with data preserved from before the rename.
-    store
-        .upsert_translation(&StreamingTranslation {
+    save_translation(
+        &store,
+        &StreamingTranslation {
             session_id: 1,
             window_index: 4,
             target_language: "en".to_string(),
             source_text: "Другой текст.".to_string(),
             translated_text: "Other text.".to_string(),
             updated_at_ms: 2_000,
-        })
-        .expect("upsert into migrated (renamed) column");
+        },
+    );
     assert_eq!(store.list_translations(1, "en").expect("list").len(), 2);
 }
 
@@ -916,16 +889,17 @@ fn reopening_an_already_window_index_migrated_database_does_not_error() {
     {
         let store = StreamingStore::open(temp.path()).expect("first open");
         session_id = store.create_session(draft("Standup", 100)).unwrap().id;
-        store
-            .upsert_translation(&StreamingTranslation {
+        save_translation(
+            &store,
+            &StreamingTranslation {
                 session_id,
                 window_index: 0,
                 target_language: "en".to_string(),
                 source_text: "Привет.".to_string(),
                 translated_text: "Hi.".to_string(),
                 updated_at_ms: 1_000,
-            })
-            .expect("upsert translation");
+            },
+        );
     }
 
     let reopened =

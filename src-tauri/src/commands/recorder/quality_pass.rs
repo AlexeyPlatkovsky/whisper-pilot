@@ -2,12 +2,12 @@
 
 use super::lifecycle::{claim_recorder, load_decoder_model};
 use super::{emit_error, emit_session, open_dto, RecorderDecoderModel, RecorderSessionDto};
-use crate::asr::{self, AsrLanguage, AsrMode};
+use crate::asr::{self, AsrMode};
 use crate::error::{AppError, Result};
 use crate::microphone_audio::{BandlimitedChunkResampler, MicrophoneAudioError};
 use crate::recorder_audio::{ms_to_samples, read_caf_metadata, read_caf_samples};
 use crate::recorder_store::{
-    RecorderSession, RecorderSessionId, RecorderStore, RecorderTranscriptUpdate,
+    NewRecorderSegment, RecorderSession, RecorderSessionId, RecorderStore,
 };
 use crate::state::{app_data_dir, AppState};
 use crate::streaming_session;
@@ -35,7 +35,7 @@ pub(super) fn refine_recorder_transcript(
     }
 
     let transcription = match model {
-        RecorderDecoderModel::Whisper(ctx) => crate::transcribe::transcribe(ctx, &samples)?,
+        RecorderDecoderModel::Whisper(ctx) => crate::transcribe::transcribe(ctx, &samples, |_| {})?,
         RecorderDecoderModel::GigaAm(model) => model.transcribe_recording(&samples, |_| {})?,
         RecorderDecoderModel::QwenGguf(model) => model.transcribe_recording(&samples, |_| {})?,
     };
@@ -50,10 +50,10 @@ pub(super) fn refine_recorder_transcript(
             .saturating_add(from_sample)
             .min(frame_count)
     };
-    let updates = transcription
+    let segments = transcription
         .segments
         .into_iter()
-        .map(|segment| RecorderTranscriptUpdate::Committed {
+        .map(|segment| NewRecorderSegment {
             start_sample: to_sample(segment.start_ms),
             end_sample: to_sample(segment.end_ms),
             text: segment.text,
@@ -63,7 +63,7 @@ pub(super) fn refine_recorder_transcript(
     RecorderStore::open_runtime(app_support_dir)?.replace_transcript(
         session.id,
         from_sample,
-        updates,
+        segments,
     )
 }
 
@@ -152,7 +152,7 @@ async fn load_usable_model(
     session: &RecorderSession,
 ) -> Result<RecorderDecoderModel> {
     let load = |model_id: String| async move {
-        let spec = asr::resolve_selection(&model_id, AsrMode::Recorder, AsrLanguage::Auto)?;
+        let spec = asr::resolve_selection(&model_id, AsrMode::Recorder)?;
         load_decoder_model(state, app_support_dir, spec).await
     };
     let own_error = match load(session.asr_model_id.clone()).await {

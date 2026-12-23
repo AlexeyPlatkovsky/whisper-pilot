@@ -112,16 +112,11 @@ pub struct RecorderSegment {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RecorderTranscriptUpdate {
-    Partial {
-        text: String,
-    },
-    Committed {
-        start_sample: u64,
-        end_sample: u64,
-        text: String,
-        language: String,
-    },
+pub struct NewRecorderSegment {
+    pub start_sample: u64,
+    pub end_sample: u64,
+    pub text: String,
+    pub language: String,
 }
 
 pub struct RecorderStore {
@@ -190,20 +185,17 @@ impl RecorderStore {
         require_changed(changed, "Recorder session", id)
     }
 
-    pub fn apply_transcript_update(
+    pub fn append_segment(
         &self,
         session_id: RecorderSessionId,
-        update: RecorderTranscriptUpdate,
-    ) -> Result<Option<RecorderSegment>> {
-        let RecorderTranscriptUpdate::Committed {
+        segment: NewRecorderSegment,
+    ) -> Result<RecorderSegment> {
+        let NewRecorderSegment {
             start_sample,
             end_sample,
             text,
             language,
-        } = update
-        else {
-            return Ok(None);
-        };
+        } = segment;
         if end_sample < start_sample {
             return Err(AppError::Store(
                 "Recorder segment ends before it starts".into(),
@@ -241,14 +233,14 @@ impl RecorderStore {
             )
             .map_err(store_error)?;
         transaction.commit().map_err(store_error)?;
-        Ok(Some(RecorderSegment {
+        Ok(RecorderSegment {
             id,
             session_id,
             start_sample,
             end_sample,
             text,
             language,
-        }))
+        })
     }
 
     pub fn list_segments(&self, session_id: RecorderSessionId) -> Result<Vec<RecorderSegment>> {
@@ -276,32 +268,19 @@ impl RecorderStore {
         &self,
         session_id: RecorderSessionId,
         from_sample: u64,
-        updates: Vec<RecorderTranscriptUpdate>,
+        segments: Vec<NewRecorderSegment>,
     ) -> Result<()> {
-        let mut committed = Vec::with_capacity(updates.len());
-        for update in updates {
-            let RecorderTranscriptUpdate::Committed {
-                start_sample,
-                end_sample,
-                text,
-                language,
-            } = update
-            else {
-                return Err(AppError::Store(
-                    "Recorder quality pass may contain only committed segments".into(),
-                ));
-            };
-            if end_sample < start_sample {
+        for segment in &segments {
+            if segment.end_sample < segment.start_sample {
                 return Err(AppError::Store(
                     "Recorder replacement segment ends before it starts".into(),
                 ));
             }
-            if start_sample < from_sample {
+            if segment.start_sample < from_sample {
                 return Err(AppError::Store(
                     "Recorder replacement segment starts before the replaced part".into(),
                 ));
             }
-            committed.push((start_sample, end_sample, text, language));
         }
 
         let mut connection = self.connection()?;
@@ -335,13 +314,19 @@ impl RecorderStore {
                 params![session_id, from_sample],
             )
             .map_err(store_error)?;
-        for (start_sample, end_sample, text, language) in committed {
+        for segment in segments {
             transaction
                 .execute(
                     "INSERT INTO recorder_segments
                         (session_id, start_sample, end_sample, text, language)
                      VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![session_id, start_sample, end_sample, text, language],
+                    params![
+                        session_id,
+                        segment.start_sample,
+                        segment.end_sample,
+                        segment.text,
+                        segment.language
+                    ],
                 )
                 .map_err(store_error)?;
         }

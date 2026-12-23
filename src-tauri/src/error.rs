@@ -22,9 +22,6 @@ pub enum AppError {
     #[error("transcription failed: {0}")]
     Transcribe(String),
 
-    #[error("transcription stopped")]
-    Cancelled,
-
     #[error("invalid setting: {0}")]
     InvalidSetting(String),
 
@@ -51,9 +48,6 @@ pub enum AppError {
 
     #[error("local AI request failed: {0}")]
     Llm(String),
-
-    #[error("a translation is already in progress; retry shortly")]
-    TranslationBusy,
 
     #[error("{0}")]
     Io(String),

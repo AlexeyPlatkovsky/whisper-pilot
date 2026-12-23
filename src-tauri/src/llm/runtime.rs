@@ -256,16 +256,13 @@ impl LlmRuntime {
     pub(crate) fn shared_backend(&self) -> Arc<SharedLlamaBackend> {
         Arc::clone(&self.backend)
     }
-    pub fn infer(&self, model_path: &Path, kind: LlmJobKind, prompt: &str) -> Result<String> {
-        self.infer_with_model_resolver(kind, prompt, || Ok(model_path.to_path_buf()))
-    }
 
     /// Resolve the selected model only after this job owns the scheduler
     /// lease. A queued model-mutation barrier therefore either waits for this
     /// active job or completes first and cancels this job's older generation;
     /// no command can resolve an obsolete path in the gap between Settings
     /// mutation and scheduler admission.
-    pub fn infer_with_model_resolver(
+    pub fn infer(
         &self,
         kind: LlmJobKind,
         prompt: &str,

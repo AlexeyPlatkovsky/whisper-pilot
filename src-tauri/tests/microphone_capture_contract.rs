@@ -1,8 +1,5 @@
 use std::f32::consts::TAU;
-use whisperpilot_lib::microphone_audio::{
-    BandlimitedChunkResampler, MicrophoneChunkNormalizer, PooledMicrophoneSamples,
-    ReusableMicrophoneBufferPool, ReusableMicrophoneChunkBuffer,
-};
+use whisperpilot_lib::microphone_audio::{BandlimitedChunkResampler, ReusableMicrophoneBufferPool};
 
 const INFO_PLIST: &str = include_str!("../Info.plist");
 
@@ -33,124 +30,42 @@ fn resample_all(source_rate: u32, target_rate: u32, input: &[f32]) -> Vec<f32> {
     output
 }
 
-fn pooled_allocation(chunk: &PooledMicrophoneSamples) -> (*const f32, usize) {
-    (chunk.samples().as_ptr(), chunk.capacity())
+fn i16_to_f32(sample: i16) -> f32 {
+    f32::from(sample) / 32_768.0
 }
 
 #[test]
-fn downmixes_stereo_while_preserving_native_rate_and_every_frame() {
-    let mut normalizer = MicrophoneChunkNormalizer::new(48_000, 2).unwrap();
-
-    let chunk = normalizer
-        .push_f32(&[1.0, -1.0, 0.75, 0.25, -0.5, -0.25])
-        .unwrap();
-
-    assert_eq!(chunk.start_sample, 0);
-    assert_eq!(chunk.captured_end_sample, 3);
-    assert_samples_close(&chunk.samples, &[0.0, 0.5, -0.375]);
-}
-
-#[test]
-fn native_clock_is_monotonic_across_callback_boundaries() {
-    let mut normalizer = MicrophoneChunkNormalizer::new(48_000, 1).unwrap();
-    let first = normalizer.push_f32(&[0.0, 0.1, 0.2]).unwrap();
-    let second = normalizer.push_f32(&[0.3, 0.4]).unwrap();
-
-    assert_eq!(first.start_sample, 0);
-    assert_eq!(first.captured_end_sample, 3);
-    assert_samples_close(&first.samples, &[0.0, 0.1, 0.2]);
-    assert_eq!(second.start_sample, 3);
-    assert_eq!(second.captured_end_sample, 5);
-    assert_samples_close(&second.samples, &[0.3, 0.4]);
-}
-
-#[test]
-fn native_downmix_preserves_silence_without_upsampling_or_downsampling() {
-    let mut normalizer = MicrophoneChunkNormalizer::new(44_100, 2).unwrap();
-
-    let chunk = normalizer.push_f32(&vec![0.0; 4_410 * 2]).unwrap();
-
-    assert_eq!(chunk.samples.len(), 4_410);
-    assert_eq!(chunk.captured_end_sample, 4_410);
-    assert!(chunk.samples.iter().all(|sample| *sample == 0.0));
-}
-
-#[test]
-fn rejects_invalid_hardware_formats_and_partial_frames() {
-    assert!(MicrophoneChunkNormalizer::new(0, 1).is_err());
-    assert!(MicrophoneChunkNormalizer::new(48_000, 0).is_err());
-
-    let mut normalizer = MicrophoneChunkNormalizer::new(48_000, 2).unwrap();
-    assert!(normalizer.push_f32(&[0.1, 0.2, 0.3]).is_err());
-}
-
-#[test]
-fn reusable_callback_buffer_keeps_allocation_and_clock_for_i16_and_f32_input() {
-    let mut buffer = ReusableMicrophoneChunkBuffer::new(2, 4).unwrap();
-    let warmup = buffer
-        .prepare_from(&[0.0_f32, 0.0, 0.25, 0.75, -0.5, 0.5, 1.0, -1.0])
-        .unwrap();
-    assert_eq!(warmup.start_sample, 0);
-    assert_eq!(warmup.captured_end_sample, 4);
-    assert_samples_close(buffer.samples(), &[0.0, 0.5, 0.0, 0.0]);
-
-    let warmed_capacity = buffer.capacity();
-    let warmed_pointer = buffer.samples().as_ptr();
-
-    let integer = buffer
-        .prepare_from(&[16_384_i16, -16_384, 8_192, 24_576])
-        .unwrap();
-    assert_eq!(integer.start_sample, 4);
-    assert_eq!(integer.captured_end_sample, 6);
-    assert_eq!(buffer.capacity(), warmed_capacity);
-    assert_eq!(buffer.samples().as_ptr(), warmed_pointer);
-    assert_samples_close(buffer.samples(), &[0.0, 0.5]);
-
-    let float = buffer
-        .prepare_from(&[0.5_f32, -0.5, 0.25, 0.75, -1.0, 0.0])
-        .unwrap();
-    assert_eq!(float.start_sample, 6);
-    assert_eq!(float.captured_end_sample, 9);
-    assert_eq!(buffer.capacity(), warmed_capacity);
-    assert_eq!(buffer.samples().as_ptr(), warmed_pointer);
-    assert_samples_close(buffer.samples(), &[0.0, 0.5, -0.5]);
-}
-
-#[test]
-fn pooled_chunk_drop_returns_the_same_allocation_for_the_next_callback() {
+fn a_dropped_chunk_returns_its_buffer_to_the_next_callback() {
     let mut pool = ReusableMicrophoneBufferPool::new(2, 4, 1).unwrap();
-    let first = pool.prepare_from(&[0.0_f32, 1.0, -1.0, 1.0]).unwrap();
-    assert_eq!(first.start_sample(), 0);
-    assert_eq!(first.captured_end_sample(), 2);
+    let first = pool
+        .prepare_from(&[0.0_f32, 1.0, -1.0, 1.0], |sample| sample)
+        .unwrap();
     assert_samples_close(first.samples(), &[0.5, 0.0]);
-    let first_allocation = pooled_allocation(&first);
+    let storage = first.samples().as_ptr();
+    assert!(
+        pool.prepare_from(&[0.0_f32, 0.0], |sample| sample).is_err(),
+        "a callback must not allocate while the consumer holds every buffer"
+    );
 
     drop(first);
 
     let second = pool
-        .prepare_from(&[0_i16, 16_384, -16_384, 16_384])
+        .prepare_from(&[0_i16, 16_384, -16_384, 16_384, 0, 0], i16_to_f32)
         .unwrap();
-    assert_eq!(second.start_sample(), 2);
-    assert_eq!(second.captured_end_sample(), 4);
-    assert_samples_close(second.samples(), &[0.25, 0.0]);
-    assert_eq!(pooled_allocation(&second), first_allocation);
+    assert_samples_close(second.samples(), &[0.25, 0.0, 0.0]);
+    assert_eq!(second.samples().as_ptr(), storage);
 }
 
 #[test]
-fn pool_rejects_undersized_storage_and_recovers_from_malformed_input() {
-    let undersized = Vec::<f32>::with_capacity(3);
-    let mut undersized_pool =
-        ReusableMicrophoneBufferPool::from_storage(2, 4, vec![undersized]).unwrap();
-    assert!(undersized_pool.prepare_from(&[0.0_f32, 0.0]).is_err());
+fn a_malformed_callback_does_not_cost_a_buffer() {
+    assert!(ReusableMicrophoneBufferPool::new(0, 4, 1).is_err());
+    let mut pool = ReusableMicrophoneBufferPool::new(2, 2, 1).unwrap();
 
-    let valid_storage = Vec::<f32>::with_capacity(4);
-    let valid_pointer = valid_storage.as_ptr();
-    let mut pool = ReusableMicrophoneBufferPool::from_storage(2, 4, vec![valid_storage]).unwrap();
-    assert!(pool.prepare_from(&[0.0_f32, 0.0, 0.5]).is_err());
+    let partial_frame = pool.prepare_from(&[0.0_f32, 0.0, 0.5], |sample| sample);
+    let oversized = pool.prepare_from(&[0.0_f32; 6], |sample| sample);
 
-    let recovered = pool.prepare_from(&[0.0_f32, 1.0, -1.0, 1.0]).unwrap();
-    assert_eq!(recovered.samples().as_ptr(), valid_pointer);
-    assert_samples_close(recovered.samples(), &[0.5, 0.0]);
+    assert!(partial_frame.is_err() && oversized.is_err());
+    assert!(pool.prepare_from(&[0.0_f32; 4], |sample| sample).is_ok());
 }
 
 #[test]

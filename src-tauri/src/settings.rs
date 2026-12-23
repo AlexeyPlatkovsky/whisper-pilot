@@ -265,11 +265,7 @@ pub fn set_setting(app_support_dir: &Path, key: &str, value: &str) -> Result<Set
                     "active_model.transcription must not be empty".to_string(),
                 ));
             }
-            crate::asr::resolve_selection(
-                value,
-                crate::asr::AsrMode::Meeting,
-                crate::asr::AsrLanguage::Auto,
-            )?;
+            crate::asr::resolve_selection(value, crate::asr::AsrMode::Meeting)?;
             settings.active_model_transcription = Some(value.to_string());
         }
         KEY_ACTIVE_MODEL_DIARIZATION => {

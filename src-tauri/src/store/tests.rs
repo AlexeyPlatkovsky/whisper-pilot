@@ -312,22 +312,3 @@ fn given_meeting_with_dependents_when_deleted_then_segments_and_mfu_are_cascaded
         .is_empty());
     assert_eq!(store.get_mfu(meeting_id).expect("get mfu"), None);
 }
-
-#[test]
-fn given_saved_mfu_when_deleted_then_only_the_mfu_record_is_removed() {
-    let temp = tempfile::tempdir().expect("temporary app-support directory");
-    let store = Store::open(temp.path()).expect("open database");
-    let meeting_id = store
-        .create_meeting(draft("MFU", 100))
-        .expect("create meeting")
-        .id;
-    store.upsert_mfu(&mfu(meeting_id)).expect("upsert mfu");
-
-    store.delete_mfu(meeting_id).expect("delete mfu");
-
-    assert_eq!(store.get_mfu(meeting_id).expect("get mfu"), None);
-    assert!(store
-        .get_meeting(meeting_id)
-        .expect("get meeting")
-        .is_some());
-}

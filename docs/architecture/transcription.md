@@ -267,7 +267,7 @@ continuity. This runs on every read path (`open_meeting`, `save_transcript`,
 `segments` table itself keeps storing whisper's original fine-grained rows
 (see Transcription Model & Persistence above) — coalescing is display-only.
 
-**Diarization now runs automatically as part of `transcribe_file`** (WP-31):
+**Diarization now runs automatically as part of `transcribe_meeting`** (WP-31):
 audio is decoded once and both transcription and diarization run over the
 same samples (each on its own `spawn_blocking`, off the async reactor);
 `diarize_samples` auto-detects the speaker count (no override parameter
@@ -275,7 +275,7 @@ exposed yet) and, on success, `assign_speaker_ids` writes each segment's
 `speaker_id` in place. Diarization failure of any kind — missing models, an
 engine error, or the blocking task itself panicking — is fail-open: it is
 logged and the transcription still returns its (speaker-less) segments,
-never failing `transcribe_file`. Transcription has no in-process Stop;
+never failing `transcribe_meeting`. Transcription has no in-process Stop;
 the isolated worker design for restoring it is tracked separately (WP-87).
 
 **The active diarization embedding model is user-selectable** (WP-52): Settings

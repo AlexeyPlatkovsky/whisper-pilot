@@ -4,7 +4,6 @@
 use serde::{Deserialize, Serialize};
 
 pub const BUBBLE_SIZE: f64 = 120.0;
-pub const DRAG_THRESHOLD: f64 = 5.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct LogicalPoint {
@@ -49,26 +48,6 @@ impl LogicalRect {
             && point.y >= self.origin.y
             && point.x < self.origin.x + self.size.width
             && point.y < self.origin.y + self.size.height
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BubbleGesture {
-    Click,
-    Drag,
-}
-
-pub fn classify_gesture(
-    origin: LogicalPoint,
-    current: LogicalPoint,
-    threshold: f64,
-) -> BubbleGesture {
-    let dx = current.x - origin.x;
-    let dy = current.y - origin.y;
-    if dx.hypot(dy) > threshold {
-        BubbleGesture::Drag
-    } else {
-        BubbleGesture::Click
     }
 }
 

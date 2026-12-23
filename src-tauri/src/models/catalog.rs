@@ -35,7 +35,6 @@ pub struct ModelCatalogEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LlmProfile {
-    Legacy,
     Fast,
     Quality,
 }

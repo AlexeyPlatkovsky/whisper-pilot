@@ -53,35 +53,6 @@ impl AsrMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AsrLanguage {
-    Auto,
-    Russian,
-    English,
-}
-
-impl AsrLanguage {
-    pub fn parse(value: &str) -> Result<Self> {
-        match value {
-            "auto" => Ok(Self::Auto),
-            "ru" => Ok(Self::Russian),
-            "en" => Ok(Self::English),
-            other => Err(AppError::InvalidSetting(format!(
-                "ASR language must be auto, ru, or en, got {other}"
-            ))),
-        }
-    }
-
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Russian => "ru",
-            Self::English => "en",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct AsrCapabilities {
     pub offline: bool,
@@ -166,11 +137,7 @@ pub fn spec_by_id(model_id: &str) -> Option<&'static AsrModelSpec> {
     ASR_SPECS.iter().find(|spec| spec.model_id == model_id)
 }
 
-pub fn resolve_selection(
-    model_id: &str,
-    mode: AsrMode,
-    language: AsrLanguage,
-) -> Result<&'static AsrModelSpec> {
+pub fn resolve_selection(model_id: &str, mode: AsrMode) -> Result<&'static AsrModelSpec> {
     let spec = spec_by_id(model_id)
         .ok_or_else(|| AppError::InvalidSetting(format!("unknown ASR model id: {model_id}")))?;
     if !spec.compatible_modes.contains(&mode) {
@@ -180,6 +147,5 @@ pub fn resolve_selection(
             mode.as_str()
         )));
     }
-    let _ = language;
     Ok(spec)
 }

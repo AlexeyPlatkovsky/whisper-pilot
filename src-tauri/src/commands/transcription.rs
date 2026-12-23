@@ -102,7 +102,7 @@ async fn decode_and_transcribe(
         };
         match model {
             MeetingDecoderModel::Whisper(ctx) => {
-                transcribe::transcribe_with_progress(&ctx, samples, emit_progress)
+                transcribe::transcribe(&ctx, samples, emit_progress)
             }
             #[cfg(target_os = "macos")]
             MeetingDecoderModel::QwenGguf(model) => {
@@ -221,11 +221,7 @@ async fn resolve_meeting_asr_and_claim<'a>(
         .active_model_transcription
         .as_deref()
         .unwrap_or(crate::asr::DEFAULT_ASR_MODEL_ID);
-    let asr_spec = crate::asr::resolve_selection(
-        model_id,
-        crate::asr::AsrMode::Meeting,
-        crate::asr::AsrLanguage::Auto,
-    )?;
+    let asr_spec = crate::asr::resolve_selection(model_id, crate::asr::AsrMode::Meeting)?;
     let usage = streaming_session::WhisperUsageGuard::acquire(
         &state.whisper_busy,
         streaming_session::WhisperUser::Meeting,

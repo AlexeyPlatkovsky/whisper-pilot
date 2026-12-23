@@ -80,7 +80,7 @@ pub(crate) async fn generate_mfu(
     let transcript_clone = transcript.clone();
     let llm_runtime = Arc::clone(&state.llm_runtime);
     let generated = tokio::task::spawn_blocking(move || {
-        llm::generate_mfu_with_model_resolver(&llm_runtime, &transcript_clone, || {
+        llm::generate_mfu(&llm_runtime, &transcript_clone, || {
             resolve_llm_model_path(&model_dir)
         })
     })
@@ -114,7 +114,7 @@ pub(crate) async fn generate_streaming_mfu(
     let transcript_clone = transcript.clone();
     let llm_runtime = Arc::clone(&state.llm_runtime);
     let generated = tokio::task::spawn_blocking(move || {
-        llm::generate_mfu_with_model_resolver(&llm_runtime, &transcript_clone, || {
+        llm::generate_mfu(&llm_runtime, &transcript_clone, || {
             resolve_llm_model_path(&model_dir)
         })
     })
@@ -148,7 +148,7 @@ pub(crate) async fn generate_streaming_prettify(
     let model_dir = app_support_dir.clone();
     let llm_runtime = Arc::clone(&state.llm_runtime);
     tokio::task::spawn_blocking(move || {
-        llm::prettify_transcript_with_model_resolver(&llm_runtime, &transcript, || {
+        llm::prettify_transcript(&llm_runtime, &transcript, || {
             resolve_llm_model_path(&model_dir)
         })
     })
@@ -207,7 +207,7 @@ pub(crate) async fn generate_recorder_polish(
     let model_dir = app_support_dir.clone();
     let llm_runtime = Arc::clone(&state.llm_runtime);
     tokio::task::spawn_blocking(move || {
-        llm::prettify_transcript_with_model_resolver(&llm_runtime, &transcript, || {
+        llm::prettify_transcript(&llm_runtime, &transcript, || {
             resolve_llm_model_path(&model_dir)
         })
     })
@@ -274,7 +274,7 @@ pub(crate) async fn translate_streaming_window(
     let text_clone = text.clone();
     let llm_runtime = Arc::clone(&state.llm_runtime);
     tokio::task::spawn_blocking(move || {
-        streaming::translate_and_store_if_current(
+        streaming::translate_and_store(
             &app_support_dir_clone,
             session_id,
             window_index,
@@ -283,13 +283,9 @@ pub(crate) async fn translate_streaming_window(
             context.as_deref(),
             now,
             |source, lang, ctx| {
-                llm::translate_paragraph_with_model_resolver(
-                    &llm_runtime,
-                    source,
-                    lang,
-                    ctx,
-                    || resolve_llm_model_path(&model_dir),
-                )
+                llm::translate_paragraph(&llm_runtime, source, lang, ctx, || {
+                    resolve_llm_model_path(&model_dir)
+                })
             },
         )
     })

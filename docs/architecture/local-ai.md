@@ -123,7 +123,7 @@ text, context)` command (`commands/mfu.rs`, renamed from
 `translate_streaming_paragraph` by ADR-016/WP-103) validates the request
 cheaply first (`streaming::ensure_translation_request_is_valid`: supported
 target language, session exists, non-empty source text), then runs
-`streaming::translate_and_store_if_current` on
+`streaming::translate_and_store` on
 a `spawn_blocking` task. Before inference, the store verifies that the exact
 source window is still current and successfully decoded; failed or stale
 windows therefore consume no Metal time. The scheduler-admitted job resolves

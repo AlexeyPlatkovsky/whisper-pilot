@@ -8,7 +8,6 @@ use crate::streaming_audio::CapturedAudioChunk;
 use crate::transcribe;
 use std::borrow::Cow;
 use std::sync::mpsc::Receiver;
-use std::time::Instant;
 
 const RATE: usize = SAMPLE_RATE as usize;
 /// Provisional text is decoded again after this much new audio, which keeps it
@@ -128,7 +127,7 @@ impl<D: SessionDecoder, S: SpeechDetector> Pipeline<D, S> {
         let start = self.audio.start_sample();
         let result = self.decode(&samples, start, WindowResultKind::Partial);
         self.partial_len = len;
-        self.results_tx.send_partial(result).map_err(|_| Closed)
+        self.results_tx.send(result).map_err(|_| Closed)
     }
 
     /// Commit what is left before a gap or at the end of the session.
@@ -161,7 +160,6 @@ impl<D: SessionDecoder, S: SpeechDetector> Pipeline<D, S> {
             end_ms: self
                 .position_ms(end_sample)
                 .max(self.position_ms(start_sample) + 1),
-            decode_ms: 0,
             outcome: Err(AppError::Capture(
                 "Meeting transcript has a gap because live audio processing was overloaded.".into(),
             )),
@@ -181,7 +179,6 @@ impl<D: SessionDecoder, S: SpeechDetector> Pipeline<D, S> {
         start_sample: u64,
         kind: WindowResultKind,
     ) -> WindowResult {
-        let started = Instant::now();
         let profile = match kind {
             WindowResultKind::Partial => SessionDecodeProfile::FastPartial,
             _ => SessionDecodeProfile::Quality,
@@ -214,7 +211,6 @@ impl<D: SessionDecoder, S: SpeechDetector> Pipeline<D, S> {
             window_index: self.window_index,
             start_ms,
             end_ms: start_ms + samples_to_ms(samples.len() as u64),
-            decode_ms: started.elapsed().as_millis() as u64,
             outcome,
         }
     }

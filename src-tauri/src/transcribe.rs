@@ -170,9 +170,7 @@ unsafe extern "C" fn progress_trampoline<F: FnMut(i32)>(
     unsafe { (*user_data.cast::<F>())(progress) }
 }
 
-/// Streaming progress uses a raw callback so the concrete closure remains
-/// valid for the synchronous decode. Meeting does not install this callback;
-/// see WP-86.
+/// A raw callback, so that the closure stays valid for the synchronous decode.
 fn install_progress_callback<F: FnMut(i32)>(params: &mut FullParams, on_progress: &mut F) {
     unsafe {
         params.set_progress_callback(Some(progress_trampoline::<F>));
@@ -180,24 +178,9 @@ fn install_progress_callback<F: FnMut(i32)>(params: &mut FullParams, on_progress
     }
 }
 
-/// Transcribe 16 kHz mono samples into timestamped, auto-detected segments.
-/// A fresh state suits one-shot Meeting decode; Streaming reuses its state.
-pub fn transcribe(ctx: &WhisperContext, samples: &[f32]) -> Result<Transcription> {
-    let mut state = ctx
-        .create_state()
-        .map_err(|e| AppError::Transcribe(e.to_string()))?;
-    transcribe_state(
-        &mut state,
-        samples,
-        None::<fn(i32)>,
-        None,
-        DecodeProfile::Quality,
-    )
-}
-
-/// [`transcribe`] with Whisper's own 0–100 completion estimate. The callback
-/// remains alive through the synchronous native decode in `transcribe_state`.
-pub fn transcribe_with_progress(
+/// Transcribe a whole recording of 16 kHz mono samples. `on_progress` gets
+/// Whisper's own 0–100 estimate.
+pub fn transcribe(
     ctx: &WhisperContext,
     samples: &[f32],
     on_progress: impl FnMut(i32),
@@ -214,37 +197,9 @@ pub fn transcribe_with_progress(
     )
 }
 
-/// [`transcribe`] with a caller-owned state. Reusing one state across calls
-/// is upstream's own pattern (`whisper_full` reuses `ctx->state`; each call
-/// clears its results, recomputes the mel spectrogram, and clears the
-/// self-attention KV cache), so a sequential caller may keep one state for as
-/// long as it likes.
+/// Decode one window with the state that its live session keeps. The prompt, the
+/// confirmed text so far, only steers the decoder and is never returned.
 pub fn transcribe_with_state(
-    state: &mut WhisperState,
-    samples: &[f32],
-    on_progress: impl FnMut(i32),
-) -> Result<Transcription> {
-    transcribe_state(
-        state,
-        samples,
-        Some(on_progress),
-        None,
-        DecodeProfile::Quality,
-    )
-}
-
-/// Streaming decode with the last confirmed transcript as a vocabulary and
-/// continuity hint. The prompt is never treated as output; only the current
-/// audio window's decoded segments are returned.
-pub fn transcribe_with_state_and_prompt(
-    state: &mut WhisperState,
-    samples: &[f32],
-    prompt: Option<&str>,
-) -> Result<Transcription> {
-    transcribe_with_state_and_prompt_profile(state, samples, prompt, DecodeProfile::Quality)
-}
-
-pub fn transcribe_with_state_and_prompt_profile(
     state: &mut WhisperState,
     samples: &[f32],
     prompt: Option<&str>,
@@ -342,12 +297,6 @@ fn transcribe_state<F: FnMut(i32)>(
         // than what it was asked for.
         language: detected_language(state.full_lang_id_from_state()),
     })
-}
-
-/// Full path from a picked file to timestamped segments.
-pub fn transcribe_file(ctx: &WhisperContext, input: &Path) -> Result<Transcription> {
-    let samples = crate::audio::load_samples(input)?;
-    transcribe(ctx, &samples)
 }
 
 #[cfg(test)]
@@ -472,11 +421,6 @@ mod tests {
         assert_eq!(transcription.segments[0].text, "на завтра");
         assert_eq!(transcription.segments[0].start_ms, 0);
         assert_eq!(transcription.segments[0].end_ms, 1_050);
-    }
-
-    #[test]
-    fn meeting_transcribe_api_does_not_require_a_progress_callback() {
-        let _meeting_transcribe: fn(&WhisperContext, &[f32]) -> Result<Transcription> = transcribe;
     }
 
     #[test]

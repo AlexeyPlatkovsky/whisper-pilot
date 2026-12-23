@@ -1,20 +1,4 @@
-use whisperpilot_lib::bubble_window::{
-    clamp_top_left, classify_gesture, BubbleGesture, LogicalPoint, LogicalRect, LogicalSize,
-};
-
-#[test]
-fn movement_at_threshold_is_a_click_and_above_threshold_is_drag_only() {
-    let origin = LogicalPoint::new(10.0, 20.0);
-
-    assert_eq!(
-        classify_gesture(origin, LogicalPoint::new(13.0, 24.0), 5.0),
-        BubbleGesture::Click
-    );
-    assert_eq!(
-        classify_gesture(origin, LogicalPoint::new(14.0, 24.0), 5.0),
-        BubbleGesture::Drag
-    );
-}
+use whisperpilot_lib::bubble_window::{clamp_top_left, LogicalPoint, LogicalRect, LogicalSize};
 
 #[test]
 fn restore_position_is_clamped_to_the_monitor_that_contains_the_bubble() {

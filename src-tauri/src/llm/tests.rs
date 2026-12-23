@@ -142,7 +142,7 @@ fn queued_old_generation_does_not_resolve_model_after_mutation_barrier() {
     let inference_runtime = Arc::clone(&runtime);
     let inference_resolver_called = Arc::clone(&resolver_called);
     let inference = std::thread::spawn(move || {
-        inference_runtime.infer_with_model_resolver(LlmJobKind::Prettify, "hello", || {
+        inference_runtime.infer(LlmJobKind::Prettify, "hello", || {
             inference_resolver_called.store(true, Ordering::Release);
             Err(AppError::Llm("resolver must not run".to_string()))
         })
@@ -179,7 +179,7 @@ fn scheduler_releases_lease_when_model_resolution_panics() {
     let runtime = LlmRuntime::default();
 
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _ = runtime.infer_with_model_resolver(LlmJobKind::Prettify, "hello", || {
+        let _ = runtime.infer(LlmJobKind::Prettify, "hello", || {
             panic!("simulated resolver panic")
         });
     }));
@@ -204,7 +204,7 @@ fn scheduler_releases_lease_when_model_resolution_returns_cancelled_error() {
     let runtime = LlmRuntime::default();
 
     let error = runtime
-        .infer_with_model_resolver(LlmJobKind::Prettify, "hello", || {
+        .infer(LlmJobKind::Prettify, "hello", || {
             Err(AppError::Llm("model resolution cancelled".to_string()))
         })
         .expect_err("cancelled resolution must fail the current job");

@@ -1,7 +1,7 @@
 use whisperpilot_lib::microphone_permission::{
     decide_microphone_permission, microphone_permission_status_from_raw,
     microphone_permission_status_from_request, MicrophonePermissionDecision,
-    MicrophonePermissionIntent, MicrophonePermissionStatus,
+    MicrophonePermissionStatus,
 };
 
 const LIB_RS: &str = include_str!("../src/lib.rs");
@@ -63,37 +63,13 @@ fn permission_status_serializes_as_snake_case() {
 }
 
 #[test]
-fn query_never_requests_the_system_prompt() {
-    for status in [
-        MicrophonePermissionStatus::NotDetermined,
-        MicrophonePermissionStatus::Denied,
-        MicrophonePermissionStatus::Restricted,
-        MicrophonePermissionStatus::Authorized,
-        MicrophonePermissionStatus::Unavailable,
-    ] {
-        assert_eq!(
-            decide_microphone_permission(true, status, MicrophonePermissionIntent::Query),
-            MicrophonePermissionDecision::Return(status)
-        );
-    }
-}
-
-#[test]
 fn request_only_prompts_when_not_determined_and_maps_completion() {
     assert_eq!(
-        decide_microphone_permission(
-            true,
-            MicrophonePermissionStatus::NotDetermined,
-            MicrophonePermissionIntent::Request,
-        ),
+        decide_microphone_permission(true, MicrophonePermissionStatus::NotDetermined,),
         MicrophonePermissionDecision::RequestSystemPrompt
     );
     assert_eq!(
-        decide_microphone_permission(
-            true,
-            MicrophonePermissionStatus::Denied,
-            MicrophonePermissionIntent::Request,
-        ),
+        decide_microphone_permission(true, MicrophonePermissionStatus::Denied,),
         MicrophonePermissionDecision::Return(MicrophonePermissionStatus::Denied)
     );
     assert_eq!(
@@ -108,15 +84,10 @@ fn request_only_prompts_when_not_determined_and_maps_completion() {
 
 #[test]
 fn unavailable_platform_never_prompts() {
-    for intent in [
-        MicrophonePermissionIntent::Query,
-        MicrophonePermissionIntent::Request,
-    ] {
-        assert_eq!(
-            decide_microphone_permission(false, MicrophonePermissionStatus::NotDetermined, intent,),
-            MicrophonePermissionDecision::Return(MicrophonePermissionStatus::Unavailable)
-        );
-    }
+    assert_eq!(
+        decide_microphone_permission(false, MicrophonePermissionStatus::NotDetermined),
+        MicrophonePermissionDecision::Return(MicrophonePermissionStatus::Unavailable)
+    );
 }
 
 #[test]

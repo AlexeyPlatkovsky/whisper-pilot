@@ -32,12 +32,7 @@ impl SessionDecoder for WhisperSessionDecoder {
         profile: SessionDecodeProfile,
     ) -> crate::error::Result<Transcription> {
         let prompt = whisper_streaming_prompt(context);
-        transcribe::transcribe_with_state_and_prompt_profile(
-            &mut self.state,
-            samples,
-            Some(&prompt),
-            profile,
-        )
+        transcribe::transcribe_with_state(&mut self.state, samples, Some(&prompt), profile)
     }
 
     fn has_reliable_segment_timestamps(&self) -> bool {

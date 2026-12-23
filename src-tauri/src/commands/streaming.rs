@@ -251,11 +251,7 @@ pub(crate) async fn start_streaming_session(
         .active_model_transcription
         .as_deref()
         .unwrap_or(crate::asr::DEFAULT_ASR_MODEL_ID);
-    let asr_spec = crate::asr::resolve_selection(
-        model_id,
-        crate::asr::AsrMode::Streaming,
-        crate::asr::AsrLanguage::Auto,
-    )?;
+    let asr_spec = crate::asr::resolve_selection(model_id, crate::asr::AsrMode::Streaming)?;
     let now = now_ms()?;
     let (id, created_for_start) = match session_id {
         Some(id) => (id, false),

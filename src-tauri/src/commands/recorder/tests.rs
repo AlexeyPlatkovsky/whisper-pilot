@@ -50,7 +50,10 @@ fn record_one_second(
     let (samples_tx, samples_rx) = sync_channel(94);
     for frames in std::iter::repeat_n(512, 93).chain([384]) {
         samples_tx
-            .send(pool.prepare_from(&[0.25_f32; 512][..frames]).unwrap())
+            .send(
+                pool.prepare_from(&[0.25_f32; 512][..frames], |sample| sample)
+                    .unwrap(),
+            )
             .unwrap();
     }
     drop(samples_tx);

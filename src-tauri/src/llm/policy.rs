@@ -128,21 +128,11 @@ pub(crate) fn parse_notes_json(raw: &str) -> Result<GeneratedMfu> {
 
 pub fn generate_mfu(
     runtime: &LlmRuntime,
-    model_path: &Path,
-    transcript: &str,
-) -> Result<GeneratedMfu> {
-    generate_mfu_with_inference(transcript, |prompt| {
-        runtime.infer(model_path, LlmJobKind::Mfu, prompt)
-    })
-}
-
-pub fn generate_mfu_with_model_resolver(
-    runtime: &LlmRuntime,
     transcript: &str,
     resolve_model: impl Fn() -> Result<std::path::PathBuf>,
 ) -> Result<GeneratedMfu> {
     generate_mfu_with_inference(transcript, |prompt| {
-        runtime.infer_with_model_resolver(LlmJobKind::Mfu, prompt, &resolve_model)
+        runtime.infer(LlmJobKind::Mfu, prompt, &resolve_model)
     })
 }
 
@@ -252,21 +242,11 @@ pub(crate) fn clean_prettify_output(raw: &str) -> String {
 
 pub fn prettify_transcript(
     runtime: &LlmRuntime,
-    model_path: &Path,
-    transcript: &str,
-) -> Result<String> {
-    prettify_transcript_with_inference(transcript, |prompt| {
-        runtime.infer(model_path, LlmJobKind::Prettify, prompt)
-    })
-}
-
-pub fn prettify_transcript_with_model_resolver(
-    runtime: &LlmRuntime,
     transcript: &str,
     resolve_model: impl Fn() -> Result<std::path::PathBuf>,
 ) -> Result<String> {
     prettify_transcript_with_inference(transcript, |prompt| {
-        runtime.infer_with_model_resolver(LlmJobKind::Prettify, prompt, &resolve_model)
+        runtime.infer(LlmJobKind::Prettify, prompt, &resolve_model)
     })
 }
 

@@ -2,7 +2,7 @@
 
 use super::export;
 use super::{ensure_recorder_session_is_not_live, RecorderSessionDto, RecorderSessionSummaryDto};
-use crate::asr::{self, AsrLanguage, AsrMode};
+use crate::asr::{self, AsrMode};
 use crate::commands::recorder_dto::open_dto;
 use crate::error::{AppError, Result};
 use crate::microphone_permission::{self, MicrophonePermissionStatus};
@@ -11,6 +11,7 @@ use crate::recorder_store::{
     NewRecorderSession, RecorderSegment, RecorderSessionId, RecorderStatus, RecorderStore,
 };
 use crate::state::{app_data_dir, now_ms};
+use crate::transcribe::UNDETECTED_LANGUAGE;
 #[cfg(target_os = "macos")]
 use tauri::{Emitter, Manager};
 
@@ -73,14 +74,12 @@ pub(crate) fn open_recorder_session(
 pub(crate) fn create_recorder_draft(app: tauri::AppHandle) -> Result<RecorderSessionDto> {
     let app_support_dir = app_data_dir(&app)?;
     let settings = crate::settings::get_settings(&app_support_dir);
-    let language = AsrLanguage::Auto;
     let asr_spec = asr::resolve_selection(
         settings
             .active_model_transcription
             .as_deref()
             .unwrap_or(asr::DEFAULT_ASR_MODEL_ID),
         AsrMode::Recorder,
-        language,
     )?;
     let now = now_ms()?;
     let session =
@@ -90,7 +89,7 @@ pub(crate) fn create_recorder_draft(app: tauri::AppHandle) -> Result<RecorderSes
             sample_rate: 48_000,
             asr_model_id: asr_spec.model_id.to_string(),
             asr_engine: asr_spec.engine.as_str().to_string(),
-            asr_language: language.code().to_string(),
+            asr_language: UNDETECTED_LANGUAGE.to_string(),
         })?;
     open_dto(&app_support_dir, session.id)
 }

@@ -305,13 +305,6 @@ impl Store {
             .map_err(store_error)
     }
 
-    pub fn delete_mfu(&self, meeting_id: MeetingId) -> Result<()> {
-        self.connection()?
-            .execute("DELETE FROM mfu WHERE meeting_id = ?1", params![meeting_id])
-            .map_err(store_error)?;
-        Ok(())
-    }
-
     fn connection(&self) -> Result<MutexGuard<'_, Connection>> {
         self.connection
             .lock()

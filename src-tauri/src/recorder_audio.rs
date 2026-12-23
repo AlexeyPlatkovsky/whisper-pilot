@@ -30,7 +30,6 @@ pub struct RecorderAudioWriter {
     sample_rate: u32,
     frames: u64,
     unsynced_samples: u64,
-    checkpoint_count: u64,
 }
 
 impl RecorderAudioWriter {
@@ -71,7 +70,6 @@ impl RecorderAudioWriter {
             sample_rate,
             frames: 0,
             unsynced_samples: 0,
-            checkpoint_count: 1,
         })
     }
 
@@ -135,7 +133,6 @@ impl RecorderAudioWriter {
             sample_rate,
             frames: metadata.frames,
             unsynced_samples: 0,
-            checkpoint_count: 1,
         })
     }
 
@@ -177,12 +174,7 @@ impl RecorderAudioWriter {
         self.file_mut()?.flush()?;
         self.file_mut()?.sync_data()?;
         self.unsynced_samples = 0;
-        self.checkpoint_count = self.checkpoint_count.saturating_add(1);
         Ok(())
-    }
-
-    pub fn checkpoint_count(&self) -> u64 {
-        self.checkpoint_count
     }
 
     pub fn unsynced_samples(&self) -> u64 {

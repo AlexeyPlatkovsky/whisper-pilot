@@ -4,7 +4,7 @@ use super::{
     begin_recorder_capture, emit_error, emit_session, fail_recorder_capture,
     spawn_recorder_pipeline, RecorderDecoderModel,
 };
-use crate::asr::{self, AsrLanguage, AsrMode, AsrModelSpec, AsrRuntime};
+use crate::asr::{self, AsrMode, AsrModelSpec, AsrRuntime};
 use crate::error::{AppError, Result};
 use crate::live_capture::{LiveCapturePhase, LiveCaptureSource};
 use crate::microphone_audio::{MicrophoneCaptureSession, CAPTURE_QUEUE_CAPACITY};
@@ -12,6 +12,7 @@ use crate::recorder_audio::RecorderAudioWriter;
 use crate::recorder_store::{NewRecorderSession, RecorderSessionId, RecorderStore};
 use crate::state::{app_data_dir, now_ms, AppState, LiveCaptureRuntime, RecorderRuntime};
 use crate::streaming_session;
+use crate::transcribe::UNDETECTED_LANGUAGE;
 use std::path::Path;
 use std::sync::mpsc::sync_channel;
 use tauri::Emitter;
@@ -77,7 +78,6 @@ pub(crate) async fn start_recorder_impl(
         .transpose()?;
     let continuing = requested.as_ref().is_some_and(|session| !session.is_draft);
     let recorder_settings = crate::settings::get_settings(&app_support_dir);
-    let language = AsrLanguage::Auto;
     let asr_spec = asr::resolve_selection(
         requested
             .as_ref()
@@ -85,7 +85,6 @@ pub(crate) async fn start_recorder_impl(
             .or(recorder_settings.active_model_transcription.as_deref())
             .unwrap_or(asr::DEFAULT_ASR_MODEL_ID),
         AsrMode::Recorder,
-        language,
     )?;
     let info = MicrophoneCaptureSession::probe_default_input()?;
     if let Some(existing) = requested.as_ref().filter(|_| continuing) {
@@ -127,7 +126,7 @@ pub(crate) async fn start_recorder_impl(
             sample_rate: info.sample_rate,
             asr_model_id: asr_spec.model_id.to_string(),
             asr_engine: asr_spec.engine.as_str().to_string(),
-            asr_language: language.code().to_string(),
+            asr_language: UNDETECTED_LANGUAGE.to_string(),
         }),
     };
     let session = match session {

@@ -99,7 +99,7 @@ hypothesis with one normal-weight committed
 that contains speech is decoded and committed exactly once. One session decodes every result through a
 single `WhisperState` (WP-82): `run_windowed_decode_from` builds one
 `WhisperSessionDecoder` when the loop starts and reuses it via
-`transcribe::transcribe_with_state_and_prompt_profile`, because each state owns a full GPU
+`transcribe::transcribe_with_state`, because each state owns a full GPU
 backend plus its KV/compute buffers — one state per window was one backend
 init/free cycle per window. State reuse across calls is upstream's own
 `whisper_full` pattern (each call clears results, recomputes the mel, and

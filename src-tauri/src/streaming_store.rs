@@ -119,16 +119,6 @@ pub struct StreamingTranslation {
     pub updated_at_ms: i64,
 }
 
-impl StreamingTranslation {
-    /// A stored translation is stale once the window it was translated from
-    /// has changed (e.g. a fail-open retry rewrote its text) — compared
-    /// against the *current* text for this `window_index`, which the caller
-    /// supplies since this store has no window-grouping concept of its own.
-    pub fn is_stale(&self, current_source_text: &str) -> bool {
-        self.source_text != current_source_text
-    }
-}
-
 /// Session lifecycle statuses. Plain strings in the schema (matching
 /// `store.rs`'s `meetings.status` convention), typed at the call site so a
 /// typo can't silently create a fourth status.
@@ -569,16 +559,6 @@ impl StreamingStore {
             .map_err(store_error)
     }
 
-    pub fn delete_mfu(&self, session_id: StreamingSessionId) -> Result<()> {
-        self.connection()?
-            .execute(
-                "DELETE FROM streaming_mfu WHERE session_id = ?1",
-                params![session_id],
-            )
-            .map_err(store_error)?;
-        Ok(())
-    }
-
     pub fn upsert_prettified(&self, session_id: StreamingSessionId, text: &str) -> Result<()> {
         let changed = self
             .connection()?
@@ -622,42 +602,11 @@ impl StreamingStore {
         Ok(())
     }
 
-    /// Upserts one window's translation, keyed by `(session_id,
-    /// window_index, target_language)` — a repeated call for the same key
-    /// (a re-translate after the window's text changed, or a retry)
-    /// overwrites in place rather than duplicating, the same idiom
-    /// `append_window` uses for `(session_id, window_index)`.
-    pub fn upsert_translation(&self, translation: &StreamingTranslation) -> Result<()> {
-        self.connection()?
-            .execute(
-                "INSERT INTO streaming_translations
-                    (session_id, window_index, target_language, source_text, translated_text, updated_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT(session_id, window_index, target_language) DO UPDATE SET
-                    source_text = excluded.source_text,
-                    translated_text = excluded.translated_text,
-                    updated_at_ms = excluded.updated_at_ms",
-                params![
-                    translation.session_id,
-                    translation.window_index,
-                    translation.target_language,
-                    translation.source_text,
-                    translation.translated_text,
-                    translation.updated_at_ms,
-                ],
-            )
-            .map_err(store_error)?;
-        Ok(())
-    }
-
     /// Atomically persist an inferred translation only while both the
     /// session toggle and source window still match the request that entered
     /// inference. The single INSERT ... SELECT closes the cancellation/source
     /// TOCTOU window without holding a database lock while the model runs.
-    pub fn upsert_translation_if_current(
-        &self,
-        translation: &StreamingTranslation,
-    ) -> Result<bool> {
+    pub fn upsert_translation(&self, translation: &StreamingTranslation) -> Result<bool> {
         let changed = self
             .connection()?
             .execute(
