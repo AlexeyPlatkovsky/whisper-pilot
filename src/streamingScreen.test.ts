@@ -214,6 +214,18 @@ describe("streamingScreenReducer", () => {
     });
   });
 
+  it("forgets the failure of an earlier job when its meeting is captured again", () => {
+    const failed = run([
+      opened(1),
+      { type: "workFailed", id: 1, kind: "craft", error: "no memory" },
+      opened(2),
+    ]);
+
+    const next = run([capture(1, "capturing", 1), opened(1)], failed);
+
+    expect(next.failures).toEqual({});
+  });
+
   it("says why a job failed when its meeting is opened again", () => {
     const failed = run([
       opened(2),

@@ -1,4 +1,4 @@
-import type { PolishJob } from "./RecorderView";
+import { NO_POLISHING } from "./RecorderView";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   clearMeeting,
@@ -60,7 +60,7 @@ export function App() {
   const [isStreamingOpen, setIsStreamingOpen] = useState(false);
   const [isRecorderOpen, setIsRecorderOpen] = useState(false);
   const [recorderStartPending, setRecorderStartPending] = useState(false);
-  const recorderPolishing = useState<PolishJob | null>(null);
+  const recorderPolishing = useState(NO_POLISHING);
   const streamingJobsRef = useRef(NO_JOBS);
   const capture = useLiveCapture();
   const isStreamingActive = capture === null || isLiveCaptureActive(capture);

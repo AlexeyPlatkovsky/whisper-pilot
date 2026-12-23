@@ -28,6 +28,7 @@ import {
   type RecorderStatus,
 } from "./ipc";
 import {
+  POLISHING,
   persistedRecorderStatus,
   recorderCaptureStatus,
   resolveRecorderError,
@@ -58,15 +59,18 @@ import { groupWindowsIntoParagraphs } from "./paragraphs";
 
 /** The Prettify of a recording. It goes on while another mode is on screen, and
  * its failure waits until the recording is open again. */
-export interface PolishJob {
-  id: number;
-  error?: string;
+interface Polishing {
+  /** The recording that is being polished. */
+  id: number | null;
+  errors: Record<number, string>;
 }
 
 export type RecorderPolishing = [
-  PolishJob | null,
-  Dispatch<SetStateAction<PolishJob | null>>,
+  Polishing,
+  Dispatch<SetStateAction<Polishing>>,
 ];
+
+export const NO_POLISHING: Polishing = { id: null, errors: {} };
 
 interface RecorderViewProps {
   polishing?: RecorderPolishing;
@@ -97,9 +101,9 @@ export function RecorderView({
   const { partial, showPartial, clearPartial } = usePartialText();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [dialog, setDialog] = useState<LibraryDialog | null>(null);
-  const ownPolishing = useState<PolishJob | null>(null);
-  const [polishJob, setPolishJob] = polishing ?? ownPolishing;
-  const polishingId = polishJob && !polishJob.error ? polishJob.id : null;
+  const ownPolishing = useState(NO_POLISHING);
+  const [{ id: polishingId, errors: polishErrors }, setPolishing] =
+    polishing ?? ownPolishing;
   const [creatingDraft, setCreatingDraft] = useState(false);
   const [startPending, setStartPending] = useState(false);
   const partialRevision = useRef(-1);
@@ -242,14 +246,22 @@ export function RecorderView({
   );
 
   const openId = active?.id;
+  const polishError = openId === undefined ? undefined : polishErrors[openId];
   useEffect(() => {
-    if (!polishJob?.error || polishJob.id !== openId) return;
-    setError(polishJob.error);
-    setPolishJob(null);
-  }, [openId, polishJob, setPolishJob]);
+    if (openId === undefined || polishError === undefined) return;
+    setError(polishError);
+    setPolishing(({ id, errors: { [openId]: _shown, ...errors } }) => ({
+      id,
+      errors,
+    }));
+  }, [openId, polishError, setPolishing]);
 
+  // A start that fails deletes the recording it has created.
   const capturedId =
-    snapshot?.source === "recorder" ? snapshot.session_id : null;
+    snapshot?.source === "recorder" &&
+    (snapshot.phase === "capturing" || snapshot.phase === "stopping")
+      ? snapshot.session_id
+      : null;
   useEffect(() => {
     if (capturedId === null) return;
     void openSession(capturedId).then(
@@ -299,7 +311,8 @@ export function RecorderView({
     }
     initialSelectionAttempted.current = true;
     if (ownsCapture || activeId.current !== null) return;
-    const first = sessions[0];
+    const first =
+      sessions.find(({ id }) => id === snapshot.session_id) ?? sessions[0];
     if (first) void openSession(first.id);
   }, [openSession, ownsCapture, sessions, sessionsHydrated, snapshot]);
 
@@ -448,41 +461,32 @@ export function RecorderView({
     }
   }
 
-  async function prettify() {
+  async function polish(job: (id: number) => Promise<RecorderSession>) {
     if (!active) return;
-    const sessionId = active.id;
+    const { id } = active;
     setError(null);
-    setPolishJob({ id: sessionId });
+    setPolishing(({ errors }) => ({ id, errors }));
     try {
-      const candidate = await generateRecorderPolish(sessionId);
-      const updated = await acceptRecorderPolish(sessionId, candidate);
-      if (activeId.current === sessionId) {
+      const updated = await job(id);
+      if (activeId.current === id) {
         discardEdits();
         displaySession(updated);
         upsertSession(updated);
       }
-      setPolishJob(null);
+      setPolishing(({ errors }) => ({ id: null, errors }));
     } catch (reason) {
-      setPolishJob({ id: sessionId, error: String(reason) });
+      setPolishing(({ errors }) => ({
+        id: null,
+        errors: { ...errors, [id]: String(reason) },
+      }));
     }
   }
 
-  async function restoreOriginal() {
-    if (!active) return;
-    const sessionId = active.id;
-    setError(null);
-    setPolishJob({ id: sessionId });
-    try {
-      const updated = await revertRecorderPolish(sessionId);
-      if (activeId.current === sessionId) {
-        displaySession(updated);
-        upsertSession(updated);
-      }
-      setPolishJob(null);
-    } catch (reason) {
-      setPolishJob({ id: sessionId, error: String(reason) });
-    }
-  }
+  const prettify = () =>
+    polish(async (id) =>
+      acceptRecorderPolish(id, await generateRecorderPolish(id)),
+    );
+  const restoreOriginal = () => polish(revertRecorderPolish);
 
   async function clear(id: number) {
     setError(null);
@@ -590,6 +594,7 @@ export function RecorderView({
             statusOf={(session) => {
               if (snapshotWidget && session.id === snapshot?.session_id)
                 return snapshotWidget;
+              if (session.id === polishingId) return POLISHING;
               return session.id === active?.id
                 ? widget
                 : persistedRecorderStatus(session.status, session.is_draft);

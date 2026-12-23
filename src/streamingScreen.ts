@@ -37,7 +37,8 @@ interface PrettifyProposal {
 /** What model jobs left for each meeting, by its id. */
 export interface JobOutcomes {
   proposals: Record<number, PrettifyProposal>;
-  failures: Record<number, { kind: LlmWorkKind; error: string }>;
+  /** Without a kind it says nothing about the state of the meeting. */
+  failures: Record<number, { kind: LlmWorkKind | null; error: string }>;
 }
 
 export interface StreamingScreenState extends OpenMeeting, JobOutcomes {
@@ -66,7 +67,12 @@ export type StreamingScreenAction =
   | { type: "capture"; snapshot: LiveCaptureSnapshot }
   | { type: "pending"; pending: StreamingScreenState["pending"] }
   | { type: "workStarted"; id: number; kind: LlmWorkKind; now: number }
-  | { type: "workFailed"; id: number; kind: LlmWorkKind; error: string }
+  | {
+      type: "workFailed";
+      id: number;
+      kind: LlmWorkKind | null;
+      error: string;
+    }
   | {
       type: "workDone";
       id: number;
@@ -134,8 +140,8 @@ function widgetState(state: StreamingScreenState): StreamingWidgetState {
   if (id === null) return "ready";
   if (work?.id === id)
     return work.kind === "craft" ? "crafting" : "prettifying";
-  if (failures[id])
-    return failures[id].kind === "craft" ? "mfu-failed" : "prettify-failed";
+  const failed = failures[id]?.kind;
+  if (failed) return failed === "craft" ? "mfu-failed" : "prettify-failed";
   return state.windows.length > 0 ? "finished" : "ready";
 }
 
@@ -309,7 +315,11 @@ function withCapture(
   const capture = reconcileLiveCaptureSnapshot(state.capture, incoming);
   if (capture === state.capture) return state;
   const next = { ...state, capture };
-  if (next.id === null) next.id = liveSessionId(next);
+  const liveId = liveSessionId(next);
+  next.id ??= liveId;
+  // What went wrong before it was continued is over.
+  if (liveId !== null && capture.phase === "capturing" && next.failures[liveId])
+    next.failures = without(next.failures, liveId);
   if (
     isMeetingCapture(capture) &&
     capture.phase === "error" &&

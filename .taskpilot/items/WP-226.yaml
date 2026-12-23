@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-226
+title: Failures and new recordings stay with their item
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T15:15:21Z'
+updated_at: '2026-12-23T15:15:23Z'
+parent_id: WP-154
+description: 'Goal: no message, status or row of one item appears on another or gets lost. DoD: tests for a failed new recording, failures of several recordings, a failed answer to a proposal, a continued meeting, and deletion during a job.'

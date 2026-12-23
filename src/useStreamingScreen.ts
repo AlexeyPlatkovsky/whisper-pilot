@@ -50,7 +50,7 @@ export interface StreamingLlmWork {
   id: number;
   kind: LlmWorkKind;
   startedAt: number;
-  outcome: Promise<StreamingScreenAction[]>;
+  outcome: Promise<StreamingScreenAction>;
 }
 
 type WorkResult = Pick<
@@ -345,7 +345,7 @@ export function useStreamingScreen({
       const { current: jobs } = jobsRef;
       if (!isMountedRef.current || jobs.running !== work) return;
       jobsRef.current = { ...jobs, running: null };
-      outcome.forEach(dispatch);
+      dispatch(outcome);
     },
     [jobsRef],
   );
@@ -358,27 +358,23 @@ export function useStreamingScreen({
     };
   }, [followWork, jobsRef]);
 
-  /** Runs one model job for the open meeting and shows its result there. */
+  /** Runs one model job for the open meeting and shows its result there. The
+   * failure of a job without a `failedAs` leaves the meeting's status alone. */
   const runLlmWork = useCallback(
     async (
       kind: LlmWorkKind,
       job: (id: number) => Promise<WorkResult>,
-      isReported = true,
+      failedAs: LlmWorkKind | null = kind,
     ) => {
       const { id } = stateRef.current;
       if (id === null || jobsRef.current.running) return;
-      const run = async (): Promise<StreamingScreenAction[]> => {
+      const run = async (): Promise<StreamingScreenAction> => {
         try {
           await flushEdits();
-          return [{ type: "workDone", id, ...(await job(id)) }];
+          return { type: "workDone", id, ...(await job(id)) };
         } catch (reason) {
           const error = String(reason);
-          return isReported
-            ? [{ type: "workFailed", id, kind, error }]
-            : [
-                { type: "workDone", id },
-                { type: "error", id, error },
-              ];
+          return { type: "workFailed", id, kind: failedAs, error };
         }
       };
       const work = { id, kind, startedAt: Date.now(), outcome: run() };
@@ -411,7 +407,7 @@ export function useStreamingScreen({
         proposal: null,
       };
     };
-    await runLlmWork("prettify", accept, false);
+    await runLlmWork("prettify", accept, null);
   }, [runLlmWork]);
   const revertPrettify = useCallback(
     () =>
@@ -423,7 +419,7 @@ export function useStreamingScreen({
               (await revertStreamingPrettify(id)).prettified_text ?? null,
           },
         }),
-        false,
+        null,
       ),
     [runLlmWork],
   );

@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as ipc from "./ipc";
 import type { RecorderSession, StreamingSession } from "./ipc";
-import { RecorderView, type RecorderPolishing } from "./RecorderView";
+import { useState } from "react";
+import { NO_POLISHING, RecorderView } from "./RecorderView";
 import { StreamingView } from "./StreamingView";
 import { NO_JOBS } from "./useStreamingScreen";
 
@@ -134,6 +135,29 @@ describe("A model job of a meeting", () => {
     expect(button("New meeting")).toBeEnabled();
   });
 
+  it("keeps its meeting from being deleted while another one is open", async () => {
+    const { windows: _windows, mfu: _mfu, ...summary } = meeting();
+    const other = { id: 2, title: "Retro" };
+    vi.mocked(ipc.listStreamingSessions).mockResolvedValue([
+      summary,
+      { ...summary, ...other },
+    ]);
+    vi.mocked(ipc.openStreamingSession).mockImplementation(async (id) =>
+      id === 1 ? meeting() : meeting(other),
+    );
+    vi.mocked(ipc.generateStreamingMfu).mockReturnValue(new Promise(() => {}));
+    await showMeeting();
+    await userEvent.click(button("Craft MFU"));
+
+    await userEvent.click(button("Open Retro"));
+    await screen.findByRole("heading", { name: "Retro" });
+
+    expect(
+      screen.queryByRole("button", { name: "Delete Standup" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Crafting MFU" })).toBeVisible();
+  });
+
   it("is not ended by the answer to a Prettify proposal", async () => {
     vi.mocked(ipc.generateStreamingPrettify).mockResolvedValue("Hello, team.");
     vi.mocked(ipc.generateStreamingMfu).mockReturnValue(new Promise(() => {}));
@@ -148,6 +172,30 @@ describe("A model job of a meeting", () => {
     expect(button("Accept Prettify")).toBeDisabled();
     expect(button("Cancel Prettify")).toBeDisabled();
     expect(screen.getByRole("status")).toHaveTextContent("Crafting MFU");
+  });
+});
+
+describe("Answering a Prettify proposal", () => {
+  it("says that it failed when its meeting is open again, and keeps it", async () => {
+    const accept = deferred<StreamingSession>();
+    vi.mocked(ipc.generateStreamingPrettify).mockResolvedValue("Hello, team.");
+    vi.mocked(ipc.acceptStreamingPrettify).mockImplementation(async () => {
+      await accept.promise;
+      throw new Error("database is locked");
+    });
+    const view = await showMeeting();
+    await userEvent.click(button("Prettify transcript"));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Accept Prettify" }),
+    );
+
+    view.unmount();
+    await act(async () => accept.resolve(meeting()));
+    await showMeeting();
+
+    expect(await screen.findByText(/database is locked/)).toBeInTheDocument();
+    expect(button("Accept Prettify")).toBeEnabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Finished");
   });
 });
 
@@ -166,22 +214,35 @@ describe("A Prettify proposal", () => {
 });
 
 describe("Prettify of a recording", () => {
-  const recorder = (polishing?: RecorderPolishing) => (
-    <RecorderView
-      onSelectMeeting={vi.fn()}
-      onSelectStreaming={vi.fn()}
-      onOpenSettings={vi.fn()}
-      meetingTranscriptionActive={false}
-      polishing={polishing}
-    />
-  );
+  const second: RecorderSession = { ...recording, id: 2, title: "Second note" };
+
+  /** The part of App that stays while the modes change. */
+  function Modes({ showsRecorder }: { showsRecorder: boolean }) {
+    const polishing = useState(NO_POLISHING);
+    return showsRecorder ? (
+      <RecorderView
+        onSelectMeeting={vi.fn()}
+        onSelectStreaming={vi.fn()}
+        onOpenSettings={vi.fn()}
+        meetingTranscriptionActive={false}
+        polishing={polishing}
+      />
+    ) : null;
+  }
+
+  beforeEach(() => {
+    vi.mocked(ipc.listRecorderSessions).mockResolvedValue([recording, second]);
+    vi.mocked(ipc.openRecorderSession).mockImplementation(async (id) =>
+      id === 1 ? recording : second,
+    );
+  });
 
   it("is not possible while a continued recording starts", async () => {
     vi.mocked(ipc.getMicrophonePermissionStatus).mockResolvedValue(
       "authorized",
     );
     vi.mocked(ipc.startRecorderSession).mockReturnValue(new Promise(() => {}));
-    render(recorder());
+    render(<Modes showsRecorder />);
     await waitFor(() => expect(button("Prettify transcript")).toBeEnabled());
 
     await userEvent.click(button("Continue"));
@@ -189,19 +250,42 @@ describe("Prettify of a recording", () => {
     expect(button("Prettify transcript")).toBeDisabled();
   });
 
-  it("says why it failed when its recording is open again", async () => {
-    const setJob = vi.fn();
-    render(recorder([{ id: 1, error: "no memory" }, setJob]));
+  it("says why it failed when its recording is open again, whatever came between", async () => {
+    vi.mocked(ipc.generateRecorderPolish).mockImplementation(async (id) => {
+      throw new Error(`no memory for ${id}`);
+    });
+    const { rerender } = render(<Modes showsRecorder />);
+    await waitFor(() => expect(button("Prettify transcript")).toBeEnabled());
+    // Fails while another recording is open, and so does the next one.
+    const first = deferred<string>();
+    vi.mocked(ipc.generateRecorderPolish).mockImplementationOnce(async () => {
+      await first.promise;
+      throw new Error("no memory for 1");
+    });
+    await userEvent.click(button("Prettify transcript"));
+    await userEvent.click(button("Open Second note"));
+    await screen.findByRole("heading", { name: "Second note" });
+    await act(async () => first.resolve(""));
+    expect(screen.queryByText(/no memory/)).not.toBeInTheDocument();
+    await userEvent.click(button("Prettify transcript"));
+    expect(await screen.findByText(/no memory for 2/)).toBeInTheDocument();
 
-    expect(await screen.findByText(/no memory/)).toBeInTheDocument();
-    expect(setJob).toHaveBeenCalledWith(null);
+    rerender(<Modes showsRecorder={false} />);
+    rerender(<Modes showsRecorder />);
+
+    expect(await screen.findByText(/no memory for 1/)).toBeInTheDocument();
   });
 
-  it("blocks Continue and editing, also after a change of mode", async () => {
+  it("blocks Continue, editing and deletion, also after a change of mode", async () => {
     vi.mocked(ipc.generateRecorderPolish).mockReturnValue(
       new Promise(() => {}),
     );
-    const view = render(recorder([{ id: 1 }, vi.fn()]));
+    const { rerender } = render(<Modes showsRecorder />);
+    await waitFor(() => expect(button("Prettify transcript")).toBeEnabled());
+    await userEvent.click(button("Prettify transcript"));
+
+    rerender(<Modes showsRecorder={false} />);
+    rerender(<Modes showsRecorder />);
 
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent("Prettifying"),
@@ -211,7 +295,61 @@ describe("Prettify of a recording", () => {
     expect(
       screen.getByRole("textbox", { name: "Transcript segment 101" }),
     ).toHaveAttribute("aria-readonly", "true");
-    view.unmount();
+    await userEvent.click(button("Open Second note"));
+    await screen.findByRole("heading", { name: "Second note" });
+    expect(
+      screen.queryByRole("button", { name: "Delete Voice note" }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("A recording that starts", () => {
+  const snapshot = (
+    phase: ipc.LiveCaptureSnapshot["phase"],
+    revision: number,
+  ): ipc.LiveCaptureSnapshot => ({
+    phase,
+    session_id: phase === "idle" ? null : 9,
+    source: "recorder",
+    generation: 1,
+    revision,
+    error: phase === "error" ? "no microphone" : null,
+  });
+  const show = () =>
+    render(
+      <RecorderView
+        onSelectMeeting={vi.fn()}
+        onSelectStreaming={vi.fn()}
+        onOpenSettings={vi.fn()}
+        meetingTranscriptionActive={false}
+      />,
+    );
+
+  it("is opened when it runs, because a failed start removes it", async () => {
+    let report: (snapshot: ipc.LiveCaptureSnapshot) => void = () => {};
+    vi.mocked(ipc.onLiveCaptureState).mockImplementation(async (handler) => {
+      report = handler;
+      return () => {};
+    });
+    show();
+    await screen.findByRole("heading", { name: "Voice note" });
+
+    await act(async () => report(snapshot("starting", 5)));
+    expect(ipc.openRecorderSession).not.toHaveBeenCalledWith(9);
+    await act(async () => report(snapshot("capturing", 6)));
+    expect(ipc.openRecorderSession).toHaveBeenCalledWith(9);
+  });
+
+  it("does not hide the other recordings after it failed", async () => {
+    vi.mocked(ipc.getLiveCaptureSnapshot).mockResolvedValue(
+      snapshot("error", 5),
+    );
+    show();
+
+    expect(
+      await screen.findByRole("heading", { name: "Voice note" }),
+    ).toBeInTheDocument();
+    expect(ipc.openRecorderSession).not.toHaveBeenCalledWith(9);
   });
 });
 

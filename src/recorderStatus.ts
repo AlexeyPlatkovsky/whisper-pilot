@@ -21,6 +21,12 @@ export function resolveRecorderError(
 
 const READY = settled("Ready", "ready");
 const RECORDING = working("Recording", "on-air", "error");
+export const POLISHING = working(
+  "Prettifying…",
+  "prettifying",
+  "crafting",
+  false,
+);
 
 const PERSISTED: Record<RecorderStatus, StatusView> = {
   recording: RECORDING,
@@ -60,8 +66,7 @@ export function resolveRecorderStatus(
   snapshot: LiveCaptureSnapshot | null,
   polishing: boolean,
 ): StatusView {
-  if (polishing)
-    return working("Prettifying…", "prettifying", "crafting", false);
+  if (polishing) return POLISHING;
   if (!active)
     return snapshot ? READY : working("Loading", "unknown", "finished", false);
   const isCaptured = !active.is_draft && snapshot?.session_id === active.id;

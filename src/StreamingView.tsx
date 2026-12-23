@@ -223,12 +223,15 @@ export function StreamingView({
                 return resolveStreamingWidgetStatus(
                   capture?.phase === "starting" ? "starting" : "on-air",
                 );
-              return session.id === id
-                ? widget
-                : resolveStreamingRowStatus(
-                    session.status,
-                    (session.duration_ms ?? 0) > 0,
-                  );
+              if (session.id === id) return widget;
+              if (session.id === work?.id)
+                return resolveStreamingWidgetStatus(
+                  work.kind === "craft" ? "crafting" : "prettifying",
+                );
+              return resolveStreamingRowStatus(
+                session.status,
+                (session.duration_ms ?? 0) > 0,
+              );
             }}
             onOpen={(target) => void screen.open(target)}
             onRename={(item) => setDialog({ kind: "rename", ...item })}
