@@ -37,9 +37,7 @@ pub(super) fn refine_recorder_transcript(
     let transcription = match model {
         RecorderDecoderModel::Whisper(ctx) => crate::transcribe::transcribe(ctx, &samples)?,
         RecorderDecoderModel::GigaAm(model) => model.transcribe_recording(&samples, |_| {})?,
-        RecorderDecoderModel::QwenGguf(model) => {
-            crate::commands::transcription::transcribe_qwen_recording(model, &samples, |_| {})?
-        }
+        RecorderDecoderModel::QwenGguf(model) => model.transcribe_recording(&samples, |_| {})?,
     };
     if transcription.segments.is_empty() {
         log::info!("Recorder {}: the quality pass found no speech", session.id);

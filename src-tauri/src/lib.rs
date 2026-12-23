@@ -21,6 +21,7 @@ pub mod qwen_gguf_asr;
 pub mod recorder_audio;
 pub mod recorder_shortcut;
 pub mod recorder_store;
+mod recording_windows;
 pub mod settings;
 mod state;
 pub mod store;

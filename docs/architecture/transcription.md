@@ -68,17 +68,15 @@ No temporary audio file is written.
 `transcribe_meeting` resolves the shared active ASR selection and then uses one
 of three local engines. Whisper runs through whisper-rs with Metal; its context is
 created once and cached in `AppState`, and the normalized file is decoded with
-beam search. Qwen3-ASR 1.7B runs through the local GGUF adapter in 30-second
-logical windows. Every Qwen window includes one second of preceding audio and
-the recent confirmed text as context; placement offsets model-relative times by
-the decode start, discards output wholly inside the overlap, clips a
-boundary-crossing segment to the logical range, and suppresses an exact repeated
-boundary segment. Greedy Qwen decoding can loop on one word: a window whose
-output ends in a long repeated run is decoded once more with a repetition
+beam search. Qwen3-ASR 1.7B runs through the local GGUF adapter and GigaAM v4
+through sherpa-onnx on the CPU (ADR-022). Both decode bounded pieces, so
+`recording_windows.rs` splits the file into contiguous windows, at most 30
+seconds for Qwen and 20 for GigaAM, each cut in the quietest moment of its
+second half; a window becomes one segment. Qwen also gets the end of the
+confirmed text as context. Its greedy decoding can loop on one word: a window
+whose output ends in a long repeated run is decoded once more with a repetition
 penalty, and any run still left is cut to one copy (Meeting and Recorder share
-this path). GigaAM v4 runs through sherpa-onnx on the CPU over contiguous
-windows of at most 20 seconds, cut at a pause; each window is one segment
-(ADR-022). Every branch returns timestamped `Segment`s and incremental
+this path). Every branch returns timestamped `Segment`s and incremental
 progress, then use the same atomic persistence and diarization path.
 
 **Language is always auto-detected and can never be chosen** (ADR-012): no

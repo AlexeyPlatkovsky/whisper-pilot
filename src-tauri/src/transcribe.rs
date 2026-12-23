@@ -105,6 +105,26 @@ pub(crate) fn remove_timestamped_audio_overlap(transcription: &mut Transcription
     }
 }
 
+/// Extend the confirmed text that a model gets as context for its next window,
+/// keeping only the end of it.
+pub(crate) fn append_context(context: &mut String, transcription: &Transcription) {
+    const MAX_CHARS: usize = 240;
+    for segment in &transcription.segments {
+        let text = segment.text.trim();
+        if !text.is_empty() {
+            if !context.is_empty() {
+                context.push(' ');
+            }
+            context.push_str(text);
+        }
+    }
+    let excess = context.chars().count().saturating_sub(MAX_CHARS);
+    if excess > 0 {
+        let kept: String = context.chars().skip(excess).collect();
+        *context = kept.trim_start().to_string();
+    }
+}
+
 /// Load the whisper model from the WP-39 download location under
 /// `app_support_dir`; override with `WHISPERPILOT_MODEL_PATH`.
 pub fn load_model(app_support_dir: &Path) -> Result<WhisperContext> {

@@ -18,7 +18,6 @@ pub(super) const PARTIAL_STEP: usize = RATE * 2;
 pub(super) const MIN_DECODABLE: usize = RATE / 2;
 /// Audio replayed ahead of the next window after a cut in the middle of speech.
 const REPLAYED: usize = RATE * 3 / 4;
-const CONTEXT_MAX_CHARS: usize = 240;
 
 /// Nobody receives the results any more, so the loop ends.
 struct Closed;
@@ -102,7 +101,9 @@ impl<D: SessionDecoder, S: SpeechDetector> Pipeline<D, S> {
             utterance.start_sample,
             WindowResultKind::Committed,
         );
-        self.remember_context(&result);
+        if let Ok(transcription) = &result.outcome {
+            transcribe::append_context(&mut self.context, transcription);
+        }
         self.results_tx.send(result).map_err(|_| Closed)?;
         self.window_index += 1;
         self.partial_len = 0;
@@ -215,30 +216,6 @@ impl<D: SessionDecoder, S: SpeechDetector> Pipeline<D, S> {
             end_ms: start_ms + samples_to_ms(samples.len() as u64),
             decode_ms: started.elapsed().as_millis() as u64,
             outcome,
-        }
-    }
-
-    fn remember_context(&mut self, result: &WindowResult) {
-        let Ok(transcription) = &result.outcome else {
-            return;
-        };
-        for segment in &transcription.segments {
-            let text = segment.text.trim();
-            if !text.is_empty() {
-                if !self.context.is_empty() {
-                    self.context.push(' ');
-                }
-                self.context.push_str(text);
-            }
-        }
-        let excess = self
-            .context
-            .chars()
-            .count()
-            .saturating_sub(CONTEXT_MAX_CHARS);
-        if excess > 0 {
-            let kept: String = self.context.chars().skip(excess).collect();
-            self.context = kept.trim_start().to_string();
         }
     }
 

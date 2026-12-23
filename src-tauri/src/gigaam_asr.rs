@@ -3,9 +3,9 @@
 //! the decode windows chosen here.
 
 use crate::error::{AppError, Result};
+use crate::recording_windows;
 use crate::transcribe::{Segment, Transcription, UNDETECTED_LANGUAGE};
 use sherpa_rs::transducer::{TransducerConfig, TransducerRecognizer};
-use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -13,9 +13,6 @@ const RATE: usize = crate::audio::SAMPLE_RATE as usize;
 /// The encoder attends over its whole input, so memory grows quadratically with
 /// length: a 3-minute file in one pass peaked near 6 GB. Keep windows short.
 const MAX_WINDOW: usize = RATE * 20;
-const MIN_WINDOW: usize = RATE * 10;
-const PAUSE: usize = RATE * 3 / 10;
-const PAUSE_STEP: usize = RATE / 10;
 /// Shorter input yields no feature frames, which the native decoder rejects.
 const MIN_DECODABLE: usize = RATE / 10;
 const THREADS: i32 = 4;
@@ -76,40 +73,16 @@ impl GigaAmModel {
         samples: &[f32],
         on_progress: impl FnMut(i32),
     ) -> Result<Transcription> {
-        transcribe_windows(
+        let mut recording = recording_windows::transcribe_recording(
             samples,
+            MAX_WINDOW,
             |window| self.transcribe_window(window),
             on_progress,
-        )
+        )?;
+        let text: String = recording.segments.iter().map(|s| s.text.as_str()).collect();
+        recording.language = text_language(&text).to_string();
+        Ok(recording)
     }
-}
-
-/// Split into contiguous windows of at most [`MAX_WINDOW`], cutting each in the
-/// quietest moment of its second half so that words are not split.
-fn window_plan(samples: &[f32]) -> Vec<Range<usize>> {
-    let mut windows = Vec::new();
-    let mut start = 0;
-    while start < samples.len() {
-        let end = if samples.len() - start <= MAX_WINDOW {
-            samples.len()
-        } else {
-            let last_cut = (start + MAX_WINDOW - PAUSE / 2).min(samples.len() - RATE);
-            (start + MIN_WINDOW..=last_cut)
-                .step_by(PAUSE_STEP)
-                .min_by(|&a, &b| loudness(samples, a).total_cmp(&loudness(samples, b)))
-                .unwrap_or(last_cut)
-        };
-        windows.push(start..end);
-        start = end;
-    }
-    windows
-}
-
-/// Energy of the [`PAUSE`]-long stretch centred on `at`.
-fn loudness(samples: &[f32], at: usize) -> f32 {
-    let from = at.saturating_sub(PAUSE / 2);
-    let to = (at + PAUSE / 2).min(samples.len());
-    samples[from..to].iter().map(|sample| sample * sample).sum()
 }
 
 /// The model reports no language; its two are told apart by script.
@@ -143,30 +116,6 @@ fn window_transcription(text: &str, sample_count: usize) -> Transcription {
     }
 }
 
-fn transcribe_windows(
-    samples: &[f32],
-    mut decode: impl FnMut(&[f32]) -> Result<Transcription>,
-    mut on_progress: impl FnMut(i32),
-) -> Result<Transcription> {
-    let windows = window_plan(samples);
-    let total = windows.len();
-    let mut segments = Vec::new();
-    for (index, window) in windows.into_iter().enumerate() {
-        let offset = samples_to_ms(window.start);
-        segments.extend(decode(&samples[window])?.segments.into_iter().map(|mut s| {
-            s.start_ms += offset;
-            s.end_ms += offset;
-            s
-        }));
-        on_progress(((index + 1) * 100 / total) as i32);
-    }
-    let text: String = segments.iter().map(|s| s.text.as_str()).collect();
-    Ok(Transcription {
-        language: text_language(&text).to_string(),
-        segments,
-    })
-}
-
 fn samples_to_ms(samples: usize) -> u64 {
     samples as u64 * 1_000 / RATE as u64
 }
@@ -174,51 +123,6 @@ fn samples_to_ms(samples: usize) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn loud(seconds: usize) -> Vec<f32> {
-        vec![0.5; RATE * seconds]
-    }
-
-    #[test]
-    fn short_audio_is_decoded_as_one_window() {
-        assert_eq!(window_plan(&loud(7)), vec![0..RATE * 7]);
-        assert!(window_plan(&[]).is_empty());
-    }
-
-    #[test]
-    fn long_audio_is_split_into_contiguous_bounded_windows() {
-        let samples = loud(95);
-
-        let windows = window_plan(&samples);
-
-        assert_eq!(windows.first().map(|w| w.start), Some(0));
-        assert_eq!(windows.last().map(|w| w.end), Some(samples.len()));
-        assert!(windows.windows(2).all(|pair| pair[0].end == pair[1].start));
-        assert!(windows
-            .iter()
-            .all(|w| w.len() <= RATE * 20 && w.len() >= RATE));
-    }
-
-    #[test]
-    fn a_window_is_cut_inside_a_pause_rather_than_through_speech() {
-        let mut samples = loud(30);
-        let pause = RATE * 14..RATE * 14 + RATE / 2;
-        samples[pause.clone()].fill(0.0);
-
-        let windows = window_plan(&samples);
-
-        assert!(pause.contains(&windows[0].end));
-    }
-
-    #[test]
-    fn a_tail_just_past_the_limit_is_never_left_shorter_than_a_second() {
-        let samples = vec![0.5; RATE * 20 + 10];
-
-        let windows = window_plan(&samples);
-
-        assert_eq!(windows.len(), 2);
-        assert!(windows[1].len() >= RATE);
-    }
 
     #[test]
     fn window_text_is_tagged_with_the_language_of_its_script() {
@@ -239,36 +143,6 @@ mod tests {
         );
         assert_eq!(spoken.language, "ru");
         assert!(window_transcription("   ", RATE).segments.is_empty());
-    }
-
-    #[test]
-    fn recording_segments_sit_on_the_source_timeline_and_skip_silent_windows() {
-        let samples = loud(50);
-        let windows = window_plan(&samples);
-        let mut call = 0;
-        let mut progress = Vec::new();
-
-        let result = transcribe_windows(
-            &samples,
-            |window| {
-                call += 1;
-                let text = if call == 2 { "" } else { "слово" };
-                Ok(window_transcription(text, window.len()))
-            },
-            |percent| progress.push(percent),
-        )
-        .unwrap();
-
-        assert_eq!(call, windows.len());
-        assert_eq!(result.segments.len(), windows.len() - 1);
-        let last = result.segments.last().unwrap();
-        assert_eq!(last.end_ms, 50_000);
-        assert_eq!(
-            last.start_ms,
-            windows.last().unwrap().start as u64 * 1_000 / RATE as u64
-        );
-        assert_eq!(result.language, "ru");
-        assert_eq!(progress.last(), Some(&100));
     }
 
     fn fixtures() -> Option<(GigaAmModel, Vec<f32>)> {

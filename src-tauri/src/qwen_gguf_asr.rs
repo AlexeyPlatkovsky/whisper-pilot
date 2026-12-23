@@ -4,7 +4,7 @@ mod repetition;
 
 use crate::error::{AppError, Result};
 use crate::llm::SharedLlamaBackend;
-use crate::transcribe::{Segment, Transcription};
+use crate::transcribe::{self, Segment, Transcription};
 use encoding_rs::UTF_8;
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_batch::LlamaBatch;
@@ -172,6 +172,27 @@ impl QwenGgufAsrModel {
                 .map_err(|error| AppError::Transcribe(format!("Qwen3-ASR decode: {error}")))?;
         }
         Ok((output, false))
+    }
+
+    /// Decode a whole recording. Each window gets the end of the text so far.
+    pub(crate) fn transcribe_recording(
+        &self,
+        samples: &[f32],
+        on_progress: impl FnMut(i32),
+    ) -> Result<Transcription> {
+        const LONGEST_WINDOW: usize = crate::audio::SAMPLE_RATE as usize * 30;
+        let mut context = String::new();
+        crate::recording_windows::transcribe_recording(
+            samples,
+            LONGEST_WINDOW,
+            |window| {
+                let known = (!context.is_empty()).then_some(context.as_str());
+                let decoded = self.transcribe_window_with_context(window, known)?;
+                transcribe::append_context(&mut context, &decoded);
+                Ok(decoded)
+            },
+            on_progress,
+        )
     }
 
     fn projector(&self) -> Result<MutexGuard<'_, MtmdContext>> {
