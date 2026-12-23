@@ -16,6 +16,7 @@ pub struct GeneratedMfu {
 /// The answer is generated under this grammar, so it always has the shape of
 /// [`GeneratedMfu`]. `ws` is where models put a space or a new line: one that
 /// may not, opens a section with `":` instead of `": "` and closes it at once.
+/// A plain `"` always ends a section, so the prompt asks for other quotes.
 pub(super) const MFU_GRAMMAR: &str = r#"
 root ::= "{" ws "\"summary\":" ws string "," ws "\"decisions\":" ws string "," ws "\"action_items\":" ws string "," ws "\"open_questions\":" ws string "," ws "\"participants\":" ws string ws "}"
 ws ::= " "? | "\n"{1,2} [ \t]{0,20}
@@ -43,6 +44,7 @@ pub(crate) fn build_mfu_prompt(text: &str, russian: bool, source: MfuSource) -> 
 - action_items: 2-3 предложения с дальнейшими шагами.\n\
 - open_questions: 2-3 предложения с нерешёнными вопросами.\n\
 - participants: имена через запятую или пустая строка.\n\
+- Названия внутри текста бери в «ёлочки», не в прямые кавычки.\n\
 - Около 100-200 слов на все секции.",
             "Заполни JSON-шаблон.",
         )
@@ -58,6 +60,7 @@ pub(crate) fn build_mfu_prompt(text: &str, russian: bool, source: MfuSource) -> 
 - action_items: 2-3 sentences with next steps.\n\
 - open_questions: 2-3 sentences listing unanswered questions.\n\
 - participants: comma-separated names, or empty string if none.\n\
+- Inside the text put titles in 'single quotes', never in double quotes.\n\
 - Target ~100-200 words total across all sections.",
             "Fill the JSON template.",
         )

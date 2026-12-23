@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-207
+title: MFU of a long text fails on a tiny last part and quotes can cut a section
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T13:43:06Z'
+updated_at: '2026-12-23T13:43:09Z'
+parent_id: WP-154
+description: 'Goal: a last part of a few words has no content for an MFU and failed the whole job; Chinese, Japanese and Korean parts did not fit the context; a plain double quote ends a JSON section. DoD: parts of similar length, half as long for dense scripts, a prompt rule for quotes, tests.'

@@ -105,6 +105,37 @@ fn mfu_of_a_short_dialogue_says_what_was_said_on_metal() {
     assert!(said(&mfu.open_questions, "translation"));
 }
 
+/// A title in ASCII quotes would end a JSON string in the middle.
+#[test]
+#[ignore = "requires a downloaded GGUF and real macOS Metal"]
+fn mfu_with_quoted_titles_has_whole_sentences_on_metal() {
+    let runtime = LlmRuntime::default();
+    for dialogue in [
+        "Speaker 1: We rename the project from \"Blue Harbor\" to \"North Star\". Everybody agrees?\n\
+         Speaker 2: Yes. I will change the page \"How to start\" today, and the button \"Try it\" \
+         becomes \"Begin\".\nSpeaker 1: What do we do with the old article \"Ten tips\"?\n\
+         Speaker 2: Nobody has decided yet.",
+        "Спикер 1: Переименовываем проект \"Синяя гавань\" в \"Полярную звезду\". Все согласны?\n\
+         Спикер 2: Да. Я сегодня поправлю страницу \"Как начать\", а кнопка \"Попробовать\" станет \
+         \"Начать\".\nСпикер 1: А что со старой статьёй \"Десять советов\"?\n\
+         Спикер 2: Пока не решили.",
+    ] {
+        let mfu = generate_mfu_with_inference(dialogue, |prompt| {
+            runtime.infer(LlmJobKind::Mfu, prompt, || Ok(model()))
+        })
+        .expect("a dialogue with titles is summarized");
+        eprintln!("{mfu:#?}");
+        for section in [
+            &mfu.summary,
+            &mfu.decisions,
+            &mfu.action_items,
+            &mfu.open_questions,
+        ] {
+            assert!(section.trim_end().ends_with(['.', '?', '!']), "{section}");
+        }
+    }
+}
+
 fn model() -> PathBuf {
     std::env::var_os("WHISPERPILOT_TEST_LLM_MODEL")
         .expect("set WHISPERPILOT_TEST_LLM_MODEL")
