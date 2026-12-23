@@ -9,9 +9,6 @@ fn test_asset(sha256: &'static str, size_bytes: u64) -> ModelAsset {
         sha256,
         size_bytes,
         file_name: "test-model.bin",
-        variant_id: None,
-        variant_label: None,
-        recommended: false,
     }
 }
 
@@ -102,6 +99,7 @@ async fn download_entry_verifies_and_renames_into_place_on_success() {
         id: "test",
         task: "test",
         label: "Test",
+        recommended: false,
         assets: Box::leak(vec![asset].into_boxed_slice()),
     };
 
@@ -130,14 +128,12 @@ async fn download_entry_supports_verified_assets_in_a_nested_bundle_directory() 
         sha256: Box::leak(hash.into_boxed_str()),
         size_bytes: content.len() as u64,
         file_name: "nested-bundle/vocab.json",
-        variant_id: None,
-        variant_label: None,
-        recommended: false,
     };
     let entry = ModelCatalogEntry {
         id: "nested-test",
         task: "transcription",
         label: "Nested test",
+        recommended: false,
         assets: Box::leak(vec![asset].into_boxed_slice()),
     };
 
@@ -166,6 +162,7 @@ async fn download_entry_rejects_sha_mismatch_and_leaves_no_file_at_final_path() 
         id: "test",
         task: "test",
         label: "Test",
+        recommended: false,
         assets: Box::leak(
             vec![test_asset(
                 "0000000000000000000000000000000000000000000000000000000000000000",
@@ -202,6 +199,7 @@ async fn download_entry_propagates_network_failure_without_creating_final_file()
         id: "test",
         task: "test",
         label: "Test",
+        recommended: false,
         assets: Box::leak(vec![test_asset("irrelevant", 10)].into_boxed_slice()),
     };
 
@@ -221,6 +219,7 @@ async fn interrupted_download_keeps_valid_partial_bytes_for_resume() {
         id: "test",
         task: "test",
         label: "Test",
+        recommended: false,
         assets: Box::leak(vec![test_asset("irrelevant", 100)].into_boxed_slice()),
     };
 
@@ -248,6 +247,7 @@ async fn complete_partial_is_verified_and_promoted_without_an_eof_fetch() {
         id: "test",
         task: "test",
         label: "Test",
+        recommended: false,
         assets: Box::leak(vec![asset].into_boxed_slice()),
     };
     let model_dir = models_dir(dir.path());
@@ -296,9 +296,6 @@ async fn download_entry_skips_an_asset_that_is_already_downloaded() {
         sha256: Box::leak(sha256_hex(&missing_content).into_boxed_str()),
         size_bytes: missing_content.len() as u64,
         file_name: "missing.bin",
-        variant_id: None,
-        variant_label: None,
-        recommended: false,
     };
 
     // A fetch that errors if invoked for the already-downloaded asset,
@@ -351,23 +348,18 @@ async fn download_entry_reports_fractions_proportional_to_each_assets_share() {
         sha256: Box::leak(hash_a.into_boxed_str()),
         size_bytes: content_a.len() as u64,
         file_name: "a.bin",
-        variant_id: None,
-        variant_label: None,
-        recommended: false,
     };
     let asset_b = ModelAsset {
         url: "https://test.invalid/b.bin",
         sha256: Box::leak(hash_b.into_boxed_str()),
         size_bytes: content_b.len() as u64,
         file_name: "b.bin",
-        variant_id: None,
-        variant_label: None,
-        recommended: false,
     };
     let entry = ModelCatalogEntry {
         id: "bundle",
         task: "test",
         label: "Bundle",
+        recommended: false,
         assets: Box::leak(vec![asset_a, asset_b].into_boxed_slice()),
     };
 
@@ -414,6 +406,7 @@ async fn download_entry_reports_a_verifying_stage_once_an_assets_bytes_are_compl
         id: "test",
         task: "test",
         label: "Test",
+        recommended: false,
         assets: Box::leak(
             vec![test_asset(
                 Box::leak(hash.into_boxed_str()),
@@ -489,17 +482,6 @@ fn throttled_always_forwards_the_verifying_stage() {
             (1.0, DownloadStage::Verifying),
         ]
     );
-}
-
-#[tokio::test]
-async fn download_model_rejects_unknown_diarization_variant_id() {
-    let dir = tempfile::tempdir().unwrap();
-
-    let err = download_model(dir.path(), "diarization-not-a-real-variant", |_, _| {})
-        .await
-        .unwrap_err();
-
-    assert!(matches!(err, AppError::ModelCatalogNotFound(_)));
 }
 
 #[tokio::test]

@@ -34,8 +34,8 @@ pub enum AppError {
     #[error("downloaded model failed SHA-256 verification (expected {expected}, got {actual})")]
     ModelShaMismatch { expected: String, actual: String },
 
-    #[error("diarization model asset problem: {0}")]
-    DiarizationAsset(String),
+    #[error("the speaker model is not installed. Download it in Settings → AI Models")]
+    DiarizationModelNotFound,
 
     #[error("speaker diarization failed: {0}")]
     Diarization(String),

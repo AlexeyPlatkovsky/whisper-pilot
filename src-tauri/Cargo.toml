@@ -1,8 +1,8 @@
 [package]
 name = "whisper-pilot"
-version = "1.35.28"
+version = "1.36.0"
 edition = "2021"
-rust-version = "1.89"
+rust-version = "1.96"
 
 [lib]
 name = "whisperpilot_lib"
@@ -31,14 +31,9 @@ sha2 = "0.10"
 futures-util = "0.3"
 fs2 = "0.4"
 sherpa-rs = { version = "0.6.8", features = ["download-binaries"] }
-# Pinned to the version of the ONNX Runtime dylib that WP-60 already bundles.
-ort = { git = "https://github.com/pykeio/ort.git", tag = "v1.16.3", default-features = false, features = ["load-dynamic"] }
-ndarray = "0.15"
-tar = "0.4"
-bzip2 = "0.4"
-# Only for `_exit` in the diarization worker's orphan watch (ADR-013): it must
-# terminate without running the native runtime's static destructors underneath
-# a thread still inside inference, and without SIGABRT's crash reports.
+# Finds who speaks when (ADR-024). `cpu` is pure Rust and calls Accelerate.
+speakrs = { version = "0.8.1", default-features = false, features = ["cpu"] }
+# For the diarization worker: `_exit` when the app is gone, and its CPU time.
 libc = "0.2"
 rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 encoding_rs = "0.8"
@@ -84,3 +79,9 @@ tempfile = "3"
 
 [profile.dev]
 incremental = true
+
+# Without optimization the search for speakers takes 19 times as long.
+[profile.dev.package]
+speakrs.opt-level = 3
+matrixmultiply.opt-level = 3
+rustfft.opt-level = 3

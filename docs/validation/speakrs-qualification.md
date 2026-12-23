@@ -5,7 +5,7 @@ recordings were used; the WP-50 and WP-62 references no longer exist. The true s
 judged by reading a timed transcript next to the labels, not from an annotated reference, so no
 error rate is given.
 
-Compared: the shipped pipeline (pyannote segmentation 3.0, CAM++ embeddings, threshold clustering)
+Compared: the pipeline shipped until then (pyannote segmentation 3.0, CAM++ embeddings, threshold clustering)
 and `speakrs` 0.8.1 in its native CPU mode (pyannote segmentation 3.0, WeSpeaker embeddings, PLDA
 and VBx clustering).
 
@@ -39,6 +39,14 @@ time from an optimized build running alone. The ratio is therefore an indication
 speakrs is Apache-2.0 and needs Rust 1.96. Its models (`avencera/speakrs-models`) are CC-BY-4.0,
 which requires attribution. Its CoreML mode needs 67 files and was not measured.
 
+## In the app
+
+The same three recordings through the worker process of the app give the same speakers. All three
+joined into one file of 48:33 took 148 s with other work running beside it, peaked at 0.66 GB, and
+gave five speakers, which is right: the recordings share nobody. Silence of 0 to 30 s gives no
+turns. An unoptimized build needs 38 s for a minute of audio, so development builds optimize the
+engine (3 s).
+
 ## Not checked
 
-More than two speakers, speech over speech, recordings longer than 21 minutes, and a packaged app.
+More than two speakers, speech over speech, recordings longer than 49 minutes, and a packaged app.

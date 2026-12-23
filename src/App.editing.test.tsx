@@ -27,9 +27,9 @@ vi.mock("./ipc", () => mockCreateIpc());
 beforeEach(resetAppMocks);
 
 const DIARIZATION_DOWNLOADED = {
-  id: "diarization-campplus",
+  id: "pyannote-wespeaker",
   task: "diarization",
-  label: "CAM++",
+  label: "Pyannote 3.0 + WeSpeaker",
   downloaded: true,
   size_bytes: 1,
   recommended: false,
@@ -208,7 +208,7 @@ describe("App — diarize speakers", () => {
     vi.mocked(ipc.getSettings).mockResolvedValue({
       theme: "system",
       ui_language: "en",
-      active_model_diarization: "campplus",
+      active_model_diarization: "pyannote-wespeaker",
       export_file_type: "plain_text",
     });
     render(<App />);

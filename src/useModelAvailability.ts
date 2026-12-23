@@ -29,9 +29,7 @@ export function useModelAvailability(settingsOpen: boolean): ModelAvailability {
           settings.active_model_transcription ?? "transcription",
         ),
         llm: isReady(settings.active_model_llm),
-        diarization: isReady(
-          `diarization-${settings.active_model_diarization}`,
-        ),
+        diarization: isReady(settings.active_model_diarization),
       });
     } catch {
       setAvailability(NONE);

@@ -28,24 +28,10 @@ pub struct TranscribeMeetingResult {
     pub diarization_warning: Option<String>,
 }
 
-/// The persisted `active_model.diarization` setting names the embedding
-/// variant to run, or the literal `"none"` to skip diarization entirely.
-fn diarization_variant_to_run(setting: &str) -> Option<&str> {
-    if setting == "none" {
-        None
-    } else {
-        Some(setting)
-    }
-}
-
-/// What a spawned diarization task hands back: the engine's own result and an
-/// optional fallback warning (set when the other embedding model was retried
-/// after a crash on this recording), or the `JoinError` from the blocking task
-/// panicking or being cancelled.
-type DiarizationOutcome = std::result::Result<
-    (Result<Vec<diarize::SpeakerTurn>>, Option<String>),
-    tokio::task::JoinError,
->;
+/// What a spawned diarization task hands back: the engine's own result, or the
+/// `JoinError` from the blocking task panicking or being cancelled.
+type DiarizationOutcome =
+    std::result::Result<Result<Vec<diarize::SpeakerTurn>>, tokio::task::JoinError>;
 
 /// A not-yet-started diarization pass. Boxed rather than generic so the
 /// "no active model" case is a plain `None` at every call site, and deferred so
@@ -146,7 +132,7 @@ pub(crate) async fn persist_transcript_then_diarize(
     };
 
     let outcome = diarization.await;
-    let speakers_assigned = matches!(&outcome, Ok((Ok(_), _)));
+    let speakers_assigned = matches!(&outcome, Ok(Ok(_)));
     let warning = diarize::apply_diarization_outcome(&mut transcription.segments, outcome);
     if !speakers_assigned {
         // Nothing was assigned, so the first save already holds the final state.
@@ -217,15 +203,12 @@ pub(crate) async fn transcribe_meeting(
         AppError::Transcribe("transcription has no source file to transcribe".to_string())
     })?;
 
-    let active_diarization_variant =
-        diarization_variant_to_run(&app_settings.active_model_diarization).map(str::to_string);
-
     let model = state
         .speech_model(app_support_dir.clone(), asr_spec)
         .await?;
     let (transcription, samples) = decode_and_transcribe(app.clone(), id, model, path).await?;
 
-    let diarization: Option<PendingDiarization> = active_diarization_variant.map(|variant| {
+    let diarization: Option<PendingDiarization> = app_settings.finds_speakers().then(|| {
         let app = app.clone();
         let app_support_dir = app_support_dir.clone();
         Box::pin(async move {
@@ -241,15 +224,10 @@ pub(crate) async fn transcribe_meeting(
                 },
             );
 
-            // Runs in a child process: the native engine can abort outright,
-            // and a fatal signal is not something `spawn_blocking` or any Rust
-            // error path can catch. Isolating it turns that abort into an
-            // ordinary error. When the crash is a known native fault of one
-            // embedding model, the call retries once with the other model
-            // before failing open — see `diarize_process::diarize_with_fallback`
-            // and docs/architecture.md's Speaker Diarization section.
+            // Runs in a child process: no Rust error path can catch a fatal
+            // signal, and this turns one into an ordinary error (ADR-013).
             tokio::task::spawn_blocking(move || {
-                diarize_process::diarize_with_fallback(&app_support_dir, samples, None, &variant)
+                diarize_process::diarize(&app_support_dir, &samples)
             })
             .await
         }) as PendingDiarization
@@ -267,10 +245,8 @@ pub(crate) async fn transcribe_meeting(
 /// Re-run speaker identification alone on an already-transcribed meeting,
 /// leaving the transcript text untouched — the "Diarize" header action.
 /// Unlike the diarization pass folded into `transcribe_meeting`, a failure
-/// here is a real error (the user asked for diarization specifically, so
-/// there is no already-safe transcript to fail open onto); a fallback
-/// warning (the other embedding model was retried after a crash) still
-/// succeeds and is surfaced the same way `transcribe_meeting` does.
+/// here is a real error: the user asked for diarization specifically, so
+/// there is no already-safe transcript to fail open onto.
 #[tauri::command]
 pub(crate) async fn diarize_meeting(
     app: tauri::AppHandle,
@@ -291,11 +267,11 @@ pub(crate) async fn diarize_meeting(
     let path = meeting.source_path.ok_or_else(|| {
         AppError::Diarization("transcription has no source file to diarize".to_string())
     })?;
-    let variant = diarization_variant_to_run(
-        &settings::get_settings(&app_support_dir).active_model_diarization,
-    )
-    .map(str::to_string)
-    .ok_or_else(|| AppError::Diarization("no diarization model is active".into()))?;
+    if !settings::get_settings(&app_support_dir).finds_speakers() {
+        return Err(AppError::Diarization(
+            "no diarization model is active".into(),
+        ));
+    }
 
     let input = PathBuf::from(&path);
     let samples = tokio::task::spawn_blocking(move || audio::load_samples(&input))
@@ -303,20 +279,18 @@ pub(crate) async fn diarize_meeting(
         .map_err(|e| AppError::Diarization(e.to_string()))??;
 
     let diarize_dir = app_support_dir.clone();
-    let outcome = tokio::task::spawn_blocking(move || {
-        diarize_process::diarize_with_fallback(&diarize_dir, samples, None, &variant)
-    })
-    .await;
+    let outcome =
+        tokio::task::spawn_blocking(move || diarize_process::diarize(&diarize_dir, &samples)).await;
 
     match outcome {
-        Ok((Ok(turns), fallback_warning)) => {
+        Ok(Ok(turns)) => {
             let meeting = crate::meetings::diarize_meeting_segments(&app_support_dir, id, &turns)?;
             Ok(TranscribeMeetingResult {
                 meeting,
-                diarization_warning: fallback_warning,
+                diarization_warning: None,
             })
         }
-        Ok((Err(e), _fallback_warning)) => Err(AppError::Diarization(format!(
+        Ok(Err(e)) => Err(AppError::Diarization(format!(
             "speaker identification is unavailable: {e}"
         ))),
         Err(e) => Err(AppError::Diarization(format!(

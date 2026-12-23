@@ -66,9 +66,8 @@ fn announce_models(app: &tauri::AppHandle, id: &str, error: Option<&AppError>) {
 }
 
 /// Delete catalog entry `id`'s downloaded file(s), returning it to
-/// not-downloaded. If `id` was the currently active diarization variant,
-/// also reverts `active_model.diarization` to "none" so a later
-/// transcription does not fail open against a model no longer on disk.
+/// not-downloaded. Deleting the active speaker model also turns the speaker
+/// detection off, so that a later transcription does not warn about it.
 #[tauri::command]
 pub(crate) async fn delete_model(
     app: tauri::AppHandle,
@@ -103,7 +102,7 @@ pub(crate) async fn delete_model(
     if is_asr {
         state.unload_speech_model().await;
     }
-    if models::delete_clears_active_diarization_variant(&id, &settings.active_model_diarization) {
+    if settings.active_model_diarization == id {
         settings::set_setting(&dir, "active_model.diarization", "none")?;
     }
     Ok(())

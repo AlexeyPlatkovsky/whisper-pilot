@@ -3,6 +3,8 @@
 - **Status:** accepted
 - **Date:** 2026-07-26
 - **Deciders:** Alexey Platkovsky
+- **Amended by:** ADR-024: the engine is `speakrs`, progress is the worker's CPU time, and there is no
+  second attempt with another model
 
 ## Context
 

@@ -151,18 +151,17 @@ override the path for development with `WHISPERPILOT_MODEL_PATH`.
 
 ## Speaker Diarization (M2, `diarize/`)
 
-sherpa-onnx segmentation + embedding models produce speaker turns, merged onto
-segments by time overlap to set each segment's `speaker_id`. Speaker count is
-auto-detected with an optional override. Labels are generic ("Speaker N",
-English per ADR-011) and user-renamed within the current session. The
-transcript renders as a per-speaker chat of colored bubbles (10 shades).
+`speakrs` finds the speaker turns ([ADR-024](../decisions/ADR-024-speakrs-speaker-detection.md)),
+which are merged onto segments by time overlap to set each segment's `speaker_id`. The number of
+speakers is detected, never asked for. Labels are generic ("Speaker N", English per ADR-011) until
+the user renames them. The transcript renders as a per-speaker chat of colored bubbles (10 shades).
 Reassigning or merging speakers is out of scope for M2.
 
 **Standalone "Diarize" action** (`diarize_meeting` command, Transcript
 header, next to the Editable indicator): re-runs speaker identification
 alone on an already-transcribed Transcription, without re-transcribing. Re-decodes
 the source audio (samples are never persisted) and re-runs the same
-`diarize_process::diarize_with_fallback` pass `transcribe_meeting` uses
+`diarize_process::diarize` pass `transcribe_meeting` uses
 internally, then assigns the resulting turns onto the Transcription's
 already-persisted segments by time overlap
 (`meetings::diarize_meeting_segments` → `diarize::assign_speaker_ids`) and
@@ -176,66 +175,24 @@ so it re-diarizes at whatever segment granularity currently exists —
 full per-utterance precision on a never-diarized Transcription, or the coarser,
 already-coalesced per-speaker blocks on one diarized before.
 
-`diarize/` resolves the configured model artifacts, then produces ordered
-`SpeakerTurn`s from raw 16 kHz samples. Since WP-62, the production route is
-owned in Rust: `ort` v1.16.3 dynamically loads the packaged ONNX Runtime 1.17.1
-dylib and runs the downloaded pyannote segmentation model directly. Rust
-expands the model's powerset output to local-speaker activity, requests the
-existing sherpa embedding extractor for active local windows, and assigns those
-embeddings with deterministic incremental-centroid threshold clustering.
-`sherpa-rs::diarize::Diarize` and its vendored fast-clustering implementation
-are not on the production path. Fixed speaker-count control remains reserved
-for WP-49; WP-62 deliberately uses automatic threshold clustering only.
-
-The ONNX Runtime dylib is not a new bundled native dependency: WP-60 already
-stages `libonnxruntime.1.17.1.dylib` into `Contents/Frameworks` and the direct
-binding resolves that same signed artifact from either the executable directory
-or the framework directory. It configures that dylib and creates one ONNX
-Runtime environment per worker process before opening segmentation sessions.
-Segmentation advances its 160,000-sample inference window by the model's
-documented 10% stride; `receptive_field_shift` is used separately to timestamp
-output frames. Overlapping input windows are produced lazily in batches of at
-most 32, including a zero-padded final partial window. This bounds temporary
-segmentation input to one inference batch instead of materializing every
-overlapping window for a long recording at once. The implementation pins
-`ort` v1.16.3, which matches the ONNX Runtime library that is already bundled.
-
-Route-A quality is measured rather than inferred. The ordered 0.95 → 0.75
-sweep over the two known-two-speaker reference recordings completed without a
-native abort: the 861.57-second recording reaches two clusters at 0.85 and
-0.80, while 0.75 produces three; the 92.47-second recording still merges to one
-cluster throughout the approved range. The user selected 0.85 as the accepted
-automatic clustering threshold; it reaches the long recording's known count
-without the 0.75 over-clustering outcome.
-The measured sweep is retained in the
-[WP-62 completion evidence](../../.taskpilot/comments/WP-62/2026-07-28T06-47-34Z.md).
+`diarize/mod.rs` hands the 16 kHz samples and the directory of the model to `speakrs`, which runs
+on the CPU, and numbers the speakers in the order in which they are first heard. The measured
+quality and cost are in the
+[qualification record](../validation/speakrs-qualification.md).
 
 ### Diarization Process Isolation (WP-53, `diarize_process/`)
 
-A fatal signal is not a catchable Rust `Err` or panic. Although WP-62 removes
-the known vendored fast-clustering abort from the production route, inference
-and embedding extraction still execute native ONNX code. The engine call
-therefore remains in a **child
-process**: `transcribe_meeting` calls `diarize_process::diarize_isolated`,
-which re-executes this same binary with a hidden argv flag
-(`--wp-diarize-worker`) rather than shipping a separate sidecar, so there
-stays one binary and one code signature. The child runs
-`diarize::diarize_samples_with_progress`; the no-progress `diarize_samples`
-wrapper is unchanged and retained for `tests/diarize_integration.rs`. Nothing
-about the IPC contract, the UI, or the stored schema changes.
+A fatal signal is not a catchable Rust `Err` or panic, and an engine that hangs cannot be stopped
+inside the app's own process. The engine call therefore runs in a **child process**:
+`diarize_process::diarize` re-executes this same binary with a hidden argv flag
+(`--wp-diarize-worker`) rather than shipping a separate sidecar, so there stays one binary and one
+code signature. The child runs `diarize::diarize_samples`.
 
-The parent classifies four distinct child outcomes — clean exit with a
-readable payload, exit by signal (the native crash), non-zero exit (a real
-engine error such as a missing asset), and an inactivity kill. They stay
-separate rather than collapsing into one error because the embedding-model
-fallback (`diarize_with_fallback`, WP-57) retries a crash exactly once with
-the other model but must not retry a timeout.
-`ChildOutcome::into_result` maps every failure onto the existing
-`AppError::Diarization` fail-open path, so an unretryable failure degrades to
-speaker-less segments plus a `diarization_warning`, exactly as an ordinary
-engine error already did. A successful fallback returns speakers with a
-distinct `diarization_warning` naming which model was used instead; no column
-records model provenance after the run completes.
+The parent classifies four distinct child outcomes — clean exit with a readable payload, exit by
+signal, non-zero exit (an engine error), and an inactivity kill. `ChildOutcome::into_result` maps
+every failure onto the existing `AppError::Diarization` fail-open path, so it degrades to
+speaker-less segments plus a `diarization_warning`. A model that is not installed is reported
+before any process starts.
 
 Three supervision details are load-bearing. Samples (~55MB for the longest
 test recording) cross as a raw `f32` file under `<app-support>/cache/diarize`
@@ -243,8 +200,9 @@ rather than a pipe, which would need concurrent write-and-read handling to
 avoid filling the pipe buffer. Both parent serialization and worker
 deserialization use a fixed 16 KiB byte buffer rather than constructing a
 second recording-sized byte vector. The child is killed on an **inactivity**
-budget rather than a total one, driven by progress reported during direct
-segmentation batches and embedding extraction. And the child watches
+budget rather than a total one: the engine reports no progress, so the worker
+says every five seconds that it is busy, as long as its CPU time grows, and a
+long recording never runs into the budget. And the child watches
 its stdin for EOF: when the app quits mid-run the pipe closes and the worker
 stops, instead of being reparented and left holding the models; transport
 files older than six hours are swept on the next run to cover a parent that
@@ -292,29 +250,18 @@ logged and the transcription still returns its (speaker-less) segments,
 never failing `transcribe_meeting`. Transcription has no in-process Stop;
 the isolated worker design for restoring it is tracked separately (WP-87).
 
-**The active diarization embedding model is user-selectable** (WP-52): Settings
-offers a three-way choice — None (skip diarization), CAM++ (3D-Speaker,
-original default), or TitaNet-large (NeMo, "Recommended" — a stronger
-embedding aimed at the over-clustering seen in practice with CAM++ on some
-recordings) — persisted as `active_model.diarization` and read fresh on every
-`transcribe_meeting` run, no restart needed. `resolve_diarization_models`
-picks the active embedding asset by id, not file extension, since the
-diarization catalog entry now bundles more than one `.onnx` embedding. A
-missing/corrupt active model still fails open to plain segments as above, but
-this is no longer silent: `transcribe_meeting` returns a
-`{ meeting, diarization_warning }` wrapper (IPC contract below), and the
-frontend shows a blocking modal so the degradation is visible rather than only
-logged server-side.
+**Speaker detection is on or off** in Settings: `active_model.diarization` holds the id of the
+speaker model or `none`, the default, and is read on every `transcribe_meeting` run. A missing model
+still fails open to plain segments, but not silently: `transcribe_meeting` returns a
+`{ meeting, diarization_warning }` wrapper (IPC contract below), and the frontend shows a blocking
+modal.
 
 **The transcript is persisted before diarization starts** (WP-54):
 `transcribe_meeting` decodes and transcribes, saves the transcript, and only
 then awaits the diarization pass, which writes speaker ids back as a second
-save. The ordering is load-bearing rather than incidental — diarization runs
-native sherpa-onnx code that can abort the process it runs in (see the
-clustering crash risk and Diarization Process Isolation above), and such an
-abort is invisible to
-`apply_diarization_outcome`'s fail-open contract, so anything unpersisted at
-that moment is lost outright. Saving first bounds the cost of _any_ diarization
+save. The ordering is load-bearing rather than incidental — diarization can run
+for minutes after the transcript is ready, and quitting the app in that time
+would otherwise lose the transcript. Saving first bounds the cost of _any_ diarization
 failure to the speaker labels: the whisper pass survives. The diarization pass
 is therefore built as a deferred future, so nothing in it — including the
 `transcription_phase` event — can run before the transcript is safe. Two

@@ -21,8 +21,7 @@ languages); the OS scheme drives the _System_ theme.
 
 `models/` manages a **fixed, app-defined catalog** of the model(s) each task
 needs (transcription = Whisper plus optional Qwen3-ASR 1.7B GGUF or GigaAM v4,
-diarization = sherpa-onnx segmentation +
-selectable embedding, MFU = llama/Qwen at M3). **Download** fetches from a
+diarization = one speakrs model of nine files, MFU = llama/Qwen at M3). **Download** fetches from a
 known URL, streams progress, and marks a model ready only after **SHA
 verification**; **Delete** removes the local file. A task whose required model
 is absent is disabled or degrades (Transcription requires the complete,
@@ -31,15 +30,9 @@ carries the Recommended badge for its results on the
 [public test sets](../validation/gigaam-v4-qualification.md), while Whisper
 remains the default because it covers other languages;
 diarization degrades per F002-R7). `active_model.transcription` selects one
-local ASR for Transcription, Meeting, and Recorder work. Diarization has its own
-multi-entry selection (WP-52): its catalog
-entry already holds one shared segmentation asset plus multiple
-independently-downloadable embedding variants (CAM++, TitaNet-large), addressed
-by a synthetic `"diarization-<variant>"` id, with an `active_model.diarization`
-setting selecting which embedding is Active (or `"none"` to skip diarization
-entirely — the default for every user, including those upgrading from before
-this selection existed). This supersedes the earlier "manual model placement /
-deferred model management" detail.
+local ASR for Transcription, Meeting, and Recorder work. `active_model.diarization` is the id of
+the speaker model, or `"none"` to skip diarization, which is the default. The ids of the earlier
+speaker models are read as the present one (ADR-024).
 
 Local text models now expose explicit profiles while retaining one execution
 stack. Qwen3.5 4B Q4_K_M is the recommended **Fast** profile for fresh installs;

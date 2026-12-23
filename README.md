@@ -1,6 +1,6 @@
 # WhisperPilot
 
-![Version](https://img.shields.io/badge/version-1.35.28-6f55ff?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.36.0-6f55ff?style=flat-square)
 ![macOS](https://img.shields.io/badge/platform-macOS%2013%2B-111827?style=flat-square&logo=apple)
 ![Local-first](https://img.shields.io/badge/privacy-local--first-0f766e?style=flat-square)
 ![License](https://img.shields.io/badge/license-Apache--2.0-2563eb?style=flat-square)
@@ -82,3 +82,8 @@ for the complete technical description.
 ## License
 
 [Apache License 2.0](LICENSE)
+
+Speaker detection downloads
+[speakrs-models](https://huggingface.co/avencera/speakrs-models) by Avencera, licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They are conversions of the pyannote and
+WeSpeaker models.

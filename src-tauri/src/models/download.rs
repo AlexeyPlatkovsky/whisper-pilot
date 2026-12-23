@@ -48,11 +48,8 @@ use serde::Serialize;
 /// Download every asset in `assets` that is not already present, verify each
 /// against its known SHA-256, and only then rename it into place. An asset
 /// already downloaded (matching size on disk) is skipped without a network
-/// call — this lets a variant download share an already-fetched shared asset
-/// (e.g. the diarization segmentation model) with a sibling variant. `fetch`
-/// is injected so tests never hit the real network: it must write the bytes
-/// it fetched to `dest` and call `on_progress(downloaded, total)` as they
-/// arrive.
+/// call. `fetch` is injected so tests never hit the real network: it must
+/// write the bytes it fetched to `dest` and report them as they arrive.
 async fn download_entry<F, Fut>(
     fetch: F,
     app_support_dir: &Path,
@@ -256,17 +253,15 @@ impl Drop for DownloadClaim {
     }
 }
 
-/// Download the target `id` resolves to for real, over HTTPS. For a variant
-/// id, this fetches whichever of the shared asset or the variant's own asset
-/// is not already present.
+/// Download the files of catalog entry `id` that are not here yet, over HTTPS.
 pub async fn download_model(
     app_support_dir: &Path,
     id: &str,
     on_progress: impl Fn(f64, DownloadStage) + Send + Sync + 'static,
 ) -> Result<()> {
-    let target = super::catalog::resolve_catalog_target(id)
+    let entry = super::catalog::find_entry(id)
         .ok_or_else(|| AppError::ModelCatalogNotFound(id.to_string()))?;
-    let assets = target.download_assets();
+    let assets: Vec<&ModelAsset> = entry.assets.iter().collect();
     let _claim = DownloadClaim::acquire(&assets)?;
     download_entry(http_fetch, app_support_dir, &assets, throttled(on_progress)).await
 }

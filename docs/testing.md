@@ -70,9 +70,6 @@ RSS:
   the previous PCM + synthetic WAV + f32 path (878.91 MiB);
 - blocking Transcription retains one 439.45 MiB f32 allocation, not a
   second full clone;
-- 90%-overlap segmentation would eagerly materialize 7,191 windows (4,389.04
-  MiB); the 32-window iterator caps its input batch at 19.53 MiB, including the
-  tested zero-padded tail;
 - diarization transport serialization and deserialization add at most a 16 KiB
   byte buffer instead of another 439.45 MiB byte vector.
 
@@ -199,8 +196,7 @@ Space/Return confirmation, Escape cancellation with focus restoration, and
 modal Tab trapping for delete.
 
 The model-free contracts live in `audio.rs`, `commands/transcription.rs`,
-`diarize/segmentation.rs`, `diarize_process/transport.rs`,
-`streaming_audio.rs`, `streaming_session.rs`, and
+`diarize_process/transport.rs`, `streaming_audio.rs`, `streaming_session.rs`, and
 `tests/llm_runtime_contract.rs`. Real-Metal and real diarization runs remain
 the authority for end-to-end quality and total process RSS.
 

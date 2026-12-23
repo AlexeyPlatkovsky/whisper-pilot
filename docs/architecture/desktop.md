@@ -85,7 +85,7 @@ application logs.
 | Transcription persistence facade / DTOs (legacy Meeting names) | `src-tauri/src/meetings/` (`mod.rs` facade, `dto.rs` DTOs + coalesce)                                    |
 | Error type                                                     | `src-tauri/src/error.rs`                                                                                 |
 | Model catalog + download                                       | `src-tauri/src/models/` (`catalog.rs` catalog + state, `download.rs` fetch/verify)                       |
-| Speaker diarization                                            | `src-tauri/src/diarize/` (`clustering.rs`, `segmentation.rs`, `speakers.rs`, `pipeline.rs`)              |
+| Speaker diarization                                            | `src-tauri/src/diarize/` (`mod.rs` engine call, `speakers.rs` turns onto segments)                       |
 | Diarization process isolation                                  | `src-tauri/src/diarize_process/` (`transport.rs`, `worker.rs`, `supervise.rs`)                           |
 | Two-pane shell: Transcription library and editors              | `src/`                                                                                                   |
 | Meeting capture / decode / persistence / IPC facade            | `src-tauri/src/streaming_audio.rs` / `streaming_session.rs` / `streaming_store.rs` / `streaming.rs`      |

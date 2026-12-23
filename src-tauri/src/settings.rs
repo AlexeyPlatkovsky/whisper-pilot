@@ -4,6 +4,7 @@
 //! the app support directory and applied immediately and across restarts
 //! (F005-R2, F005-T1).
 
+use crate::diarize::DIARIZATION_MODEL_ID;
 use crate::error::{AppError, Result};
 use crate::models::CATALOG;
 use serde::{Deserialize, Serialize};
@@ -120,6 +121,13 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    /// Whether a transcription is followed by a search for its speakers.
+    pub fn finds_speakers(&self) -> bool {
+        self.active_model_diarization != NONE_DIARIZATION_MODEL
+    }
+}
+
 /// Opaque six-digit `#RRGGBB` only — shorthand and alpha-bearing values are
 /// rejected (WP-88 non-goals).
 fn is_opaque_hex_color(value: &str) -> bool {
@@ -212,24 +220,23 @@ fn from_stored_fields(stored: serde_json::Map<String, serde_json::Value>) -> Set
     settings
 }
 
+fn is_model_for(task: &str, id: &str) -> bool {
+    CATALOG
+        .iter()
+        .any(|entry| entry.task == task && entry.id == id)
+}
+
 fn without_unknown_models(mut settings: Settings) -> Settings {
-    if settings.active_model_llm.as_deref().is_some_and(|id| {
-        !CATALOG
-            .iter()
-            .any(|entry| entry.task == "llm" && entry.id == id)
-    }) {
-        settings.active_model_llm = None;
-    }
-    if settings
+    settings
+        .active_model_llm
+        .take_if(|id| !is_model_for("llm", id));
+    settings
         .active_model_transcription
-        .as_deref()
-        .is_some_and(|id| {
-            !CATALOG
-                .iter()
-                .any(|entry| entry.task == "transcription" && entry.id == id)
-        })
+        .take_if(|id| !is_model_for("transcription", id));
+    // Whoever chose one of the earlier speaker models still wants speakers.
+    if settings.finds_speakers() && !is_model_for("diarization", &settings.active_model_diarization)
     {
-        settings.active_model_transcription = None;
+        settings.active_model_diarization = DIARIZATION_MODEL_ID.to_string();
     }
     settings
 }
@@ -269,11 +276,7 @@ pub fn set_setting(app_support_dir: &Path, key: &str, value: &str) -> Result<Set
             settings.active_model_transcription = Some(value.to_string());
         }
         KEY_ACTIVE_MODEL_DIARIZATION => {
-            let is_known_variant = value == NONE_DIARIZATION_MODEL
-                || CATALOG
-                    .iter()
-                    .any(|e| e.assets.iter().any(|a| a.variant_id == Some(value)));
-            if !is_known_variant {
+            if value != NONE_DIARIZATION_MODEL && !is_model_for("diarization", value) {
                 return Err(AppError::InvalidSetting(format!(
                     "unknown diarization model id: {value}",
                 )));
@@ -283,10 +286,7 @@ pub fn set_setting(app_support_dir: &Path, key: &str, value: &str) -> Result<Set
         KEY_ACTIVE_MODEL_LLM => {
             if value.trim().is_empty() {
                 settings.active_model_llm = None;
-            } else if !CATALOG
-                .iter()
-                .any(|entry| entry.task == "llm" && entry.id == value)
-            {
+            } else if !is_model_for("llm", value) {
                 return Err(AppError::InvalidSetting(format!(
                     "unknown model id: {value}",
                 )));

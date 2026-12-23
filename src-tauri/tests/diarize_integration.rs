@@ -1,88 +1,78 @@
-//! Real-engine diarization check: real sherpa-onnx models → speaker turns.
+//! Speaker detection with the real model, in the real worker process.
 //!
-//! Ignored by default: needs the diarization models downloaded (via Settings,
-//! WP-39/40) into an app-support-shaped directory, plus a multi-speaker audio
-//! fixture. Run with:
-//!   cargo test --manifest-path src-tauri/Cargo.toml --test diarize_integration -- --ignored --nocapture
+//! Ignored by default: needs the speaker model (Settings → AI Models) and a
+//! recording as raw 16 kHz mono f32, for example from
+//! `ffmpeg -i talk.m4a -f f32le -ac 1 -ar 16000 talk.f32`. Run with:
+//!   WHISPERPILOT_TEST_DIARIZE_SAMPLES=talk.f32 \
+//!   cargo test --release --manifest-path src-tauri/Cargo.toml \
+//!     --test diarize_integration -- --ignored --nocapture
+//! WHISPERPILOT_TEST_DIARIZE_SPEAKERS names the number of speakers to expect,
+//! WHISPERPILOT_TEST_DIARIZE_MODELS_DIR another app-support directory.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
-/// An app-support-shaped directory (containing `models/<catalog file names>`)
-/// with the diarization assets already present. Override with
-/// WHISPERPILOT_TEST_DIARIZE_MODELS_DIR; falls back to the real macOS app
-/// support dir Tauri resolves at runtime (matching where WP-39 downloads
-/// land), mirroring tests/pipeline.rs's convention.
+use whisperpilot_lib::diarize::SpeakerTurn;
+use whisperpilot_lib::diarize_process::{diarize_isolated, ChildOutcome, DEFAULT_INACTIVITY};
+
 fn app_support_dir() -> PathBuf {
-    if let Ok(p) = std::env::var("WHISPERPILOT_TEST_DIARIZE_MODELS_DIR") {
-        return PathBuf::from(p);
+    if let Ok(dir) = std::env::var("WHISPERPILOT_TEST_DIARIZE_MODELS_DIR") {
+        return PathBuf::from(dir);
     }
     dirs_next::data_local_dir()
-        .or_else(|| dirs_next::home_dir().map(|h| h.join("Library/Application Support")))
         .unwrap_or_default()
         .join("com.whisperpilot.dev")
 }
 
-/// Two raw 16kHz mono f32 PCM files, each a different speaker, concatenated
-/// with a silence gap to form the test sample. Override with
-/// WHISPERPILOT_TEST_DIARIZE_VOICE_A / _B.
-fn voice_paths() -> Option<(PathBuf, PathBuf)> {
-    let a = std::env::var("WHISPERPILOT_TEST_DIARIZE_VOICE_A").ok()?;
-    let b = std::env::var("WHISPERPILOT_TEST_DIARIZE_VOICE_B").ok()?;
-    Some((PathBuf::from(a), PathBuf::from(b)))
-}
-
-fn read_raw_f32(path: &PathBuf) -> Vec<f32> {
-    std::fs::read(path)
-        .unwrap_or_else(|e| panic!("reading raw pcm fixture {}: {e}", path.display()))
-        .chunks_exact(4)
-        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
+fn turns_of(samples: &[f32], inactivity: Duration) -> Vec<SpeakerTurn> {
+    let worker = PathBuf::from(env!("CARGO_BIN_EXE_whisper-pilot"));
+    match diarize_isolated(&worker, &app_support_dir(), samples, inactivity) {
+        ChildOutcome::Completed(turns) => turns,
+        other => panic!("speaker detection failed: {other:?}"),
+    }
 }
 
 #[test]
 #[ignore]
-fn diarizes_real_two_speaker_audio_into_ordered_non_overlapping_turns() {
-    let dir = app_support_dir();
-    if !dir.join("models").exists() {
-        eprintln!(
-            "SKIP: no diarization models at {} (set WHISPERPILOT_TEST_DIARIZE_MODELS_DIR)",
-            dir.display()
-        );
-        return;
-    }
-    let Some((voice_a, voice_b)) = voice_paths() else {
-        eprintln!(
-            "SKIP: no audio fixture (set WHISPERPILOT_TEST_DIARIZE_VOICE_A / _B, \
-             16kHz mono raw f32 PCM, one distinct speaker each)"
-        );
+fn a_recording_comes_back_as_ordered_turns_of_its_speakers() {
+    let Ok(path) = std::env::var("WHISPERPILOT_TEST_DIARIZE_SAMPLES") else {
+        eprintln!("SKIP: WHISPERPILOT_TEST_DIARIZE_SAMPLES is not set");
         return;
     };
+    let samples: Vec<f32> = std::fs::read(&path)
+        .expect("read the samples")
+        .chunks_exact(4)
+        .map(|bytes| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        .collect();
 
-    let mut samples = read_raw_f32(&voice_a);
-    samples.extend(std::iter::repeat_n(0.0, 16_000)); // 1s silence gap
-    samples.extend(read_raw_f32(&voice_b));
+    let started = Instant::now();
+    let turns = turns_of(&samples, DEFAULT_INACTIVITY);
 
-    // WP-62 owns only automatic threshold clustering. Fixed speaker-count
-    // control remains reserved for WP-49, so this smoke test deliberately
-    // verifies the production automatic path without asserting its quality.
-    let turns = whisperpilot_lib::diarize::diarize_samples(&dir, samples, None, "campplus")
-        .expect("diarization should succeed against real models and audio");
-
-    eprintln!("turns: {turns:?}");
-    assert!(!turns.is_empty(), "expected at least 1 speaker turn");
-    for w in turns.windows(2) {
-        assert!(
-            w[1].start_ms >= w[0].start_ms,
-            "turns must be ordered by start_ms"
-        );
+    let mut seconds = BTreeMap::new();
+    for turn in &turns {
+        *seconds.entry(turn.speaker).or_insert(0) += (turn.end_ms - turn.start_ms) / 1_000;
     }
-    for t in &turns {
-        assert!(t.end_ms > t.start_ms, "each turn must be non-degenerate");
-    }
-    let speakers: std::collections::HashSet<i32> = turns.iter().map(|t| t.speaker).collect();
     eprintln!(
-        "distinct speakers found: {} (informational only — clustering quality is \
-         input-dependent, not asserted here)",
-        speakers.len()
+        "{} s of audio in {:?}: {} turns, seconds per speaker {seconds:?}",
+        samples.len() / 16_000,
+        started.elapsed(),
+        turns.len(),
     );
+    assert!(turns.iter().all(|turn| turn.end_ms > turn.start_ms));
+    assert!(turns
+        .windows(2)
+        .all(|pair| pair[0].start_ms <= pair[1].start_ms));
+    if let Ok(expected) = std::env::var("WHISPERPILOT_TEST_DIARIZE_SPEAKERS") {
+        assert_eq!(seconds.len().to_string(), expected);
+    }
+}
+
+#[test]
+#[ignore]
+fn audio_without_speech_has_no_turns() {
+    for samples in [0, 100, 16_000, 30 * 16_000] {
+        let turns = turns_of(&vec![0.0; samples], DEFAULT_INACTIVITY);
+        assert!(turns.is_empty(), "{samples} samples of silence: {turns:?}");
+    }
 }

@@ -104,20 +104,15 @@ export function AiModelsSection() {
                 .map((m) => {
                   const state = rowState[m.id];
                   const isDownloading = state?.kind === "downloading";
-                  // The setting names a diarization model without its prefix.
-                  const value =
-                    task === "diarization"
-                      ? m.id.slice(`${task}-`.length)
-                      : m.id;
                   return (
                     <li key={m.id} className="model-row">
                       <input
                         type="radio"
                         name={`${task}-model`}
                         aria-label={m.label}
-                        checked={m.downloaded && selection[task] === value}
+                        checked={m.downloaded && selection[task] === m.id}
                         disabled={!m.downloaded}
-                        onChange={() => handleSelect(task, value)}
+                        onChange={() => handleSelect(task, m.id)}
                       />
                       <span className="model-label">
                         {m.label}

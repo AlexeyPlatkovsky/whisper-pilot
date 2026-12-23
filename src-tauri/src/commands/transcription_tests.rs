@@ -1,22 +1,6 @@
 use super::*;
 use std::sync::Arc;
 
-// EP: "none" is the sole class that skips diarization; every other
-// string (however it got there) names a variant to run.
-#[test]
-fn diarization_variant_to_run_skips_when_setting_is_none() {
-    assert_eq!(diarization_variant_to_run("none"), None);
-}
-
-#[test]
-fn diarization_variant_to_run_passes_through_a_real_variant() {
-    assert_eq!(diarization_variant_to_run("campplus"), Some("campplus"));
-    assert_eq!(
-        diarization_variant_to_run("titanet-large"),
-        Some("titanet-large")
-    );
-}
-
 fn sample_meeting_dto() -> MeetingDto {
     MeetingDto {
         id: 1,
@@ -159,7 +143,7 @@ async fn persist_transcript_then_diarize_persists_the_transcript_before_diarizat
         Some(Box::pin(async move {
             // Reads the store from inside the diarization pass itself.
             *seen.lock().unwrap() = Some(crate::meetings::open_meeting(&path, id).unwrap());
-            Ok((Ok(Vec::new()), None))
+            Ok(Ok(Vec::new()))
         })),
     )
     .await
@@ -192,10 +176,9 @@ async fn persist_transcript_then_diarize_keeps_the_persisted_transcript_when_dia
             segment(0, 1_000, "hello"),
             segment(2_000, 3_000, "world"),
         ]),
-        diarization(Ok((
-            Err(AppError::Diarization("engine exploded".to_string())),
-            None,
-        ))),
+        diarization(Ok(Err(AppError::Diarization(
+            "engine exploded".to_string(),
+        )))),
     )
     .await
     .unwrap();
@@ -233,7 +216,7 @@ async fn persist_transcript_then_diarize_writes_speaker_ids_onto_the_persisted_t
             segment(0, 1_000, "hello"),
             segment(2_000, 3_000, "world"),
         ]),
-        diarization(Ok((Ok(turns), None))),
+        diarization(Ok(Ok(turns))),
     )
     .await
     .unwrap();
@@ -285,14 +268,11 @@ async fn persist_transcript_then_diarize_warns_instead_of_failing_when_the_speak
             // The meeting disappears after the transcript was persisted but
             // before the speaker ids can be written back to it.
             crate::meetings::delete_meeting(&path, id).unwrap();
-            Ok((
-                Ok(vec![diarize::SpeakerTurn {
-                    start_ms: 0,
-                    end_ms: 1_000,
-                    speaker: 1,
-                }]),
-                None,
-            ))
+            Ok(Ok(vec![diarize::SpeakerTurn {
+                start_ms: 0,
+                end_ms: 1_000,
+                speaker: 1,
+            }]))
         })),
     )
     .await
@@ -321,7 +301,7 @@ async fn persist_transcript_then_diarize_skips_diarization_when_the_first_persis
         transcription(vec![segment(0, 1_000, "hello")]),
         Some(Box::pin(async move {
             flag.store(true, std::sync::atomic::Ordering::SeqCst);
-            Ok((Ok(Vec::new()), None))
+            Ok(Ok(Vec::new()))
         })),
     )
     .await

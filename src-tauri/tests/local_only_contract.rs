@@ -61,6 +61,16 @@ fn the_manifest_declares_no_socket_credential_or_remote_plugin_dependency() {
 }
 
 #[test]
+fn the_speaker_engine_is_built_without_its_own_downloader() {
+    let engine = MANIFEST
+        .lines()
+        .find(|line| line.starts_with("speakrs = "))
+        .expect("speakrs dependency");
+    assert!(engine.contains("default-features = false"));
+    assert!(!engine.contains("online"));
+}
+
+#[test]
 fn the_webview_policy_permits_only_ipc_connections() {
     let config: serde_json::Value = serde_json::from_str(TAURI_CONFIG).expect("valid config");
     let policy = &config["app"]["security"]["csp"];

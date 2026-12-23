@@ -267,42 +267,56 @@ fn get_settings_defaults_active_model_diarization_to_none() {
 }
 
 #[test]
-fn set_setting_persists_active_model_diarization_as_none() {
-    let dir = tempfile::tempdir().unwrap();
-    set_setting(dir.path(), KEY_ACTIVE_MODEL_DIARIZATION, "campplus").unwrap();
-
-    let settings = set_setting(dir.path(), KEY_ACTIVE_MODEL_DIARIZATION, "none").unwrap();
-
-    assert_eq!(settings.active_model_diarization, "none");
-}
-
-#[test]
-fn set_setting_persists_active_model_diarization_as_a_known_variant() {
+fn speaker_detection_is_turned_on_with_its_model_and_off_with_none() {
     let dir = tempfile::tempdir().unwrap();
 
-    let settings = set_setting(dir.path(), KEY_ACTIVE_MODEL_DIARIZATION, "titanet-large").unwrap();
-
-    assert_eq!(settings.active_model_diarization, "titanet-large");
-}
-
-#[test]
-fn set_setting_rejects_active_model_diarization_value_not_a_known_variant_and_leaves_store_unchanged(
-) {
-    let dir = tempfile::tempdir().unwrap();
-    set_setting(dir.path(), KEY_ACTIVE_MODEL_DIARIZATION, "campplus").unwrap();
-
-    let err = set_setting(
+    let on = set_setting(
         dir.path(),
         KEY_ACTIVE_MODEL_DIARIZATION,
-        "not-a-real-variant",
+        DIARIZATION_MODEL_ID,
     )
-    .unwrap_err();
+    .unwrap();
+    assert_eq!(on.active_model_diarization, DIARIZATION_MODEL_ID);
+    assert!(on.finds_speakers());
 
-    assert!(matches!(err, AppError::InvalidSetting(_)));
+    let off = set_setting(dir.path(), KEY_ACTIVE_MODEL_DIARIZATION, "none").unwrap();
+    assert!(!off.finds_speakers());
+}
+
+#[test]
+fn a_model_for_another_task_cannot_be_the_speaker_model() {
+    let dir = tempfile::tempdir().unwrap();
+    set_setting(
+        dir.path(),
+        KEY_ACTIVE_MODEL_DIARIZATION,
+        DIARIZATION_MODEL_ID,
+    )
+    .unwrap();
+
+    for unusable in ["titanet-large", "transcription", ""] {
+        let error = set_setting(dir.path(), KEY_ACTIVE_MODEL_DIARIZATION, unusable).unwrap_err();
+        assert!(matches!(error, AppError::InvalidSetting(_)));
+    }
+
     assert_eq!(
         get_settings(dir.path()).active_model_diarization,
-        "campplus"
+        DIARIZATION_MODEL_ID
     );
+}
+
+#[test]
+fn an_earlier_speaker_model_is_read_as_the_present_one() {
+    for (stored, expected) in [
+        ("campplus", DIARIZATION_MODEL_ID),
+        ("titanet-large", DIARIZATION_MODEL_ID),
+        ("none", "none"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let old = format!(r#"{{"active_model_diarization":"{stored}"}}"#);
+        std::fs::write(dir.path().join(FILE_NAME), old).unwrap();
+
+        assert_eq!(get_settings(dir.path()).active_model_diarization, expected);
+    }
 }
 
 // WP-96: MFU panel visibility, one independent boolean key per screen.

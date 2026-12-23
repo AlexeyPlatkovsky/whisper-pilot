@@ -5,6 +5,7 @@
 use crate::diarize;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use super::transport::{read_samples, WorkerRequest};
 
@@ -51,9 +52,9 @@ fn execute_worker(request_path: &Path) -> i32 {
     // death signal that arrives however the parent went — including SIGKILL.
     std::thread::spawn(|| {
         wait_for_parent_to_go(std::io::stdin());
-        // `_exit`, not `exit`: the main thread is inside native inference, so
-        // running onnxruntime's static destructors underneath it could hang
-        // exactly the process this is trying to reap. Not `abort` either —
+        // `_exit`, not `exit`: the other threads are still computing, so
+        // running the static destructors of the linked C++ libraries could
+        // hang exactly the process this is trying to reap. Not `abort` either:
         // SIGABRT would leave a macOS crash report behind every ordinary quit.
         unsafe { libc::_exit(EXIT_PARENT_GONE) };
     });
@@ -81,22 +82,15 @@ fn execute_worker(request_path: &Path) -> i32 {
         }
     };
 
-    // Anchors the parent's inactivity clock before model loading begins, so a
-    // slow load is never mistaken for a hang.
-    report_progress(0, 0);
-
-    let progress: diarize::ProgressCallback = Box::new(|done, total| {
-        report_progress(done, total);
-        0
+    // The engine reports nothing until it is done.
+    std::thread::spawn(|| {
+        report_while_busy(HEARTBEAT_INTERVAL, cpu_time, || {
+            let mut stdout = std::io::stdout().lock();
+            writeln!(stdout, "busy")
+        })
     });
 
-    match diarize::diarize_samples_with_progress(
-        &request.app_support_dir,
-        samples,
-        request.speaker_count,
-        &request.variant,
-        Some(progress),
-    ) {
+    match diarize::diarize_samples(&request.app_support_dir, &samples) {
         Ok(turns) => match serde_json::to_vec(&turns)
             .map_err(|e| e.to_string())
             .and_then(|bytes| {
@@ -133,11 +127,40 @@ pub(crate) fn wait_for_parent_to_go(reader: impl Read) {
     }
 }
 
-/// One heartbeat line on stdout. Rust's stdout is line-buffered, so the
-/// newline is what actually reaches the parent's pipe.
-fn report_progress(done: i32, total: i32) {
-    let mut stdout = std::io::stdout().lock();
-    let _ = writeln!(stdout, "progress {done} {total}");
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Calls `report` after every interval in which the process computed for at
+/// least a tenth of it. A process that waits for something falls silent.
+fn report_while_busy(
+    interval: Duration,
+    mut cpu_time: impl FnMut() -> Duration,
+    mut report: impl FnMut() -> std::io::Result<()>,
+) {
+    let mut before = cpu_time();
+    loop {
+        std::thread::sleep(interval);
+        let now = cpu_time();
+        if now.saturating_sub(before) >= interval / 10 && report().is_err() {
+            return;
+        }
+        before = now;
+    }
+}
+
+/// What this process has used so far, on all threads together.
+fn cpu_time() -> Duration {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: `usage` is writable, and all zeros are a valid `rusage`.
+    let usage = unsafe {
+        libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr());
+        usage.assume_init()
+    };
+    [usage.ru_utime, usage.ru_stime]
+        .iter()
+        .map(|time| {
+            Duration::from_secs(time.tv_sec as u64) + Duration::from_micros(time.tv_usec as u64)
+        })
+        .sum()
 }
 
 #[cfg(test)]
@@ -146,7 +169,45 @@ mod tests {
     use std::io::Read;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
-    use std::time::Duration;
+
+    #[test]
+    fn only_a_process_that_computes_reports_that_it_is_busy() {
+        let interval = Duration::from_millis(1);
+        // Computing twice, then waiting twice, then computing again.
+        let mut used = [0, 1_000, 2_000, 2_010, 2_020, 3_020, 4_020].into_iter();
+        let mut reported_at = Vec::new();
+        let reads = std::cell::Cell::new(0);
+
+        report_while_busy(
+            interval,
+            || {
+                reads.set(reads.get() + 1);
+                Duration::from_micros(used.next().unwrap())
+            },
+            || {
+                reported_at.push(reads.get());
+                match reads.get() {
+                    7 => Err(std::io::ErrorKind::BrokenPipe.into()),
+                    _ => Ok(()),
+                }
+            },
+        );
+
+        assert_eq!(reported_at, [2, 3, 6, 7]);
+    }
+
+    #[test]
+    fn the_time_this_process_computed_grows_while_it_computes() {
+        let before = cpu_time();
+        let started = std::time::Instant::now();
+        let mut value = 1_u64;
+        while cpu_time() < before + Duration::from_millis(20) {
+            assert!(started.elapsed() < Duration::from_secs(20));
+            for _ in 0..100_000 {
+                value = std::hint::black_box(value.wrapping_mul(31).wrapping_add(7));
+            }
+        }
+    }
 
     #[test]
     fn worker_request_path_is_recognized_in_the_hidden_argv_mode() {
