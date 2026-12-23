@@ -210,6 +210,7 @@ beforeEach(() => {
         source: "streaming",
         generation: 1,
         revision: liveCaptureRevision,
+        started_at_ms: Date.now(),
         error: null,
       });
       return summary;

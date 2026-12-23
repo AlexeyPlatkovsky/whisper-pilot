@@ -73,7 +73,7 @@ export function StreamingView({
   );
   const activeWork = work !== null && work.id === id ? work : null;
   const elapsed = useElapsedSeconds(
-    isLive ? state.captureStartedAt : (activeWork?.startedAt ?? null),
+    (isLive ? state.capture?.started_at_ms : activeWork?.startedAt) ?? null,
   );
 
   const plainText = useMemo(() => plainTranscript(windows), [windows]);

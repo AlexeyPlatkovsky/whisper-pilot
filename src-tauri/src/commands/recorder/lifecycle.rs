@@ -156,7 +156,7 @@ async fn open_microphone(
             "default microphone format changed during Recorder startup; retry".into(),
         ));
     }
-    live_capture::install(app, generation, started.session)?;
+    live_capture::install(app, generation, started.session, session.duration_ms)?;
     Ok(OpenedMicrophone {
         writer,
         samples,

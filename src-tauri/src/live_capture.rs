@@ -26,6 +26,9 @@ pub struct LiveCaptureSnapshot {
     pub phase: LiveCapturePhase,
     pub session_id: Option<i64>,
     pub source: Option<LiveCaptureSource>,
+    /// Where the clock of the recording starts: earlier than this capture when
+    /// it continues a recording.
+    pub started_at_ms: Option<i64>,
     pub generation: u64,
     pub revision: u64,
     pub error: Option<String>,
@@ -37,6 +40,7 @@ impl Default for LiveCaptureSnapshot {
             phase: LiveCapturePhase::Idle,
             session_id: None,
             source: None,
+            started_at_ms: None,
             generation: 0,
             revision: 0,
             error: None,
@@ -86,6 +90,7 @@ impl<R> LiveCaptureCoordinator<R> {
         self.snapshot.generation += 1;
         self.snapshot.session_id = Some(session_id);
         self.snapshot.source = Some(source);
+        self.snapshot.started_at_ms = None;
         Ok(self.change(LiveCapturePhase::Starting, None))
     }
 
@@ -94,6 +99,7 @@ impl<R> LiveCaptureCoordinator<R> {
         &mut self,
         generation: u64,
         runtime: R,
+        started_at_ms: i64,
     ) -> std::result::Result<LiveCaptureSnapshot, R> {
         if self.snapshot.generation != generation
             || self.snapshot.phase != LiveCapturePhase::Starting
@@ -101,6 +107,7 @@ impl<R> LiveCaptureCoordinator<R> {
             return Err(runtime);
         }
         self.runtime = Some(runtime);
+        self.snapshot.started_at_ms = Some(started_at_ms);
         Ok(self.change(LiveCapturePhase::Capturing, None))
     }
 
@@ -183,6 +190,7 @@ impl<R> LiveCaptureCoordinator<R> {
     fn become_idle(&mut self) -> LiveCaptureSnapshot {
         self.snapshot.session_id = None;
         self.snapshot.source = None;
+        self.snapshot.started_at_ms = None;
         self.change(LiveCapturePhase::Idle, None)
     }
 }

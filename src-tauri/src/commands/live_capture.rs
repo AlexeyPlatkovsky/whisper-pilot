@@ -4,7 +4,7 @@
 
 use crate::error::{AppError, Result};
 use crate::live_capture::{LiveCapturePhase, LiveCaptureSnapshot, LiveCaptureSource};
-use crate::state::{AppState, LiveRuntime};
+use crate::state::{now_ms, AppState, LiveRuntime};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[tauri::command]
@@ -55,17 +55,20 @@ pub(super) fn ensure_starting(app: &AppHandle, generation: u64) -> Result<()> {
     }
 }
 
-/// From here on Stop drops `runtime` and with it ends the audio.
+/// From here on Stop drops `runtime` and with it ends the audio. `recorded_ms`
+/// is what the item had before this capture.
 pub(super) fn install(
     app: &AppHandle,
     generation: u64,
     runtime: impl Send + 'static,
+    recorded_ms: i64,
 ) -> Result<()> {
     let runtime: LiveRuntime = Box::new(runtime);
-    let installed = app
-        .state::<AppState>()
-        .live_capture()
-        .install_runtime(generation, runtime);
+    let started_at_ms = now_ms()? - recorded_ms;
+    let installed =
+        app.state::<AppState>()
+            .live_capture()
+            .install_runtime(generation, runtime, started_at_ms);
     emit(app, installed.map_err(|_late_runtime| cancelled())?);
     Ok(())
 }

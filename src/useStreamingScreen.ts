@@ -116,7 +116,7 @@ export function useStreamingScreen({
       const session = await openStreamingSession(id);
       if (request !== requestRef.current) return;
       if (liveSessionId(stateRef.current) !== id) return;
-      dispatch({ type: "liveLoaded", session, now: Date.now() });
+      dispatch({ type: "liveLoaded", session });
       resetTranslationFrom(session);
     } catch (reason) {
       if (request === requestRef.current) showError(reason);
@@ -129,7 +129,7 @@ export function useStreamingScreen({
     () => [
       () =>
         onLiveCaptureState((snapshot) => {
-          dispatch({ type: "capture", snapshot, now: Date.now() });
+          dispatch({ type: "capture", snapshot });
           // A failed capture has no other sign that its meeting has changed.
           if (snapshot.phase === "error")
             void refreshSessions().catch(() => undefined);
@@ -141,7 +141,7 @@ export function useStreamingScreen({
       ),
     async () => {
       const snapshot = await getLiveCaptureSnapshot();
-      const action = { type: "capture", snapshot, now: Date.now() } as const;
+      const action = { type: "capture", snapshot } as const;
       dispatch(action);
       stateRef.current = streamingScreenReducer(stateRef.current, action);
       await loadLiveMeeting();

@@ -5,6 +5,8 @@ export interface LiveCaptureSnapshot {
   phase: LiveCapturePhase;
   session_id: number | null;
   source?: "streaming" | "recorder" | null;
+  /** Where the clock of the recording starts, also when it was continued. */
+  started_at_ms?: number | null;
   generation: number;
   revision: number;
   error: string | null;

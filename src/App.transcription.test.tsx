@@ -523,6 +523,42 @@ describe("App — transcript panel while its own meeting is transcribing", () =>
     await waitFor(() => expect(calls).toEqual(["save 1 Hello!", "open 1"]));
   });
 
+  it("keeps the clock of a run when another item starts a job", async () => {
+    showBoth(() => {
+      // The transcription model stands in for a language model.
+      vi.mocked(ipc.getSettings).mockResolvedValue({
+        active_model_llm: TRANSCRIPTION_DOWNLOADED.id,
+      } as Settings);
+      vi.mocked(ipc.openMeeting).mockImplementation(async (id) =>
+        id === OTHER.id ? { ...OTHER, segments: [HELLO_SEGMENT] } : RUNNER,
+      );
+    });
+    vi.mocked(ipc.generateMfu).mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    await screen.findByText("Hello");
+    const transcribe = screen.getByRole("button", { name: "Transcribe" });
+    await waitFor(() => expect(transcribe).toBeEnabled());
+    await user.click(transcribe);
+    await confirmReplace(user);
+    await openItem(user, OTHER);
+    await screen.findByRole("heading", { name: OTHER.title });
+
+    const later = Date.now() + 65_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      await user.click(screen.getByRole("button", { name: "Craft MFU" }));
+      const timer = () => document.querySelector(".wp-status-timer");
+      expect(timer()).toHaveTextContent("00:00");
+      await openItem(user, RUNNER);
+      await screen.findByRole("heading", { name: RUNNER.title });
+      await waitFor(() => expect(timer()).toHaveTextContent(/^01:0/), {
+        timeout: 3_000,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("disables the existing segments and speaker names once the meeting is reopened mid-run", async () => {
     showBoth();
     const user = userEvent.setup();

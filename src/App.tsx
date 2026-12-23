@@ -43,7 +43,7 @@ import {
   transcriptionText,
   type ExportFileType,
 } from "./export";
-import { useElapsedSeconds } from "./useElapsedSeconds";
+import { useElapsedOf } from "./useElapsedSeconds";
 import { useIpcListeners } from "./useIpcListeners";
 import { useLiveCapture } from "./useLiveCapture";
 import { useMenuCommand } from "./useMenuCommand";
@@ -138,13 +138,6 @@ export function App() {
         setIsRecorderOpen(true);
       }),
   ]);
-  const workStartedAt = useMemo(
-    () =>
-      (transcribingId ?? generatingMfuId ?? diarizingId) ? Date.now() : null,
-    [transcribingId, generatingMfuId, diarizingId],
-  );
-  const elapsed = useElapsedSeconds(workStartedAt);
-
   const refreshExportFileType = useCallback(async () => {
     try {
       const settings = await getSettings();
@@ -444,6 +437,15 @@ export function App() {
     activeMeeting !== null && generatingMfuId === activeMeeting.id;
   const activeIsDiarizing =
     activeMeeting !== null && diarizingId === activeMeeting.id;
+  // Each job has its own clock: another item may start one in the meantime.
+  const transcribingSeconds = useElapsedOf(transcribingId);
+  const craftingSeconds = useElapsedOf(generatingMfuId);
+  const diarizingSeconds = useElapsedOf(diarizingId);
+  const elapsed = activeIsGeneratingMfu
+    ? craftingSeconds
+    : activeIsDiarizing
+      ? diarizingSeconds
+      : transcribingSeconds;
   const canChooseFile =
     activeMeeting !== null &&
     modelReady.transcription === true &&

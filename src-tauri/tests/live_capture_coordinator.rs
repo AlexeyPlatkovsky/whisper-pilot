@@ -11,7 +11,7 @@ fn capturing(session_id: i64) -> (Coordinator, LiveCaptureSnapshot) {
     let mut coordinator = Coordinator::default();
     let starting = coordinator.begin_start(session_id, MEETING).unwrap();
     let snapshot = coordinator
-        .install_runtime(starting.generation, "microphone")
+        .install_runtime(starting.generation, "microphone", 1_000)
         .unwrap();
     (coordinator, snapshot)
 }
@@ -22,7 +22,7 @@ fn every_step_of_a_capture_is_a_newer_snapshot() {
     let idle = coordinator.snapshot();
     let starting = coordinator.begin_start(41, MEETING).unwrap();
     let capturing = coordinator
-        .install_runtime(starting.generation, "microphone")
+        .install_runtime(starting.generation, "microphone", 1_000)
         .unwrap();
     let (stopping, runtime) = coordinator.begin_stop(MEETING).unwrap();
     let stopped = coordinator.finish_stop(starting.generation).unwrap();
@@ -38,6 +38,10 @@ fn every_step_of_a_capture_is_a_newer_snapshot() {
             (LiveCapturePhase::Stopping, Some(41), true),
             (LiveCapturePhase::Idle, None, false),
         ]
+    );
+    assert_eq!(
+        steps.map(|step| step.started_at_ms),
+        [None, None, Some(1_000), Some(1_000), None]
     );
     assert!(steps.is_sorted_by(|a, b| a.revision < b.revision));
     assert!(steps[1..].iter().all(|step| step.generation == 1));
@@ -74,14 +78,14 @@ fn late_messages_of_an_earlier_capture_change_nothing() {
     let second = coordinator.begin_start(11, MEETING).unwrap();
 
     let old = first.generation;
-    assert_eq!(coordinator.install_runtime(old, "late"), Err("late"));
+    assert_eq!(coordinator.install_runtime(old, "late", 1_000), Err("late"));
     assert!(coordinator.finish_stop(old).is_err());
     assert!(coordinator.fail(old, "late failure").is_err());
     assert!(coordinator.abandon_start(old, "late failure").is_err());
     assert_eq!(coordinator.snapshot(), second);
 
     coordinator
-        .install_runtime(second.generation, "second microphone")
+        .install_runtime(second.generation, "second microphone", 1_000)
         .unwrap();
     assert!(coordinator.finish_stop(old).is_err());
     let (_, runtime) = coordinator.begin_stop(MEETING).unwrap();
@@ -129,7 +133,7 @@ fn a_start_that_the_user_cancelled_is_not_an_error() {
         (LiveCapturePhase::Stopping, None)
     );
 
-    let late = coordinator.install_runtime(starting.generation, "late microphone");
+    let late = coordinator.install_runtime(starting.generation, "late microphone", 1_000);
     let idle = coordinator
         .abandon_start(starting.generation, "the start was cancelled")
         .unwrap();

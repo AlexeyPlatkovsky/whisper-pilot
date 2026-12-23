@@ -39,7 +39,6 @@ export interface StreamingScreenState extends OpenMeeting {
   /** Last snapshot from Rust; null until the first one arrives. */
   capture: LiveCaptureSnapshot | null;
   /** When the running capture would have started without earlier pauses. */
-  captureStartedAt: number | null;
   /** What the latest capture records, and in which meeting. */
   sources: StreamingSources | null;
   pending: "create" | "start" | "stop" | null;
@@ -52,7 +51,7 @@ export interface StreamingScreenState extends OpenMeeting {
 
 export type StreamingScreenAction =
   | { type: "opened"; session: StreamingSession }
-  | { type: "liveLoaded"; session: StreamingSession; now: number }
+  | { type: "liveLoaded"; session: StreamingSession }
   | { type: "created" | "started"; summary: StreamingSessionSummary }
   | { type: "cleared"; session: StreamingSession }
   | { type: "deleted"; id: number }
@@ -63,7 +62,7 @@ export type StreamingScreenAction =
   | { type: "partial"; id: number; text: string }
   | { type: "sources"; sources: StreamingSources }
   | { type: "ended"; id: number }
-  | { type: "capture"; snapshot: LiveCaptureSnapshot; now: number }
+  | { type: "capture"; snapshot: LiveCaptureSnapshot }
   | { type: "pending"; pending: StreamingScreenState["pending"] }
   | { type: "workStarted"; id: number; kind: LlmWorkKind; now: number }
   | { type: "workFailed"; id: number; kind: LlmWorkKind; error: string }
@@ -89,7 +88,6 @@ const NO_MEETING: OpenMeeting = {
 export const INITIAL_STREAMING_SCREEN: StreamingScreenState = {
   ...NO_MEETING,
   capture: null,
-  captureStartedAt: null,
   sources: null,
   pending: null,
   work: null,
@@ -147,10 +145,6 @@ function meetingFrom(session: StreamingSession): OpenMeeting {
   };
 }
 
-function spokenMs(windows: StreamingWindow[]) {
-  return windows.at(-1)?.end_ms ?? 0;
-}
-
 /** The outcome of earlier model jobs, without that of one meeting. */
 function forgetWork(
   { failedIds: { craft, prettify }, proposal }: StreamingScreenState,
@@ -179,7 +173,7 @@ export function streamingScreenReducer(
       };
     }
     case "liveLoaded": {
-      const { session, now } = action;
+      const { session } = action;
       if (state.id !== session.id || liveSessionId(state) !== session.id)
         return state;
       return {
@@ -188,7 +182,6 @@ export function streamingScreenReducer(
         partial: state.partial,
         // Phrases may have arrived while the meeting was being read.
         windows: state.windows.reduce(upsertWindow, session.windows),
-        captureStartedAt: now - spokenMs(session.windows),
       };
     }
     case "created":
@@ -259,7 +252,7 @@ export function streamingScreenReducer(
     case "ended":
       return state.id === action.id ? { ...state, partial: "" } : state;
     case "capture":
-      return withCapture(state, action.snapshot, action.now);
+      return withCapture(state, action.snapshot);
     case "pending":
       return { ...state, pending: action.pending };
     case "workStarted": {
@@ -300,15 +293,10 @@ export function streamingScreenReducer(
 function withCapture(
   state: StreamingScreenState,
   incoming: LiveCaptureSnapshot,
-  now: number,
 ): StreamingScreenState {
   const capture = reconcileLiveCaptureSnapshot(state.capture, incoming);
   if (capture === state.capture) return state;
   const next = { ...state, capture };
-  if (!isStreamingCaptureRunning(next)) next.captureStartedAt = null;
-  else if (!isStreamingCaptureRunning(state))
-    next.captureStartedAt =
-      now - (state.id === capture.session_id ? spokenMs(state.windows) : 0);
   if (next.id === null) next.id = liveSessionId(next);
   if (
     isMeetingCapture(capture) &&

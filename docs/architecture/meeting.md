@@ -231,7 +231,8 @@ session.rs` (decode/mutual-exclusion), and `streaming_store.rs`
 (persistence) together through the model claim and the backend-owned
 `LiveCaptureCoordinator`. The coordinator holds the macOS capture
 runtime and a typed `idle → starting → capturing → stopping/error` snapshot
-with monotonic generation and revision numbers. `get_live_capture_snapshot`
+with monotonic generation and revision numbers, and the time at which the clock
+of the recording starts, so that a view opened later shows the same time. `get_live_capture_snapshot`
 plus `live_capture_state` let any newly mounted renderer subscribe first and
 then reconcile the current snapshot without an event/query race. View changes,
 hidden windows and webview remounts therefore cannot orphan capture or unlock

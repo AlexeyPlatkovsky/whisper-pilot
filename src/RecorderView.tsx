@@ -271,11 +271,9 @@ export function RecorderView({
 
   const playback = useRecordingPlayback(active);
   const recordedMs = active?.duration_ms ?? 0;
-  const startedAt = useMemo(
-    () => (canStop ? Date.now() - recordedMs : null),
-    [canStop, recordedMs],
+  const recordingSeconds = useElapsedSeconds(
+    canStop ? (snapshot.started_at_ms ?? null) : null,
   );
-  const recordingSeconds = useElapsedSeconds(startedAt);
   const elapsed = canStop ? recordingSeconds : Math.floor(recordedMs / 1000);
 
   useEffect(() => {

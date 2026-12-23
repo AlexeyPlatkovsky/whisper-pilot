@@ -287,6 +287,7 @@ describe("StreamingView", () => {
       source: "streaming",
       generation: 3,
       revision: 12,
+      started_at_ms: Date.now() - 7_000,
       error: null,
     });
     vi.mocked(ipc.openStreamingSession)
@@ -328,7 +329,7 @@ describe("StreamingView", () => {
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(document.querySelector(".wp-status-timer")).toHaveTextContent(
-        "00:07",
+        /^00:0[7-9]$/,
       ),
     );
     expect(ipc.openStreamingSession).toHaveBeenLastCalledWith(41);

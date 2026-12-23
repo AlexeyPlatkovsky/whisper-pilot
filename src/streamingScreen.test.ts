@@ -52,7 +52,6 @@ function capture(
 ): StreamingScreenAction {
   return {
     type: "capture",
-    now: 100_000,
     snapshot: {
       phase,
       session_id: sessionId,
@@ -120,7 +119,7 @@ describe("streamingScreenReducer", () => {
     expect(after.prettified).toBe("clean");
   });
 
-  it("follows only newer snapshots and continues the clock of a resumed meeting", () => {
+  it("follows only newer snapshots", () => {
     const state = run([
       opened(1),
       capture(2, "capturing", 1),
@@ -128,9 +127,6 @@ describe("streamingScreenReducer", () => {
     ]);
 
     expect(liveSessionId(state)).toBe(1);
-    // One second was already spoken before this capture.
-    expect(state.captureStartedAt).toBe(99_000);
-    expect(run([capture(3, "idle", null)], state).captureStartedAt).toBeNull();
   });
 
   it("keeps the audio sources that arrive before the start is confirmed", () => {
@@ -160,7 +156,7 @@ describe("streamingScreenReducer", () => {
     const state = run([
       capture(1, "capturing", 1),
       { type: "window", id: 1, window: phrase(1) },
-      { type: "liveLoaded", session: session(1), now: 50_000 },
+      { type: "liveLoaded", session: session(1) },
     ]);
 
     expect(state.title).toBe("Meeting 1");

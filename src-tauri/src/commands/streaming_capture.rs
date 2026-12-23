@@ -113,7 +113,8 @@ async fn open_capture(
 
     let (samples_tx, samples) = sync_channel(AUDIO_CHUNK_QUEUE_CAPACITY);
     let started = streaming_audio::StreamingSession::start(samples_tx, spec)?;
-    live_capture::install(app, generation, started.session)?;
+    let recorded_ms = resume.last_persisted_end_ms as i64;
+    live_capture::install(app, generation, started.session, recorded_ms)?;
     Ok(OpenedCapture {
         summary,
         resume,

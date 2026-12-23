@@ -177,3 +177,32 @@ describe("Prettify of a recording", () => {
     view.unmount();
   });
 });
+
+it("shows the clock of a recording that runs since before the view was opened", async () => {
+  vi.mocked(ipc.openRecorderSession).mockResolvedValue({
+    ...recording,
+    status: "recording",
+  });
+  vi.mocked(ipc.getLiveCaptureSnapshot).mockResolvedValue({
+    phase: "capturing",
+    session_id: recording.id,
+    source: "recorder",
+    started_at_ms: Date.now() - 300_000,
+    generation: 1,
+    revision: 1,
+    error: null,
+  });
+
+  render(
+    <RecorderView
+      onSelectMeeting={vi.fn()}
+      onSelectStreaming={vi.fn()}
+      onOpenSettings={vi.fn()}
+      meetingTranscriptionActive={false}
+    />,
+  );
+
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent(/05:0/),
+  );
+});
