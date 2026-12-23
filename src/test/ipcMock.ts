@@ -40,6 +40,8 @@ export const mockCreateIpc = () => ({
   renameStreamingSession: vi.fn(),
   deleteStreamingSession: vi.fn(),
   clearStreamingSession: vi.fn(),
+  updateStreamingWindow: vi.fn(),
+  updateStreamingMfu: vi.fn(),
   createStreamingSession: vi.fn(),
   startStreamingSession: vi.fn(),
   stopStreamingSession: vi.fn(),

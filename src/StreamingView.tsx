@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { hasStreamingTranslations, renderStreamingPaired } from "./export";
 import { saveTextDialog } from "./ipc";
+import { MfuPanel } from "./MfuPanel";
 import { groupWindowsIntoParagraphs } from "./paragraphs";
 import {
   StreamingDialogs,
@@ -8,7 +9,6 @@ import {
 } from "./StreamingDialogs";
 import { StreamingHeader } from "./StreamingHeader";
 import { StreamingInfoBar } from "./StreamingInfoBar";
-import { StreamingMfuPanel } from "./StreamingMfuPanel";
 import { streamingWidgetStatus } from "./streamingScreen";
 import { StreamingSidebar } from "./StreamingSidebar";
 import {
@@ -22,6 +22,9 @@ import { useElapsedSeconds } from "./useElapsedSeconds";
 import { useFollowTail } from "./useFollowTail";
 import { useStreamingPreferences } from "./useStreamingPreferences";
 import { useStreamingScreen } from "./useStreamingScreen";
+
+const MFU_OUTDATED =
+  "The meeting continued after this MFU. Craft it again to include the new part.";
 
 export function StreamingView({
   onClose,
@@ -60,12 +63,9 @@ export function StreamingView({
     () => groupWindowsIntoParagraphs(windows),
     [windows],
   );
+  const activeWork = work !== null && work.id === id ? work : null;
   const elapsed = useElapsedSeconds(
-    isLive
-      ? state.captureStartedAt
-      : work !== null && work.id === id
-        ? work.startedAt
-        : null,
+    isLive ? state.captureStartedAt : (activeWork?.startedAt ?? null),
   );
 
   const plainText = useMemo(() => plainTranscript(windows), [windows]);
@@ -210,13 +210,21 @@ export function StreamingView({
             paragraphs={paragraphs}
             isLive={isLive}
             isLocked={isLocked}
+            canEdit={!isLive && pending !== "start" && activeWork === null}
             canUseLlm={!isLocked && hasSpeech && work === null}
             containerRef={containerRef}
             onScroll={onScroll}
             mfuPanelVisible={mfuPanelVisible}
             onToggleMfuPanel={handleToggleMfuPanel}
           />
-          {mfuPanelVisible && <StreamingMfuPanel mfu={state.mfu} />}
+          {mfuPanelVisible && (
+            <MfuPanel
+              mfu={state.mfu}
+              note={state.mfu?.outdated ? MFU_OUTDATED : undefined}
+              disabled={isLive || activeWork !== null}
+              onEdit={screen.editMfu}
+            />
+          )}
         </section>
       </div>
       <StreamingDialogs

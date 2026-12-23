@@ -45,6 +45,7 @@ pub struct StreamingMfuDto {
     pub open_questions: String,
     pub participants: String,
     /// The Meeting was resumed after this MFU was crafted.
+    #[serde(default)]
     pub outdated: bool,
 }
 
@@ -199,6 +200,21 @@ pub fn clear_streaming_session(
 ) -> Result<StreamingSessionDto> {
     StreamingStore::open(app_support_dir)?.clear_session_content(id)?;
     open_streaming_session(app_support_dir, id)
+}
+
+pub fn update_streaming_mfu(
+    app_support_dir: &Path,
+    session_id: StreamingSessionId,
+    mfu: StreamingMfuDto,
+) -> Result<()> {
+    StreamingStore::open(app_support_dir)?.update_mfu(&streaming_store::StreamingMfu {
+        session_id,
+        summary: mfu.summary,
+        decisions: mfu.decisions,
+        action_items: mfu.action_items,
+        open_questions: mfu.open_questions,
+        participants: mfu.participants,
+    })
 }
 
 /// Create a new, stopped session record without beginning audio capture.

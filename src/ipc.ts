@@ -359,6 +359,21 @@ export function clearStreamingSession(id: number): Promise<StreamingSession> {
   return invoke<StreamingSession>("clear_streaming_session", { id });
 }
 
+export function updateStreamingWindow(
+  id: number,
+  windowIndex: number,
+  text: string,
+): Promise<void> {
+  return invoke("update_streaming_window", { id, windowIndex, text });
+}
+
+export function updateStreamingMfu(
+  id: number,
+  mfu: StreamingMfu,
+): Promise<void> {
+  return invoke("update_streaming_mfu", { id, mfu });
+}
+
 /** Creates a stopped session record. It does not start audio capture. */
 export function createStreamingSession(): Promise<StreamingSessionSummary> {
   return invoke<StreamingSessionSummary>("create_streaming_session");

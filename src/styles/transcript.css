@@ -131,16 +131,14 @@
 /* WP-93: Streaming-only progressive disclosure, keyed off the panel's own
    width via the container query on .wp-transcript-panel--streaming above.
    Below the threshold there isn't room for every text label alongside
-   every control, so this drops only non-essential *text*: the transcript
-   meta count, the "Editable" text (its pencil icon stays), and the
-   visible "Live Translation" text (the switch keeps its own accessible
+   every control, so this drops only non-essential *text*: the "Editable"
+   note and the visible "Live Translation" text (the switch keeps its own accessible
    name via ToggleSwitch's aria-label, so hiding the sibling text does not
    change what a screen reader announces). Every control itself (switch,
    select, Prettify button, MFU switch) stays visible and focusable at
-   every width; only these three text nodes are hidden. See WP-93. */
+   every width; only these two text nodes are hidden. See WP-93. */
 @container (max-width: 520px) {
   .wp-transcript-panel--streaming .wp-transcript-meta,
-  .wp-transcript-panel--streaming .wp-transcript-editable-label,
   .wp-transcript-panel--streaming .wp-translation-label {
     display: none;
   }

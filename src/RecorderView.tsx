@@ -92,11 +92,6 @@ export function RecorderView({
   const [creatingDraft, setCreatingDraft] = useState(false);
   const [startPending, setStartPending] = useState(false);
   const [segmentEdits, setSegmentEdits] = useState<Record<number, string>>({});
-  // The text as it was when editing began. React must keep rendering it: any
-  // write into the focused node moves the caret back to the start.
-  const [editing, setEditing] = useState<{ id: number; text: string } | null>(
-    null,
-  );
   const [elapsed, setElapsed] = useState(0);
   const partialCursor = useRef<{ sessionId: number | null; revision: number }>({
     sessionId: null,
@@ -139,7 +134,6 @@ export function RecorderView({
       if (activeId.current !== session.id) {
         autoScrollEnabledRef.current = true;
         setSegmentEdits({});
-        setEditing(null);
       }
       if (activeId.current !== session.id || session.status !== "recording") {
         resetPartial();
@@ -497,14 +491,10 @@ export function RecorderView({
       groupWindowsIntoParagraphs(
         (active?.segments ?? []).map((segment) => ({
           ...segment,
-          text:
-            editing?.id === segment.id
-              ? editing.text
-              : (segmentEdits[segment.id] ?? segment.text),
           outcome_ok: true,
         })),
       ),
-    [active?.segments, editing, segmentEdits],
+    [active?.segments],
   );
   const rawTranscript = useMemo(
     () =>
@@ -692,21 +682,10 @@ export function RecorderView({
             !destructiveDisabled &&
             !startPending
           }
-          editingSegmentId={editing?.id ?? null}
+          segmentEdits={segmentEdits}
           transcriptScrollRef={transcriptScrollRef}
           onScroll={handleTranscriptScroll}
           onRestoreOriginal={() => void restoreOriginal()}
-          onEditingChange={(id) => {
-            const stored = active?.segments.find((item) => item.id === id);
-            setEditing(
-              stored
-                ? {
-                    id: stored.id,
-                    text: segmentEdits[stored.id] ?? stored.text,
-                  }
-                : null,
-            );
-          }}
           onCommitEdit={(segment, text) => void commitEdit(segment, text)}
           onEditChange={(segmentId, text) => {
             segmentEditVersions.current.set(

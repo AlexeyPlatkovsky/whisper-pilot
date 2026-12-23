@@ -1,5 +1,6 @@
-import type { RefObject, UIEvent } from "react";
+import { Fragment, type RefObject, type UIEvent } from "react";
 import type { RecorderSegment, RecorderSession } from "./ipc";
+import { EditableText } from "./EditableText";
 import { Icon } from "./Icon";
 import type { StablePartial } from "./partialStability";
 
@@ -15,11 +16,11 @@ interface RecorderTranscriptPanelProps {
   polishBusy: boolean;
   /** False while the rows are provisional live text that Stop replaces. */
   editable: boolean;
-  editingSegmentId: number | null;
+  /** Texts typed but not saved yet, by segment id. */
+  segmentEdits: Record<number, string>;
   transcriptScrollRef: RefObject<HTMLDivElement | null>;
   onScroll: (event: UIEvent<HTMLDivElement>) => void;
   onRestoreOriginal: () => void;
-  onEditingChange: (segmentId: number | null) => void;
   onCommitEdit: (segment: RecorderSegment, text: string) => void;
   onEditChange: (segmentId: number, text: string) => void;
   onRecover: () => void;
@@ -35,11 +36,10 @@ export function RecorderTranscriptPanel({
   ownsCapture,
   polishBusy,
   editable,
-  editingSegmentId,
+  segmentEdits,
   transcriptScrollRef,
   onScroll,
   onRestoreOriginal,
-  onEditingChange,
   onCommitEdit,
   onEditChange,
   onRecover,
@@ -100,61 +100,18 @@ export function RecorderTranscriptPanel({
               <div className="streaming-transcript-text">
                 {transcriptParagraphs.map((paragraph) => (
                   <p key={paragraph[0].id} className="streaming-paragraph">
-                    {paragraph.map((segment) => {
-                      const isEditing =
-                        editable && editingSegmentId === segment.id;
-                      return (
-                        <span key={segment.id}>
-                          <span
-                            className="streaming-window recorder-segment-text"
-                            role="textbox"
-                            aria-label={`Transcript segment ${segment.id}`}
-                            aria-readonly={!isEditing}
-                            tabIndex={0}
-                            contentEditable={isEditing}
-                            suppressContentEditableWarning
-                            spellCheck
-                            title={`${Math.floor(segment.start_sample / active.sample_rate)}–${Math.ceil(segment.end_sample / active.sample_rate)}s (${segment.language})`}
-                            onClick={() => {
-                              const selection = window.getSelection();
-                              if (
-                                editable &&
-                                !isEditing &&
-                                (!selection || selection.isCollapsed)
-                              ) {
-                                onEditingChange(segment.id);
-                              }
-                            }}
-                            onKeyDown={(event) => {
-                              if (
-                                editable &&
-                                !isEditing &&
-                                event.key === "Enter"
-                              ) {
-                                event.preventDefault();
-                                onEditingChange(segment.id);
-                              }
-                            }}
-                            onBlur={(event) => {
-                              if (!isEditing) return;
-                              onEditingChange(null);
-                              onCommitEdit(
-                                segment,
-                                event.currentTarget.textContent ?? "",
-                              );
-                            }}
-                            onInput={(event) =>
-                              onEditChange(
-                                segment.id,
-                                event.currentTarget.textContent ?? "",
-                              )
-                            }
-                          >
-                            {segment.text}
-                          </span>{" "}
-                        </span>
-                      );
-                    })}
+                    {paragraph.map((segment) => (
+                      <Fragment key={segment.id}>
+                        <EditableText
+                          text={segmentEdits[segment.id] ?? segment.text}
+                          label={`Transcript segment ${segment.id}`}
+                          title={`${Math.floor(segment.start_sample / active.sample_rate)}–${Math.ceil(segment.end_sample / active.sample_rate)}s (${segment.language})`}
+                          editable={editable}
+                          onInput={(text) => onEditChange(segment.id, text)}
+                          onCommit={(text) => onCommitEdit(segment, text)}
+                        />{" "}
+                      </Fragment>
+                    ))}
                   </p>
                 ))}
               </div>

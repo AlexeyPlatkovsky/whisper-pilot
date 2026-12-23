@@ -133,13 +133,13 @@
   gap: 2px;
 }
 
-.recorder-segment-text {
+.wp-editable-text {
   border-radius: 3px;
   color: var(--text);
   outline: none;
 }
 
-.recorder-segment-text:focus {
+.wp-editable-text:focus {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
 }

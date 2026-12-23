@@ -392,6 +392,34 @@ impl StreamingStore {
         Ok(windows)
     }
 
+    /// Saves the user's correction of one phrase. A stored cleaned text would
+    /// hide it, so that goes; translations notice the change by themselves.
+    pub fn update_window_text(
+        &self,
+        id: StreamingSessionId,
+        window_index: i64,
+        text: &str,
+    ) -> Result<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction().map_err(store_error)?;
+        let changed = transaction
+            .execute(
+                "UPDATE streaming_segments SET text = ?1
+                 WHERE session_id = ?2 AND window_index = ?3 AND outcome_ok = 1
+                   AND EXISTS (SELECT 1 FROM streaming_sessions WHERE id = ?2 AND status = ?4)",
+                params![text, id, window_index, status::STOPPED],
+            )
+            .map_err(store_error)?;
+        require_changed(changed, "editable phrase of meeting", id)?;
+        transaction
+            .execute(
+                "DELETE FROM streaming_prettified WHERE session_id = ?1",
+                params![id],
+            )
+            .map_err(store_error)?;
+        transaction.commit().map_err(store_error)
+    }
+
     /// Cheap pre-inference guard for Live Translation. Failed capture spans
     /// and stale UI text must never consume a local LLM job.
     pub fn translation_source_is_available(
@@ -492,6 +520,27 @@ impl StreamingStore {
             )));
         }
         Ok(())
+    }
+
+    /// Saves the user's edits. What part of the meeting it covers stays as is.
+    pub fn update_mfu(&self, mfu: &StreamingMfu) -> Result<()> {
+        let changed = self
+            .connection()?
+            .execute(
+                "UPDATE streaming_mfu SET summary = ?2, decisions = ?3, action_items = ?4,
+                        open_questions = ?5, participants = ?6
+                 WHERE session_id = ?1",
+                params![
+                    mfu.session_id,
+                    mfu.summary,
+                    mfu.decisions,
+                    mfu.action_items,
+                    mfu.open_questions,
+                    mfu.participants,
+                ],
+            )
+            .map_err(store_error)?;
+        require_changed(changed, "MFU of meeting", mfu.session_id)
     }
 
     pub fn get_mfu(&self, session_id: StreamingSessionId) -> Result<Option<StreamingMfu>> {

@@ -50,6 +50,8 @@ export type StreamingScreenAction =
   | { type: "deleted"; id: number }
   | { type: "renamed"; id: number; title: string }
   | { type: "window"; id: number; window: StreamingWindow }
+  | { type: "windowEdited"; id: number; index: number; text: string }
+  | { type: "mfuEdited"; id: number; mfu: StreamingMfu }
   | { type: "partial"; id: number; text: string }
   | { type: "sources"; sources: StreamingSources }
   | { type: "ended"; id: number }
@@ -215,6 +217,17 @@ export function streamingScreenReducer(
         proposal: null,
       };
     }
+    case "windowEdited": {
+      if (state.id !== action.id) return state;
+      const windows = state.windows.map((window) =>
+        window.window_index === action.index
+          ? { ...window, text: action.text }
+          : window,
+      );
+      return { ...state, windows };
+    }
+    case "mfuEdited":
+      return state.id === action.id ? { ...state, mfu: action.mfu } : state;
     case "partial":
       return state.id === action.id
         ? { ...state, partial: action.text }

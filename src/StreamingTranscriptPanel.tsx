@@ -1,5 +1,12 @@
+import { EditableText } from "./EditableText";
 import { Icon } from "./Icon";
-import { useMemo, type ChangeEvent, type RefObject, type UIEvent } from "react";
+import {
+  Fragment,
+  useMemo,
+  type ChangeEvent,
+  type RefObject,
+  type UIEvent,
+} from "react";
 import { ToggleSwitch } from "./ToggleSwitch";
 import { computeWordDiff, mergeSpans } from "./diff";
 import {
@@ -36,6 +43,7 @@ export function StreamingTranscriptPanel({
   paragraphs,
   isLive,
   isLocked,
+  canEdit,
   canUseLlm,
   containerRef,
   onScroll,
@@ -47,6 +55,8 @@ export function StreamingTranscriptPanel({
   /** The open meeting is being captured right now. */
   isLive: boolean;
   isLocked: boolean;
+  /** Phrases can be corrected in the plain view of a meeting at rest. */
+  canEdit: boolean;
   canUseLlm: boolean;
   containerRef: RefObject<HTMLDivElement | null>;
   onScroll: (event: UIEvent<HTMLDivElement>) => void;
@@ -65,6 +75,7 @@ export function StreamingTranscriptPanel({
     setTranslationSelectionColumn,
   } = screen.translation;
   const blocker = translationBlocker(isLocked, screen);
+  const isPlain = !proposal && prettified === null && !translationEnabled;
   return (
     <div className="wp-transcript-panel wp-transcript-panel--streaming">
       <div
@@ -76,6 +87,9 @@ export function StreamingTranscriptPanel({
       >
         <div className="wp-transcript-title-group">
           <h2 className="wp-transcript-title">Live Transcript</h2>
+          {isPlain && canEdit && windows.length > 0 && (
+            <span className="wp-transcript-meta">Editable</span>
+          )}
         </div>
         <div className="wp-translation-control">
           <Icon name="languages" size={15} />
@@ -344,19 +358,32 @@ export function StreamingTranscriptPanel({
                 key={paragraph[0].window_index}
                 className="streaming-paragraph"
               >
-                {paragraph.map((w: StreamingWindow) => (
-                  <span
-                    key={w.window_index}
-                    className={
-                      w.outcome_ok
-                        ? "streaming-window"
-                        : "streaming-window streaming-window--failed"
-                    }
-                    title={`${formatClockTime(w.start_ms)}–${formatClockTime(w.end_ms)} (${w.language})`}
-                  >
-                    {w.outcome_ok ? w.text : "[unavailable]"}{" "}
-                  </span>
-                ))}
+                {paragraph.map((w: StreamingWindow) => {
+                  const time = `${formatClockTime(w.start_ms)}–${formatClockTime(w.end_ms)}`;
+                  const title = `${time} (${w.language})`;
+                  return (
+                    <Fragment key={w.window_index}>
+                      {w.outcome_ok ? (
+                        <EditableText
+                          text={w.text}
+                          label={`Phrase at ${time}`}
+                          title={title}
+                          editable={canEdit}
+                          onCommit={(text) =>
+                            screen.editWindow(w.window_index, text)
+                          }
+                        />
+                      ) : (
+                        <span
+                          className="streaming-window streaming-window--failed"
+                          title={title}
+                        >
+                          [unavailable]
+                        </span>
+                      )}{" "}
+                    </Fragment>
+                  );
+                })}
               </p>
             ))}
           </div>

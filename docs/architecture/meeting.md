@@ -318,6 +318,17 @@ the latest open, create or start request decides which meeting is shown: a
 meeting opened while another one is starting stays on screen. `StreamingView`
 itself holds only the dialogs, the sidebar and the layout.
 
+A stopped meeting can be corrected in place. Phrases are editable in the plain
+view (`src/EditableText.tsx`, shared with Recorder): neither while Prettify or
+Live Translation is on screen, nor during capture or a model job. The store
+accepts a correction only for a decoded window of a stopped session and drops
+an accepted Prettify text, which would hide it; a translation notices the
+changed source by itself. The MFU fields (`src/MfuPanel.tsx`, shared with
+Transcription) are editable too and are saved half a second after typing.
+`src/useStreamingEdits.ts` keeps the writes in order, and Craft, Prettify,
+Clear, Start and opening a meeting wait for them. A phrase that cannot be saved
+returns to its stored text with an error.
+
 A fail-open
 window renders as `[unavailable]`, not blank space, so a decode failure reads
 differently from genuine silence — same distinction `outcome_ok` preserves

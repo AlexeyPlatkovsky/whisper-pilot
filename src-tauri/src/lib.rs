@@ -95,6 +95,8 @@ pub fn run() {
             commands::streaming::streaming_library::rename_streaming_session,
             commands::streaming::streaming_library::delete_streaming_session,
             commands::streaming::streaming_library::clear_streaming_session,
+            commands::streaming::streaming_library::update_streaming_window,
+            commands::streaming::streaming_library::update_streaming_mfu,
             commands::streaming::streaming_library::list_streaming_translations,
             commands::streaming::streaming_library::create_streaming_session,
             commands::streaming::start_streaming_session,

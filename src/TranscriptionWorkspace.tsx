@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { Meeting, MeetingMfu, MeetingSummary, Segment } from "./ipc";
 import { collapseToBubble } from "./ipc";
+import { MfuPanel } from "./MfuPanel";
 import { ModeToggle } from "./ModeToggle";
 import { ToggleSwitch } from "./ToggleSwitch";
 import { AppLogo, Icon } from "./Icon";
@@ -605,48 +606,13 @@ export function TranscriptionWorkspace({
               transcript panel above fills the freed width via its existing
               flex:1 in .wp-transcript-panel. */}
           {mfuPanelVisible && (
-            <aside className="wp-mfu">
-              {mfu ? (
-                <div className="wp-mfu-content wp-mfu-mfu">
-                  {(
-                    [
-                      ["summary", "Summary"],
-                      ["decisions", "Decisions"],
-                      ["action_items", "Action Items"],
-                      ["open_questions", "Open Questions"],
-                      ["participants", "Participants"],
-                    ] as const
-                  ).map(([field, heading]) => (
-                    <section className="wp-mfu-section" key={field}>
-                      <h3 className="wp-mfu-heading">{heading}</h3>
-                      <textarea
-                        className="wp-mfu-text wp-mfu-textarea"
-                        aria-label={heading}
-                        value={mfu[field]}
-                        rows={1}
-                        onChange={(e) => editMfuField(field, e.target.value)}
-                        disabled={
-                          activeIsTranscribing ||
-                          isGeneratingMfu ||
-                          activeIsDiarizing
-                        }
-                      />
-                    </section>
-                  ))}
-                </div>
-              ) : (
-                <div className="wp-mfu-placeholder">
-                  <div className="wp-mfu-icon-frame">
-                    <Icon name="sparkles" size={32} />
-                  </div>
-                  <p className="wp-mfu-title">Run MFU Craft</p>
-                  <p className="wp-mfu-subtitle">
-                    Generate summary, decisions, action items, and open
-                    questions.
-                  </p>
-                </div>
-              )}
-            </aside>
+            <MfuPanel
+              mfu={mfu}
+              disabled={
+                activeIsTranscribing || isGeneratingMfu || activeIsDiarizing
+              }
+              onEdit={editMfuField}
+            />
           )}
         </section>
       </div>

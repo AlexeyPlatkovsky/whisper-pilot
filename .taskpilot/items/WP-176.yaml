@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-176
+title: Let the user correct phrases and MFU in Meeting
+priority: high
+type: task
+status: done
+created_at: '2026-12-23T12:10:37Z'
+updated_at: '2026-12-23T12:10:39Z'
+parent_id: WP-154
+description: 'Goal: the Meeting transcript was labelled Editable although nothing could be edited. Make phrases and MFU fields of a stopped meeting editable and persist them. Not during capture, a model job, Prettify or Live Translation. A failed save restores the stored phrase and shows the error. DoD: store and UI tests, docs/architecture/meeting.md updated, all checks pass.'

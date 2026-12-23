@@ -383,8 +383,8 @@ describe("StreamingView — mfu", () => {
       }
     }, 60_000);
 
-    // Empty mfu sections are omitted, matching Meeting's rendering
-    it("omits empty mfu sections", async () => {
+    // An empty section can be filled in by hand, as in Transcription.
+    it("shows empty mfu sections as fields", async () => {
       const user = userEvent.setup();
       vi.mocked(ipc.listStreamingSessions).mockResolvedValue([SESSION_A]);
       vi.mocked(ipc.openStreamingSession).mockResolvedValue(
@@ -404,7 +404,9 @@ describe("StreamingView — mfu", () => {
       );
 
       await screen.findByText("Discussed Q3 roadmap.");
-      expect(screen.queryByText("Participants")).not.toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Participants" })).toHaveValue(
+        "",
+      );
     });
 
     // S-7: mfu persist across reopen

@@ -1195,3 +1195,64 @@ fn launch_reconciliation_stops_interrupted_sessions_without_reordering_them() {
     let untouched = reopened.get_session(stopped).unwrap().unwrap();
     assert_eq!(untouched.updated_at_ms, 30);
 }
+
+#[test]
+fn a_corrected_phrase_is_saved_and_drops_only_the_cleaned_text() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = StreamingStore::open(directory.path()).unwrap();
+    let id = store.create_session(draft("Edit", 1)).unwrap().id;
+    seed_transcript(&store, id);
+    store.upsert_prettified(id, "cleaned").unwrap();
+    store.upsert_mfu(&mfu(id)).unwrap();
+    let before = store.get_session(id).unwrap();
+
+    store.update_window_text(id, 0, "corrected").unwrap();
+
+    assert_eq!(store.list_windows(id).unwrap()[0].text, "corrected");
+    assert_eq!(store.get_prettified(id).unwrap(), None);
+    assert!(store.get_mfu(id).unwrap().is_some());
+    assert!(!store.mfu_is_outdated(id).unwrap());
+    assert_eq!(store.get_session(id).unwrap(), before);
+}
+
+#[test]
+fn a_phrase_that_cannot_be_corrected_is_an_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = StreamingStore::open(directory.path()).unwrap();
+    let id = store.create_session(draft("Edit", 1)).unwrap().id;
+    seed_transcript(&store, id);
+    let failed = NewStreamingWindow {
+        text: String::new(),
+        outcome_ok: false,
+        ..window(1, 7_000, 14_000)
+    };
+    store.append_window(id, &failed, 2).unwrap();
+
+    assert!(store.update_window_text(id, 1, "guessed").is_err());
+    assert!(store.update_window_text(id, 9, "absent").is_err());
+    store.mark_active(id, 3).unwrap();
+    assert!(store.update_window_text(id, 0, "while live").is_err());
+}
+
+#[test]
+fn an_edited_mfu_is_saved_and_stays_outdated() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = StreamingStore::open(directory.path()).unwrap();
+    let id = store.create_session(draft("Edit", 1)).unwrap().id;
+    let edited = StreamingMfu {
+        summary: "edited".into(),
+        ..mfu(id)
+    };
+    assert!(store.update_mfu(&edited).is_err());
+    seed_transcript(&store, id);
+    store.upsert_mfu(&mfu(id)).unwrap();
+    store
+        .append_window(id, &window(1, 7_000, 14_000), 2)
+        .unwrap();
+    assert!(store.mfu_is_outdated(id).unwrap());
+
+    store.update_mfu(&edited).unwrap();
+
+    assert_eq!(store.get_mfu(id).unwrap(), Some(edited));
+    assert!(store.mfu_is_outdated(id).unwrap());
+}

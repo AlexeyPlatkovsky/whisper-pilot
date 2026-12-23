@@ -44,6 +44,30 @@ pub(crate) fn clear_streaming_session(
     streaming::clear_streaming_session(&app_data_dir(&app)?, id)
 }
 
+/// Save the user's correction of one phrase of a stopped Meeting.
+#[tauri::command]
+pub(crate) fn update_streaming_window(
+    app: tauri::AppHandle,
+    id: i64,
+    window_index: i64,
+    text: String,
+) -> Result<()> {
+    streaming_store::StreamingStore::open(&app_data_dir(&app)?)?.update_window_text(
+        id,
+        window_index,
+        &text,
+    )
+}
+
+#[tauri::command]
+pub(crate) fn update_streaming_mfu(
+    app: tauri::AppHandle,
+    id: i64,
+    mfu: streaming::StreamingMfuDto,
+) -> Result<()> {
+    streaming::update_streaming_mfu(&app_data_dir(&app)?, id, mfu)
+}
+
 /// All persisted window translations for one session and target language.
 #[tauri::command]
 pub(crate) fn list_streaming_translations(

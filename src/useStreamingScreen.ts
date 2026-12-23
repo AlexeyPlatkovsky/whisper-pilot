@@ -32,6 +32,7 @@ import {
 } from "./streamingScreen";
 import { plainTranscript } from "./streamingText";
 import { useIpcListeners } from "./useIpcListeners";
+import { useStreamingEdits } from "./useStreamingEdits";
 import { useStreamingSessionLibrary } from "./useStreamingSessionLibrary";
 import { useStreamingTranslationController } from "./useStreamingTranslationController";
 
@@ -56,6 +57,10 @@ export function useStreamingScreen({
     windows: state.windows,
   });
   const { resetTranslation } = translation;
+  const { editWindow, editMfu, flushEdits } = useStreamingEdits(
+    stateRef,
+    dispatch,
+  );
   // The latest request decides what is on screen, however late others finish.
   const requestRef = useRef(0);
 
@@ -149,6 +154,7 @@ export function useStreamingScreen({
       const request = ++requestRef.current;
       showError(null);
       try {
+        await flushEdits();
         const session = await openStreamingSession(id);
         if (request !== requestRef.current) return;
         const isSwitch = session.id !== stateRef.current.id;
@@ -158,7 +164,7 @@ export function useStreamingScreen({
         if (request === requestRef.current) showError(reason);
       }
     },
-    [resetTranslationFrom, showError],
+    [flushEdits, resetTranslationFrom, showError],
   );
 
   const isInitialized = state.capture !== null && sessionsHydrated;
@@ -194,6 +200,7 @@ export function useStreamingScreen({
     showError(null);
     dispatch({ type: "pending", pending: "start" });
     try {
+      await flushEdits();
       const summary = await startStreamingSession(resumedId ?? undefined);
       if (resumedId === null) {
         // Chosen before the meeting existed. Capture goes on if saving fails.
@@ -214,6 +221,7 @@ export function useStreamingScreen({
       dispatch({ type: "pending", pending: null });
     }
   }, [
+    flushEdits,
     refreshSessions,
     resetTranslation,
     showError,
@@ -265,6 +273,7 @@ export function useStreamingScreen({
     if (id === null) return;
     showError(null);
     try {
+      await flushEdits();
       const session = await clearStreamingSession(id);
       if (stateRef.current.id !== id) return;
       dispatch({ type: "cleared", session });
@@ -274,7 +283,7 @@ export function useStreamingScreen({
       throw reason;
     }
     await refreshSessions();
-  }, [refreshSessions, resetTranslation, showError]);
+  }, [flushEdits, refreshSessions, resetTranslation, showError]);
 
   /** Runs one model job for the open meeting and shows its result there. */
   const runLlmWork = useCallback(
@@ -287,6 +296,7 @@ export function useStreamingScreen({
       if (id === null) return;
       dispatch({ type: "workStarted", id, kind, now: Date.now() });
       try {
+        await flushEdits();
         dispatch({ type: "workDone", id, result: await job(id) });
       } catch (reason) {
         if (isReported)
@@ -297,7 +307,7 @@ export function useStreamingScreen({
         }
       }
     },
-    [showError],
+    [flushEdits, showError],
   );
 
   const craftMfu = useCallback(
@@ -355,6 +365,8 @@ export function useStreamingScreen({
     rename,
     remove,
     clear,
+    editWindow,
+    editMfu,
     craftMfu,
     prettify,
     acceptPrettify,
