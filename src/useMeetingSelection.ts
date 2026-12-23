@@ -1,4 +1,10 @@
-import { useCallback, useRef, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   openMeeting,
   type Meeting,
@@ -18,6 +24,7 @@ type MeetingSelectionOptions = {
   setStatus: Dispatch<SetStateAction<Status>>;
   setMfu: Dispatch<SetStateAction<MeetingMfu | null>>;
   setMeetingSummaries: Dispatch<SetStateAction<MeetingSummary[]>>;
+  flushMeetingWrites: (id: number) => Promise<void>;
 };
 
 /** Keeps one current selection across every asynchronous meeting open path. */
@@ -29,7 +36,12 @@ export function useMeetingSelection({
   setStatus,
   setMfu,
   setMeetingSummaries,
+  flushMeetingWrites,
 }: MeetingSelectionOptions) {
+  const flushRef = useRef(flushMeetingWrites);
+  useLayoutEffect(() => {
+    flushRef.current = flushMeetingWrites;
+  });
   const activeMeetingIdRef = useRef<number | null>(null);
   const meetingOpenGenerationRef = useRef(0);
 
@@ -70,6 +82,8 @@ export function useMeetingSelection({
     async (id: number): Promise<Meeting | null> => {
       const generation = ++meetingOpenGenerationRef.current;
       try {
+        // An edit that is still waiting to be saved would be missing here.
+        await flushRef.current(id);
         const meeting = await openMeeting(id);
         if (generation !== meetingOpenGenerationRef.current) return null;
         applyActiveMeeting(meeting);

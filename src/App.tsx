@@ -112,6 +112,7 @@ export function App() {
     setStatus,
     setMfu,
     setMeetingSummaries,
+    flushMeetingWrites: (id) => flushMeetingWrites(id),
   });
   useTranscriptionEvents({
     transcribingId,

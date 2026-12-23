@@ -1,10 +1,10 @@
 import { mockCreateIpc } from "./test/ipcMock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { App } from "./App";
 import * as ipc from "./ipc";
-import type { Meeting, TranscribeMeetingResult } from "./ipc";
+import type { Settings, Meeting, TranscribeMeetingResult } from "./ipc";
 import {
   TRANSCRIPTION_DOWNLOADED,
   EMPTY_MEETING,
@@ -478,7 +478,7 @@ describe("App — transcript panel while its own meeting is transcribing", () =>
     source_missing: false,
   };
 
-  it("disables the existing segments and speaker names once the meeting is reopened mid-run", async () => {
+  function showBoth(prepare = () => {}) {
     vi.mocked(ipc.listTaskModels).mockResolvedValue([TRANSCRIPTION_DOWNLOADED]);
     vi.mocked(ipc.listMeetings).mockResolvedValue(
       [RUNNER, OTHER].map((m) => ({
@@ -495,8 +495,37 @@ describe("App — transcript panel while its own meeting is transcribing", () =>
     vi.mocked(ipc.transcribeMeeting).mockReturnValue(
       new Promise<TranscribeMeetingResult>(() => {}),
     );
-    const user = userEvent.setup();
+    prepare();
     render(<App />);
+  }
+
+  const openItem = (user: UserEvent, { title }: Meeting) =>
+    user.click(screen.getByRole("button", { name: `Open ${title}` }));
+
+  it("saves a pending edit before the meeting is read again", async () => {
+    showBoth();
+    const calls: string[] = [];
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Hello"));
+    await user.type(await screen.findByDisplayValue("Hello"), "!");
+    await openItem(user, OTHER);
+    vi.mocked(ipc.updateSegment).mockImplementation(async (id, _, text) => {
+      calls.push(`save ${id} ${text}`);
+      return RUNNER;
+    });
+    vi.mocked(ipc.openMeeting).mockImplementation(async (id) => {
+      calls.push(`open ${id}`);
+      return { ...RUNNER };
+    });
+
+    await openItem(user, RUNNER);
+
+    await waitFor(() => expect(calls).toEqual(["save 1 Hello!", "open 1"]));
+  });
+
+  it("disables the existing segments and speaker names once the meeting is reopened mid-run", async () => {
+    showBoth();
+    const user = userEvent.setup();
 
     await screen.findByText("Hello");
     const transcribe = screen.getByRole("button", { name: "Transcribe" });

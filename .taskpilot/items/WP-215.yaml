@@ -1,0 +1,10 @@
+schema_version: 1
+id: WP-215
+title: A quick switch back shows a paragraph without its last edit
+priority: normal
+type: task
+status: done
+created_at: '2026-12-23T13:47:59Z'
+updated_at: '2026-12-23T13:48:02Z'
+parent_id: WP-154
+description: 'Goal: opening an item within half a second of an edit read it before the edit was saved, so the old text came back on screen. DoD: pending edits are saved before the read, test.'
